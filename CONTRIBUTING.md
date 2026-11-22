@@ -64,9 +64,14 @@ Any command meant for the car is first tested with the car's BusyBox 1.21 under 
 | PC, like the CI | `make check` | `g++`, `libssl-dev`, `libdbus-1-dev`, `protobuf-compiler`, `python3-protobuf`, clang-format 18.1.8 and ruff 0.6.9 (`pip install -r requirements-dev.txt`) |
 | PC, memory and UB | `make test-host-sanitizers` | `g++` with ASan/UBSan, `libssl-dev`; frame and session tests, leak detection on |
 | ARM | `bash toolchain/tc.sh make -j4 all hmiapp test-arm-all` | Docker, the copy of the car's system |
+| ARM SDK, not for releases | `bash toolchain/tc.sh --sdk make -j4 all` then `python3 tools/verify_sdk.py` | Docker images `entrynav2-tc:4.7` and `entrynav2-sdk:4.7` ([README](README.md#build)), `pyelftools`, `readelf`; no copy of the car's system |
 | ARM under QEMU | `python3 -I tests/run_qemu.py` | `qemu-user`, the copy of the system |
 | Validated programs | `make verify_binary verify_wireless` | same |
 | Installation procedure | the commands of [docs/INSTALLATION.md](docs/INSTALLATION.md), with the car's BusyBox under QEMU | same |
+
+SDK outputs are isolated in `artifacts/sdk/` and are not used in releases. ELF checks do not replace loading the
+programs with the car's libraries or testing in the car. If the reference build is available,
+`python3 tools/verify_sdk.py --compare-reference` also compares their ELF contracts.
 
 ## Style
 
