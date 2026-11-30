@@ -138,7 +138,7 @@ public:
     std::atomic<unsigned> videoFrames;  // counted on the session thread without mu
     bool wppReply, wppAccepted;
     bool projectionOverUsb;  // the last session came over USB (its loss is not the wireless loop's business)
-    unsigned lostWireless;   // wireless sessions ended without ByeBye
+    unsigned lostWireless;   // wireless sessions ended without ByeBye, and connections refused for 802.11n (#203)
     unsigned htRebuilds;     // beacon rebuilds in a row for a phone on 802.11n; under connectMu
 
 private:

@@ -526,7 +526,9 @@ void ServiceApp::startProjection(int fd, bool overUsb) {
         a->server.notifySessionEnded();
         pthread_mutex_lock(&a->mu);
         a->tcpPreparing = false;
-        ++a->lostWireless;  // the wireless loop drops the Bluetooth link the phone kept: the phone starts again
+        // Not a session lost without ByeBye, but counted with them on purpose: the wireless loop then drops the
+        // Bluetooth link the phone kept, and the phone starts again with the rebuilt beacon.
+        ++a->lostWireless;
         pthread_mutex_unlock(&a->mu);
         pthread_mutex_unlock(&a->connectMu);
         return;
