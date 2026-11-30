@@ -79,6 +79,7 @@ Le protocole Android Auto côté voiture, sans rien de propre à BMW.
 | `ap_uapsd.hpp` | Point d'accès de la voiture sans U-APSD pour le téléphone qui le rejoint (réglage en mémoire de hostapd, balise reconstruite une fois par démarrage du point d'accès, appareils déjà connectés compris) |
 | `wifi_link` | Qualité de la liaison Wi-Fi avec le téléphone, lue dans le noyau pour les journaux : entrée du téléphone (nl80211), redémarrages de la puce WL18xx comptés par son pilote (debugfs, lus sur un fil à part, jamais `fw_stats`), TCP, et l'état du lien Bluetooth des BMW Apps (testé sur PC) |
 | `alps_spp`, `evo_spp_snapshot` | Pile Bluetooth de la voiture : commandes, et lecture de son état en mémoire |
+| `phone_audio_recall.hpp` | Appels et son du téléphone en Bluetooth redemandés à la pile pendant une séance sans fil quand ils sont tombés d'eux-mêmes (15 s après, toutes les 30 s, toutes les 2 minutes après 5 minutes) ; rien hors séance, ni quand la voiture ou le téléphone les ont coupés (testé sur PC) |
 | `evo_elf.hpp` | Symboles exportés par une bibliothèque de la voiture, lus dans son fichier |
 | `evo_control`, `control_address.hpp` | Commandes de l'appli vers le service, par un socket Unix au nom abstrait (ni fichier ni port réseau) |
 | `kombi_nav` | Service de guidage vers le compteur et la tête haute : fils, réglage `kombi-off`, annulation d'urgence |
@@ -137,6 +138,7 @@ Le protocole Android Auto côté voiture, sans rien de propre à BMW.
 | `tests/test_wifi_link.cpp` | Qualité du Wi-Fi : messages du noyau, redémarrages de la puce et leur fil de lecture, ligne de journal, connexion rendue en fin de session |
 | `tests/test_pending_restart.cpp` | Redémarrage d'Android Auto quand la case du câble USB change en marche |
 | `tests/test_guard_file.cpp` | Garde-fous : démarrages d'autres jours ignorés, boucle de plantages, réveils de nuit d'une voiture garée, iDrive relancé dans un même démarrage, anciennes lignes, date qui recule, ligne coupée, fichier remplacé d'un coup |
+| `tests/test_phone_audio_recall.cpp` | Appels et son du téléphone redemandés, sur les chronologies de vrais journaux : téléphone dans la voiture, conducteur sorti 3 minutes, voiture qui les rebranche seule, coupure choisie, hors séance, téléphone revenu à portée, horloge qui reboucle |
 | `tests/test_hold_machine.cpp` | Page vide de l'iDrive : ouverture, démarrage automatique, fenêtres, modes, appels, touches |
 | `tests/test_media_recall.cpp` | Double appui sur MEDIA : geste lu par le vrai décodeur, conditions, demande à usage unique |
 | `tests/test_aa_frame.cpp`, `tests/test_aa_messages.cpp`, `tests/test_tcp_server.cpp` | Trames hostiles, messages construits, écoute TCP |

@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "evo_log.hpp"
+#include "phone_audio_recall.hpp"
 
 namespace evo {
 namespace {
@@ -107,6 +108,9 @@ struct AlpsSppLink::Impl {
     size_t rxOffset;
     uint8_t phone[6];  // the device whose Android Auto link last opened, to tell it from the others in the log
     bool phoneKnown;
+    PhoneAudioRecall recall;  // its calls and audio, asked for again while a wireless session runs
+    uint32_t connectAskedAt;
+    bool connectAsked;  // a connection request of ours waits for its confirmation (logged, nothing else)
 
     Impl()
         : conn(nullptr),
@@ -134,7 +138,9 @@ struct AlpsSppLink::Impl {
           cfgId(0),
           txSince(0),
           rxOffset(0),
-          phoneKnown(false) {
+          phoneKnown(false),
+          connectAskedAt(0),
+          connectAsked(false) {
         memset(phone, 0, sizeof(phone));
         pair[0] = pair[1] = -1;
         pthread_mutex_init(&mu, nullptr);
@@ -299,6 +305,16 @@ struct AlpsSppLink::Impl {
                 pthread_cond_broadcast(&cv);
                 return;
             }
+            if (!strcmp(member, "BtApplDeviceConnectCfm")) {
+                // Also sent for btmbt's own requests: only the first one within 2 s of ours is taken for its answer.
+                uint8_t status;
+                if (connectAsked && monoMs() - connectAskedAt <= 2000 && dbus_message_has_signature(m, "y") &&
+                    dbus_message_get_args(m, nullptr, DBUS_TYPE_BYTE, &status, DBUS_TYPE_INVALID)) {
+                    ELOG("PhoneAudio", "connection request %s (status %u)", status ? "refused" : "taken", status);
+                }
+                connectAsked = false;
+                return;
+            }
             const bool connecting = !strcmp(member, "BtApplDeviceConnectInd");
             if (!connecting && strcmp(member, "BtApplDeviceDisconnectInd")) {
                 return;
@@ -343,6 +359,18 @@ struct AlpsSppLink::Impl {
             } else {
                 ELOG("SPP", "%s instance=%u function=%llu status=%u reason=%u%s", member, instance,
                      (unsigned long long)function, status, reason, who);
+            }
+            if (!monitor && phoneKnown && !memcmp(phone, addr, sizeof(phone))) {
+                const uint32_t now = monoMs();
+                if (!connecting && recall.disconnected(function, reason, now)) {
+                    ELOG("PhoneAudio",
+                         "phone's %s: dropped on its own (reason %u) while Android Auto runs; asked for again in %u s "
+                         "unless the car or the phone connect it first",
+                         PhoneAudioRecall::name(function), reason, PhoneAudioRecall::kFirstMs / 1000);
+                } else if (connecting && recall.connected(function, (status & 0x7f) == 0, now)) {
+                    ELOG("PhoneAudio", "phone's %s: connected again, %u s after the drop",
+                         PhoneAudioRecall::name(function), recall.sinceDrop(now) / 1000);
+                }
             }
             if (!ours) {
                 return;
@@ -875,6 +903,37 @@ bool AlpsSppLink::requestSppDisconnect() {
     bool valid =
         m && dbus_message_append_args(m, DBUS_TYPE_UINT64, &function, DBUS_TYPE_BYTE, &p_->inst, DBUS_TYPE_INVALID);
     return sendRequest(p_->conn, m, valid);
+}
+void AlpsSppLink::keepPhoneAudio(bool sessionRunning, uint32_t nowMs) {
+    Lock request(p_->requestMu);
+    Lock lock(p_->mu);
+    if (!p_->active || p_->monitor) {
+        return;
+    }
+    const uint64_t missing = p_->recall.missing();
+    p_->recall.session(sessionRunning);
+    if (missing && !p_->recall.missing()) {
+        ELOG("PhoneAudio", "session over with the phone's %s still missing: left to the car",
+             PhoneAudioRecall::name(missing));
+    }
+    const uint64_t function = p_->phoneKnown ? p_->recall.due(nowMs) : 0;
+    if (!function) {
+        return;
+    }
+    DBusMessage* m = dbus_message_new_method_call(p_->owner.c_str(), path, dm, "BtApplDeviceConnectReq");
+    const uint8_t* address = p_->phone;
+    dbus_uint64_t asked = function;
+    uint8_t instance = 0;
+    const bool valid = m && dbus_message_append_args(m, DBUS_TYPE_ARRAY, DBUS_TYPE_BYTE, &address, 6, DBUS_TYPE_UINT64,
+                                                     &asked, DBUS_TYPE_BYTE, &instance, DBUS_TYPE_INVALID);
+    const bool sent = sendRequest(p_->conn, m, valid);
+    if (sent) {
+        p_->connectAsked = true;
+        p_->connectAskedAt = monoMs();
+    }
+    ELOG("PhoneAudio", "phone's %s: still missing %u s after the drop; %s (request %u)",
+         PhoneAudioRecall::name(function), p_->recall.sinceDrop(nowMs) / 1000,
+         sent ? "the Bluetooth stack is asked to connect it" : "request not sent", p_->recall.requests());
 }
 std::string AlpsSppLink::introspect(const char* objectPath) {
     Lock request(p_->requestMu);

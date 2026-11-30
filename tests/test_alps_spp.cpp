@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "alps_spp.hpp"
+#include "evo_log.hpp"
 #include "evo_process.hpp"
 #define CHECK(x)                                                 \
     do {                                                         \
@@ -28,6 +29,7 @@ namespace {
 const char* const path = "/org/alps/evolution/hli";
 const char* const spp = "org.alps.evo.SPP";
 const char* const dm = "org.alps.evo.DM";
+const uint8_t phone[] = {1, 2, 3, 4, 5, 6};
 void sleepMs(int ms) {
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 }
@@ -35,10 +37,11 @@ class FakeAlps {
 public:
     DBusConnection* conn;
     std::atomic<bool> active, suppressUuid, suppressConfig;
-    std::atomic<int> uuidRequests, dataRequests, writes, reads;
+    std::atomic<int> uuidRequests, dataRequests, writes, reads, connectRequests;
     uint8_t config;
     std::mutex mu;
     std::vector<uint8_t> sent, lastUuid;
+    std::vector<uint64_t> connected;  // the functions of the connection requests, in order
     std::thread worker;
     FakeAlps()
         : conn(0),
@@ -49,6 +52,7 @@ public:
           dataRequests(0),
           writes(0),
           reads(0),
+          connectRequests(0),
           config(0) {
         DBusError e;
         dbus_error_init(&e);
@@ -81,11 +85,11 @@ public:
         CHECK(dbus_message_append_args(m, DBUS_TYPE_BYTE, &instance, DBUS_TYPE_INVALID));
         send(m);
     }
-    void device(bool connecting, uint8_t instance, dbus_uint64_t function = 1, uint8_t statusCode = 0) {
+    void device(bool connecting, uint8_t instance, dbus_uint64_t function = 1, uint8_t statusCode = 0,
+                uint8_t reason = 0, const uint8_t* address = phone) {
         DBusMessage* m =
             dbus_message_new_signal(path, dm, connecting ? "BtApplDeviceConnectInd" : "BtApplDeviceDisconnectInd");
         CHECK(m);
-        uint8_t address[] = {1, 2, 3, 4, 5, 6}, reason = 0;
         const uint8_t* a = address;
         CHECK(dbus_message_append_args(m, DBUS_TYPE_BYTE, &statusCode, DBUS_TYPE_ARRAY, DBUS_TYPE_BYTE, &a, 6,
                                        DBUS_TYPE_INVALID));
@@ -166,6 +170,21 @@ public:
             DBusMessage* r = dbus_message_new_signal(path, dm, "BtApplSetConfigurationCfm");
             CHECK(dbus_message_append_args(r, DBUS_TYPE_BYTE, &statusCode, DBUS_TYPE_BYTE, &instance, DBUS_TYPE_UINT16,
                                            &id, DBUS_TYPE_INVALID));
+            send(r);
+        } else if (!strcmp(member, "BtApplDeviceConnectReq")) {
+            dbus_uint64_t function;
+            CHECK(dbus_message_has_signature(m, "ayty"));
+            CHECK(dbus_message_get_args(m, 0, DBUS_TYPE_ARRAY, DBUS_TYPE_BYTE, &bytes, &n, DBUS_TYPE_UINT64, &function,
+                                        DBUS_TYPE_BYTE, &instance, DBUS_TYPE_INVALID));
+            CHECK(n == 6 && !memcmp(bytes, phone, 6) && instance == 0);
+            {
+                std::lock_guard<std::mutex> lock(mu);
+                connected.push_back(function);
+            }
+            ++connectRequests;
+            uint8_t statusCode = 0;
+            DBusMessage* r = dbus_message_new_signal(path, dm, "BtApplDeviceConnectCfm");
+            CHECK(dbus_message_append_args(r, DBUS_TYPE_BYTE, &statusCode, DBUS_TYPE_INVALID));
             send(r);
         } else if (!strcmp(member, "BtApplDeviceDisconnectReq")) {
             dbus_uint64_t function;
@@ -273,7 +292,12 @@ int main() {
         fake.device(true, 2);
         fake.data(2, bytes);
         CHECK(monitor.waitLink(50) == -1);
-        CHECK(fake.uuidRequests == 0 && fake.dataRequests == 0 && fake.writes == 0);
+        monitor.keepPhoneAudio(true, evo::monoMs());
+        fake.device(false, 0, 2, 0, 4);
+        sleepMs(30);
+        monitor.keepPhoneAudio(true, evo::monoMs() + 60000);
+        sleepMs(30);
+        CHECK(fake.uuidRequests == 0 && fake.dataRequests == 0 && fake.writes == 0 && fake.connectRequests == 0);
     }
     {
         evo::AlpsSppLink link;
@@ -513,6 +537,60 @@ int main() {
         link.closeLink();
     }
     {
+        // The phone's calls and audio dropped on their own while Android Auto runs (phone_audio_recall.hpp): the stack
+        // is asked to connect them again, the phone's address on instance 0, 15 s after the drop and only while a
+        // session runs. A drop the phone chose, or another device's, is left alone.
+        evo::AlpsSppLink link;
+        CHECK(link.start(5));
+        fake.device(true, 5);  // the phone opens its Android Auto link: its address is the phone's
+        int fd = link.waitLink(1000);
+        CHECK(fd >= 0);
+        const uint8_t other[] = {9, 8, 7, 6, 5, 4};
+        uint32_t t0 = evo::monoMs();
+        link.keepPhoneAudio(true, t0);
+        fake.device(false, 0, 2, 0, 3);         // calls: exception, the phone left
+        fake.device(false, 0, 4, 0, 4, other);  // another device's audio
+        fake.device(false, 0, 4, 0, 2);         // the phone's audio, turned off on the phone
+        sleepMs(50);
+        link.keepPhoneAudio(true, t0 + 14000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 0);
+        link.keepPhoneAudio(true, t0 + 16000);
+        CHECK(fake.awaitCount(fake.connectRequests, 1));
+        link.keepPhoneAudio(true, t0 + 20000);  // the next one is 30 s later
+        fake.device(true, 0, 2, 4);             // that request failed (the phone out of reach): no sign of the phone
+        sleepMs(50);
+        link.keepPhoneAudio(true, t0 + 45000);
+        CHECK(fake.awaitCount(fake.connectRequests, 1));
+        link.keepPhoneAudio(true, t0 + 46100);
+        CHECK(fake.awaitCount(fake.connectRequests, 2));
+        fake.device(true, 0, 2);  // back
+        sleepMs(50);
+        link.keepPhoneAudio(true, t0 + 200000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 2);
+        {
+            std::lock_guard<std::mutex> lock(fake.mu);
+            CHECK(fake.connected.size() == 2 && fake.connected[0] == 2 && fake.connected[1] == 2);
+        }
+        // Dropped again, then the session ends before the request: nothing is asked for, not even in a new session.
+        t0 = evo::monoMs();
+        fake.device(false, 0, 4, 0, 4);
+        sleepMs(50);
+        link.keepPhoneAudio(false, t0 + 1000);
+        link.keepPhoneAudio(true, t0 + 60000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 2);
+        // Outside a session, a drop is not even noted.
+        link.keepPhoneAudio(false, t0 + 61000);
+        fake.device(false, 0, 2, 0, 4);
+        sleepMs(50);
+        link.keepPhoneAudio(true, t0 + 90000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 2);
+        link.closeLink();
+    }
+    {
         CHECK(evo::queryAlpsServiceUid() == static_cast<int>(getuid()));
         evo::AlpsSppLink link;
         CHECK(link.start(2));
@@ -531,6 +609,6 @@ int main() {
     }
     puts(
         "PASS D-Bus SPP: observation, signatures, instance/profil, HLI, flux, ACK, EOF, reconnexion pendant l'emprunt, "
-        "delais et arret");
+        "appels et son du telephone redemandes, delais et arret");
     return 0;
 }

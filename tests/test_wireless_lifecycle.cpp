@@ -19,6 +19,8 @@
 #include "wireless_setup.hpp"
 
 static std::atomic<int> starts(0), waits(0), listens(0), serves(0), prepared(0), sppDrops(0);
+// The phone's calls and audio are looked after on every turn of the loop, told whether a projection runs.
+static std::atomic<int> audioKeptBusy(0), audioKeptIdle(0);
 static std::atomic<bool> fixtureLink(true), borrowed(false);
 static std::atomic<bool> phoneKeepsLink(false);  // the phone keeps its Bluetooth link after accepting the Wi-Fi
 static std::atomic<bool> bmwAppsLink(false);     // the link listened to is the BMW app's: BCL seen, link still up
@@ -53,6 +55,9 @@ void AlpsSppLink::closeLink() {
 bool AlpsSppLink::requestSppDisconnect() {
     ++sppDrops;
     return true;
+}
+void AlpsSppLink::keepPhoneAudio(bool sessionRunning, uint32_t) {
+    ++(sessionRunning ? audioKeptBusy : audioKeptIdle);
 }
 // The access point is made ready (no U-APSD) once before every handshake, never during one, told how to see the
 // service's stop (each hostapd command may take 5 s).
@@ -313,9 +318,10 @@ int main() {
     mediaRecall(app);
     preparing(false);
     fixtureLink = true;  // phone reopens SPP while TCP projection is active
-    const int listened = listens;
+    const int listened = listens, keptBusy = audioKeptBusy;
     usleep(350000);
     assert(starts == 1 && app.session.isActive() && listens > listened);
+    assert(audioKeptBusy > keptBusy + 1);  // looked after while the link is listened to, the session running
     app.session.stop();
     app.ready = app.videoEnabled = true;
     app.focus = false;
@@ -356,6 +362,7 @@ int main() {
     pthread_mutex_lock(&app.mu);
     assert(app.wirelessDone && app.sppLinks == 4 && app.wppReply && app.wppAccepted);
     pthread_mutex_unlock(&app.mu);
+    assert(audioKeptIdle > 0);  // and told when nothing runs
     puts(
         "PASS actual wireless loop: no handshake during TCP preparation or active session, nor into the BMW app's link "
         "found then, rearmed after session stop, Bluetooth link closed after a lost wireless session; app commands and "

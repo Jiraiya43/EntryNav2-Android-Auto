@@ -9,8 +9,15 @@
 //                     signals BtApplSppSetUuidCfm(y instance, y status), BtApplSppDataInd(y instance, q length, ay
 //                     data), BtApplSppDataCfm(y instance, y status), BtApplSppSendInd(y instance),
 //                     BtApplSppDataSendFcInd(y, y)
-//   org.alps.evo.DM:  signals BtApplDeviceConnectInd(y status, ay address, t function, y instance)
+//   org.alps.evo.DM:  BtApplDeviceConnectReq(ay address, t function, y instance)
+//                     BtApplDeviceDisconnectReq(t function, y instance)
+//                     signals BtApplDeviceConnectInd(y status, ay address, t function, y instance)
 //                     BtApplDeviceDisconnectInd(y status, ay address, y reason, t function, y instance)
+//                     BtApplDeviceConnectCfm(y status): the request taken or refused; its result comes in ConnectInd
+//   Functions: 1 SPP (on its instance), 2 calls (hands-free), 4 audio (streaming), 32 phonebook, 1024 messages; the
+//   last four on instance 0. Disconnection reasons (btmbt): 1 the car, 2 the other side, 3 exception, 4 link loss.
+//   ConnectReq's argument types are those the Alps tool evo_genivi_converter (built with its debug information) sends
+//   it with: 6-byte array, uint64, byte, as the ConnectInd it registers.
 //   SetUuid data (as btmbt's CDBUSBluetoothSender::sendSPPBtApplSppSetUuidReq builds it):
 //     [type][initiator UUID][type][UUID of the local SDP record], type 1/2/3 = 16/32/128-bit UUID
 //   No virtual serial port: the kernel has no evo_bvd (bvd_tty), so the data goes through D-Bus.
@@ -68,6 +75,11 @@ public:
     bool setDataInterface(uint8_t value, int timeoutMs);
     // Only this SPP instance (function=1); never disconnect all BMW profiles.
     bool requestSppDisconnect();
+    // While a wireless session runs, asks the stack to connect again the calls or audio of the phone (the device whose
+    // Android Auto link opened) that dropped on their own: BtApplDeviceConnectReq(its address, function, 0), when
+    // PhoneAudioRecall says (phone_audio_recall.hpp). Called on every turn of the wireless loop, with whether a session
+    // runs and the monotonic time in ms. Nothing in monitor mode.
+    void keepPhoneAudio(bool sessionRunning, uint32_t nowMs);
 
     // Waits for the phone to open the link (DeviceConnectInd or first DataInd on our instance).
     // Returns a fd (read/write of a transparent byte stream), or -1 after timeoutMs.
