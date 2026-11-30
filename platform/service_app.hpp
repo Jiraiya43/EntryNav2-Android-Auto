@@ -139,10 +139,13 @@ public:
     bool wppReply, wppAccepted;
     bool projectionOverUsb;  // the last session came over USB (its loss is not the wireless loop's business)
     unsigned lostWireless;   // wireless sessions ended without ByeBye
+    unsigned htRebuilds;     // beacon rebuilds in a row for a phone on 802.11n; under connectMu
 
 private:
     // A phone connection, from the TCP listener or the USB loop: the video is made ready and the session starts.
     void startProjection(int fd, bool overUsb);
+    // True when the access point's beacon was just rebuilt because a station is on 802.11n: this connection is refused.
+    bool phoneMustRejoin();
 
     std::atomic<int>* quit_;
 };

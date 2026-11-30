@@ -5,7 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
+#include <fstream>
 #include <functional>
 #include <initializer_list>
 #include <string>
@@ -56,6 +59,41 @@ evo::UapsdOffer withdraw(FakeHostapd& hostapd, std::initializer_list<const char*
 // The hostapd start could not be told: a RELOAD could not be kept to once per start.
 evo::UapsdOffer withdrawStartUnknown(FakeHostapd& hostapd, std::initializer_list<const char*> replies) {
     return withdraw(hostapd, replies, never, false);
+}
+
+// A debugfs station list on the PC: <dir>/<phy>/<netdev>/stations/<station>/ht_capa.
+void htStationCases() {
+    char root[] = "/tmp/entry-aad-ht-XXXXXX";
+    CHECK(mkdtemp(root));
+    const std::string dir = root;
+    CHECK(evo::htStations(dir + "/absent") == -1 && evo::htStations(dir) == -1);
+    std::vector<std::string> made;
+    const auto folder = [&made](const std::string& path) {
+        CHECK(mkdir(path.c_str(), 0700) == 0);
+        made.push_back(path);
+    };
+    const auto station = [&](const std::string& netdev, const char* name, const char* capability) {
+        const std::string path = dir + "/phy0/" + netdev + "/stations/" + name;
+        folder(path);
+        std::ofstream(path + "/ht_capa") << capability;
+        made.push_back(path + "/ht_capa");
+    };
+    folder(dir + "/phy0");
+    CHECK(evo::htStations(dir) == -1);  // no access point on that radio
+    for (const char* netdev : {"netdev:wlan0", "netdev:wlan1"}) {
+        folder(dir + "/phy0/" + netdev);
+        folder(dir + "/phy0/" + netdev + "/stations");
+    }
+    CHECK(evo::htStations(dir) == 0);
+    station("netdev:wlan1", "other", "ht supported\n");  // not the access point
+    station("netdev:wlan0", "legacy", "ht not supported\n");
+    CHECK(evo::htStations(dir) == 0);
+    station("netdev:wlan0", "fast", "ht supported\ncap: 0x016e\n");
+    CHECK(evo::htStations(dir) == 1);
+    for (size_t i = made.size(); i > 0; --i) {
+        CHECK(remove(made[i - 1].c_str()) == 0);
+    }
+    CHECK(remove(root) == 0);
 }
 
 void uapsdCases() {
@@ -179,6 +217,7 @@ int main() {
     CHECK(!evo::parseHostapdConfig("ssid=ok\npassphrase=demo1234" + std::string(1, '\0'), ap));
     CHECK(!evo::parseHostapdConfig(std::string(65537, 'x'), ap));
     uapsdCases();
+    htStationCases();
     puts("PASS UUID/payload Alps et configuration hostapd (aucun secret reel), U-APSD du point d'acces");
     return 0;
 }

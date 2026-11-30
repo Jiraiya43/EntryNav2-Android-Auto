@@ -5,6 +5,7 @@
 
 #include <arpa/inet.h>
 #include <net/if.h>
+#include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -52,13 +53,18 @@ static HostapdStart rebuiltStart() {
     }
     return start;
 }
-// The wireless loop's thread only.
-UapsdOffer withdrawAccessPointUapsd(bool (*stopping)(void*), void* user) {
+// One caller at a time: the wireless loop and a phone's connection both come here.
+static pthread_mutex_t gApMutex = PTHREAD_MUTEX_INITIALIZER;
+UapsdOffer withdrawAccessPointUapsd(bool (*stopping)(void*), void* user, bool again) {
+    struct Lock {
+        Lock() { pthread_mutex_lock(&gApMutex); }
+        ~Lock() { pthread_mutex_unlock(&gApMutex); }
+    } lock;
     const HostapdStart now = currentHostapdStart();
     const UapsdOffer offer =
         withdrawUapsd([](const std::vector<std::string>& command,
                          std::string& reply) { return callHostapd(command, reply, kChangeTimeoutMs); },
-                      [stopping, user]() { return stopping(user); }, now.same(rebuiltStart()), now.known);
+                      [stopping, user]() { return stopping(user); }, !again && now.same(rebuiltStart()), now.known);
     if (now.known &&
         (offer == UapsdOffer::kWithdrawn || offer == UapsdOffer::kRejoined || offer == UapsdOffer::kReloadUnanswered)) {
         const std::string text = formatHostapdStart(now);
@@ -68,6 +74,9 @@ UapsdOffer withdrawAccessPointUapsd(bool (*stopping)(void*), void* user) {
         }
     }
     return offer;
+}
+int accessPointHtStations() {
+    return htStations("/sys/kernel/debug/ieee80211");
 }
 static bool macAddress(const std::string& value) {
     if (value.size() != 17) {

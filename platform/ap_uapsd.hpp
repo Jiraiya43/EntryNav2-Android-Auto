@@ -32,13 +32,22 @@
 // then sent only with no station associated, as before. wland can start hostapd again from its own file: the setting
 // is made before each Wi-Fi exchange with a phone, not once.
 //
+// ieee80211n=0 does not refuse 802.11n: this hostapd still grants HT to a station that asks for it, and refuses it only
+// with disable_11n (copy_sta_ht_capab, read in the car's binary, disassembled, and in Android's android-4.4_r1
+// sources). Most likely a phone with the old beacon, joining about a second after RELOAD, asks for HT and
+// gets it: on the same X1 F48, 2 starts of 7 had the phone on 802.11n (#203). So the RELOAD is also made when the
+// wireless loop starts, ahead of the phone's handshake, and a phone's TCP connection is checked (htStations): a
+// station on 802.11n, the beacon is rebuilt again and the phone comes back.
+//
 // Pure: the hostapd_cli calls are made by the caller (platform/evo_ap.cpp). The station list is only counted, never
 // logged (MAC addresses). tests/test_parsers.cpp.
 #ifndef ENTRY_AAD_PLATFORM_AP_UAPSD_HPP
 #define ENTRY_AAD_PLATFORM_AP_UAPSD_HPP
 
+#include <dirent.h>
 #include <stdio.h>
 
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -126,6 +135,43 @@ inline int stations(const std::string& reply) {
     return count;
 }
 }  // namespace uapsd
+
+// The stations of the car's access point that joined over 802.11n, from mac80211's debugfs: one folder per station in
+// <ieee80211>/<phy>/netdev:wlan0/stations, its ht_capa starting "ht supported" or "ht not supported" (the kernel's
+// memory: nothing is asked of the chip). -1 when there is no station list to read.
+inline int htStations(const std::string& ieee80211) {
+    DIR* phys = opendir(ieee80211.c_str());
+    if (!phys) {
+        return -1;
+    }
+    int count = -1;
+    while (const dirent* phy = readdir(phys)) {
+        if (phy->d_name[0] == '.') {
+            continue;
+        }
+        const std::string list = ieee80211 + "/" + phy->d_name + "/netdev:wlan0/stations";
+        DIR* stations = opendir(list.c_str());
+        if (!stations) {
+            continue;
+        }
+        if (count < 0) {
+            count = 0;
+        }
+        while (const dirent* station = readdir(stations)) {
+            if (station->d_name[0] == '.') {
+                continue;
+            }
+            std::ifstream capability((list + "/" + station->d_name + "/ht_capa").c_str());
+            std::string line;
+            if (std::getline(capability, line) && line == "ht supported") {
+                ++count;
+            }
+        }
+        closedir(stations);
+    }
+    closedir(phys);
+    return count;
+}
 
 // Which hostapd start this is: its control socket, created anew each time hostapd starts (unlinked, then bound).
 struct HostapdStart {

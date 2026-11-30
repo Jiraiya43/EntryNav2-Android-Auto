@@ -148,9 +148,19 @@ le réglage vaut pour tout le Wi-Fi de la voiture et limite son débit à 54 Mbi
 | `RELOAD refused` | hostapd a pris le réglage mais refusé de reconstruire sa balise, sans déconnecter personne : le téléphone peut encore demander U-APSD ; redemandé au prochain échange |
 | `RELOAD not answered` | hostapd n'a pas répondu à temps : la balise a pu être reconstruite ; pas redemandé avant le prochain démarrage du point d'accès, pour ne pas déconnecter le téléphone à chaque échange |
 | `left on` | hostapd a refusé un des deux réglages ou n'a pas répondu : la balise n'est pas reconstruite |
+| `no station on 802.11n` | Vérifié à la connexion du téléphone : personne sur le Wi-Fi de la voiture n'est en 802.11n |
+| `a station on 802.11n (rebuild …)` | Un appareil est en 802.11n à la connexion du téléphone : la balise est reconstruite, la connexion refusée, le téléphone revient (deux fois de suite au plus) |
+| `still on 802.11n after 2 rebuilds` | Toujours en 802.11n après deux reconstructions : la session démarre ainsi |
+| `802.11n not checked` | La liste des stations (debugfs) est illisible : rien n'est vérifié |
+
+La ligne est écrite au démarrage du service, avant chaque échange Wi-Fi avec un téléphone et, pour la vérification, à
+chaque connexion sans fil du téléphone.
 
 Le réglage est fait dans la mémoire de hostapd, jamais dans un fichier de la voiture : un redémarrage de l'unité, ou
 de hostapd par le système, remet celui de BMW.
+
+Ce réglage ne suffit pas toujours : ce hostapd accorde encore le 802.11n à un appareil qui le demande (téléphone qui a
+gardé l'ancienne balise), d'où la vérification à la connexion du téléphone.
 
 ### Silences du téléphone et espacement des images
 
