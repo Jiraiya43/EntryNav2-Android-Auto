@@ -13,20 +13,19 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [0.13.0-rc.12] - 2026-11-30 · PC
+
+Release candidate: Android Auto no longer gone from the menu after a night with the car parked, the phone's
+calls and audio asked for again when its Bluetooth drops during wireless Android Auto, U-APSD power saving also
+taken away from a phone that joined the car's Wi-Fi by itself, the thread that reads the phone no longer waiting
+for the spacing of the pictures, and a `[WifiLink]` line without a misleading figure, which says when the Wi-Fi
+chip restarts. Installs from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU, **not tried in a car
+yet**.
+
 ### Fixed
 
 - iDrive app: Android Auto disappeared from the menu after a night with the car parked, and SSH was needed to get it back ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261), X2 F39; [#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/137), MINI F54). The car wakes the unit several times a night, about a minute each time: each wake-up loaded the app and ended before the 2 minutes that reset the crash guard, and the unit's date, standing still early in each start, put them all within the same 15 minutes. At the third, the guard took it for iDrive crashing in a loop and turned the app off. A load followed by 30 seconds of running no longer counts; an iDrive going down right after loading the app, or restarting three times within one start of the unit, still turns it off. Same rule for the automatic start (15 seconds). Tested on PC.
 - Wireless: when the phone's Bluetooth dropped on its own during Android Auto (the driver out of the car for a moment, or a radio fault), Android Auto stayed on the screen over the Wi-Fi but with no sound at all, neither music nor calls: the car did not always connect the phone again. Seen for 145 s on a MINI F56 ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)) and 129 s on an X1 F48 ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)), the phone in the car, until a stop of the car made the BMW Bluetooth service try again; and for good when the phone comes back after the 70 s during which the Bluetooth stack tries by itself. During a wireless session, the service now asks the Bluetooth stack to connect again the phone's calls and audio that dropped on their own (the request the BMW Bluetooth service and CarPlay also make): 15 s after the drop if the car or the phone have not done it, then every 30 s, every 2 minutes after 5 minutes, and 3 s after the phone shows up on Bluetooth again. A drop that was chosen (Bluetooth turned off on the phone, another phone picked in the iDrive) is left as it is, and nothing changes outside a wireless session. `[PhoneAudio]` lines in the service log. Tested on PC.
-
-## [0.13.0-rc.12] - 2026-11-27 · PC
-
-Release candidate for wireless: U-APSD power saving also taken away from a phone that joined the car's Wi-Fi
-by itself, the thread that reads the phone no longer waiting for the spacing of the pictures, and a
-`[WifiLink]` line without a misleading figure, which says when the Wi-Fi chip restarts. Installs from a USB
-stick since 0.13.0-rc.10. Tested on PC and under QEMU, **not tried in a car yet**.
-
-### Fixed
-
 - Wireless: a phone already on the car's Wi-Fi when Android Auto started (a known network it joined by itself, a phone back after a lost session) kept U-APSD power saving for the whole session: the access point only rebuilt its beacon without U-APSD when nobody was connected. On an F52, that was the case of four sessions out of four ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). The beacon is now rebuilt once per start of the access point, even with a device connected: it is disconnected once and joins the Wi-Fi again at once without U-APSD, just before the phone gets its start request. Another device on that Wi-Fi (a laptop, an iPhone on CarPlay) is disconnected once too. Removing U-APSD made the stutter go on an X1 F48 ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138)); it is not the only cause of wireless lag. Tested on PC.
 - Logs: the `[WifiLink]` line wrote `0 retried` on every car, which suggested the Wi-Fi chip never had to send a frame again. Its driver does not give that number (one try per frame, "no data about retries" in its source): it is no longer written. Instead the line says when the driver restarted the chip's firmware (`chip firmware restarted`), read from the driver's state without asking the chip anything, on a thread of its own: the main loop never waits for the driver longer than 200 ms. The chip's own statistics (frames sent again, the phone's power saving) are not read: the driver asks the chip for them, and on an X1 F48 two reads 5 s apart were followed by two restarts of its firmware ([#256](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/256), [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Tested on PC.
 - Wireless: pictures that arrive in pairs are still spread before going to the decoder, but the thread that reads the

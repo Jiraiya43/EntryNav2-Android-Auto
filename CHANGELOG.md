@@ -8,20 +8,19 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+## [0.13.0-rc.12] - 2026-11-30 · PC
+
+Version candidate : Android Auto qui ne disparaît plus du menu après une nuit voiture garée, les appels et le son
+du téléphone redemandés quand son Bluetooth tombe pendant Android Auto sans fil, l'économie d'énergie U-APSD
+retirée aussi au téléphone qui a rejoint le Wi-Fi de la voiture tout seul, le fil qui lit le téléphone qui
+n'attend plus l'espacement des images, et une ligne `[WifiLink]` sans chiffre trompeur, qui dit quand la puce
+Wi-Fi redémarre. S'installe par clé USB depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU, **pas encore
+essayée en voiture**.
+
 ### Corrigé
 
 - Appli de l'iDrive : Android Auto disparaissait du menu après une nuit voiture garée, et il fallait le SSH pour le ravoir ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261), X2 F39 ; [#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/137), MINI F54). La voiture réveille l'unité plusieurs fois par nuit, environ une minute à chaque fois : chaque réveil chargeait l'appli et s'arrêtait avant les 2 minutes qui remettent le garde-fou à zéro, et l'heure de l'unité, figée au début de chaque démarrage, les mettait tous dans les mêmes 15 minutes. Au troisième, le garde-fou croyait à un iDrive qui plante en boucle et coupait l'appli. Un chargement suivi de 30 secondes de marche ne compte plus ; un iDrive qui tombe juste après avoir chargé l'appli, ou qui redémarre trois fois dans un même démarrage de l'unité, la coupe toujours. Même règle pour le démarrage automatique (15 secondes). Testé sur PC.
 - Sans-fil : quand le Bluetooth du téléphone tombait de lui-même pendant Android Auto (conducteur sorti de la voiture un moment, ou radio en défaut), Android Auto restait à l'écran par le Wi-Fi mais sans aucun son, ni musique ni appels : la voiture ne rebranchait pas toujours le téléphone. Vu pendant 145 s sur une MINI F56 ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)) et 129 s sur un X1 F48 ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)), téléphone dans la voiture, jusqu'à ce qu'un arrêt de la voiture fasse réessayer le service Bluetooth BMW ; et pour de bon quand le téléphone revient après les 70 s pendant lesquelles la pile Bluetooth réessaie d'elle-même. Pendant une séance sans fil, le service demande maintenant à la pile Bluetooth de rebrancher les appels et le son du téléphone qui sont tombés d'eux-mêmes (la demande que font aussi le service Bluetooth BMW et CarPlay) : 15 s après la coupure si la voiture ou le téléphone ne l'ont pas fait, puis toutes les 30 s, toutes les 2 minutes après 5 minutes, et 3 s après que le téléphone se montre de nouveau en Bluetooth. Une coupure choisie (Bluetooth coupé sur le téléphone, autre téléphone choisi dans l'iDrive) est laissée telle quelle, et rien ne change hors d'une séance sans fil. Lignes `[PhoneAudio]` du journal du service. Testé sur PC.
-
-## [0.13.0-rc.12] - 2026-11-27 · PC
-
-Version candidate pour le sans-fil : l'économie d'énergie U-APSD retirée aussi au téléphone qui a rejoint le
-Wi-Fi de la voiture tout seul, le fil qui lit le téléphone qui n'attend plus l'espacement des images, et une
-ligne `[WifiLink]` sans chiffre trompeur, qui dit quand la puce Wi-Fi redémarre. S'installe par clé USB depuis la
-0.13.0-rc.10. Testée sur PC et sous QEMU, **pas encore essayée en voiture**.
-
-### Corrigé
-
 - Sans-fil : un téléphone déjà sur le Wi-Fi de la voiture quand Android Auto démarre (réseau connu rejoint tout seul, téléphone revenu après une séance perdue) gardait l'économie d'énergie U-APSD toute la séance : le point d'accès ne reconstruisait sa balise sans U-APSD que si personne n'y était connecté. Sur une F52, c'était le cas des quatre séances sur quatre ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). La balise est maintenant reconstruite une fois par démarrage du point d'accès, même avec un appareil connecté : il est déconnecté une fois et rejoint aussitôt le Wi-Fi sans U-APSD, juste avant que le téléphone reçoive sa demande de démarrage. Un autre appareil sur ce Wi-Fi (ordinateur, iPhone en CarPlay) est déconnecté une fois aussi. U-APSD retiré a fait disparaître les à-coups sur une X1 F48 ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138)) ; il n'est pas la seule cause de lenteur sans fil. Testé sur PC.
 - Journaux : la ligne `[WifiLink]` écrivait `0 retried` sur toutes les voitures, ce qui laissait croire que la puce Wi-Fi n'avait jamais à réémettre. Son pilote ne donne pas ce nombre (une seule tentative par trame, « no data about retries » dans son code) : il n'est plus écrit. La ligne dit à la place quand le pilote a redémarré le micrologiciel de la puce (`chip firmware restarted`), lu dans son état, sans rien demander à la puce, sur un fil à part : la boucle principale n'attend jamais le pilote plus de 200 ms. Les statistiques de la puce elle-même (réémissions, économie d'énergie du téléphone) ne sont pas lues : le pilote les demande à la puce, et sur une X1 F48 deux lectures à 5 s d'écart ont été suivies de deux redémarrages de son micrologiciel ([#256](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/256), [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Testé sur PC.
 - Sans-fil : les images qui arrivent par paires sont toujours espacées avant d'aller au décodeur, mais le fil qui lit
