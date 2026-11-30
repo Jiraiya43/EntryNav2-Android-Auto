@@ -175,11 +175,15 @@ cd /var/local/data/AA && rm -f maintenance app.log app.old.log service.log servi
 
 ## Garde-fou
 
-Si l'iDrive redémarre trois fois en 15 minutes, chaque fois moins de 2 minutes après avoir chargé l'appli, celle-ci ne
-se lance plus et l'iDrive repart sans elle : le fichier `/var/local/data/AA/app-guard` compte ces démarrages, et
-s'efface tout seul après 2 minutes sans incident. Seuls ceux des 15 dernières minutes comptent : l'appli se relance
-d'elle-même à un démarrage de l'iDrive 15 minutes plus tard (et si la cause est toujours là, l'iDrive peut redémarrer
-encore trois fois). Le fichier `app.disable`, posé à la main, garde l'appli éteinte. Pour la réactiver tout de suite,
+Si l'iDrive tombe trois fois en 15 minutes moins de 30 secondes après avoir chargé l'appli, celle-ci ne se lance
+plus et l'iDrive repart sans elle : le fichier `/var/local/data/AA/app-guard` compte ces chargements, et s'efface tout
+seul après 2 minutes sans incident. Un chargement suivi de 30 secondes de marche ne compte plus, sauf si l'iDrive
+redémarre ensuite sans que l'unité redémarre : une voiture garée réveille l'unité environ une minute plusieurs fois
+par nuit, et ces réveils coupaient l'appli au matin ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261)). Chaque ligne du fichier donne la date, le démarrage
+de l'unité (`/proc/sys/kernel/random/boot_id`) et 1 si le chargement a tenu. Seuls ceux des 15 dernières minutes
+comptent : l'appli se relance d'elle-même à un démarrage de l'iDrive 15 minutes plus tard (et si la cause est
+toujours là, l'iDrive peut tomber encore trois fois). Le démarrage automatique a la même garde (`bootguard`), un
+démarrage suivi de 15 secondes de marche ne comptant plus. Le fichier `app.disable`, posé à la main, garde l'appli éteinte. Pour la réactiver tout de suite,
 après avoir trouvé la cause :
 
 ```sh

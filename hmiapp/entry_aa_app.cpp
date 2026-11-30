@@ -507,6 +507,7 @@ void statusRun(void*) {
         if (!g_settingsShown) {
             showSettings(app);
         }
+        markRunLived(g_initTime);
         resetGuardsWhenStable(g_initTime);
         serviceStop();
         if (g_restart.asked()) {

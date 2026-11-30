@@ -8,6 +8,10 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+### Corrigé
+
+- Appli de l'iDrive : Android Auto disparaissait du menu après une nuit voiture garée, et il fallait le SSH pour le ravoir ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261), X2 F39 ; [#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/137), MINI F54). La voiture réveille l'unité plusieurs fois par nuit, environ une minute à chaque fois : chaque réveil chargeait l'appli et s'arrêtait avant les 2 minutes qui remettent le garde-fou à zéro, et l'heure de l'unité, figée au début de chaque démarrage, les mettait tous dans les mêmes 15 minutes. Au troisième, le garde-fou croyait à un iDrive qui plante en boucle et coupait l'appli. Un chargement suivi de 30 secondes de marche ne compte plus ; un iDrive qui tombe juste après avoir chargé l'appli, ou qui redémarre trois fois dans un même démarrage de l'unité, la coupe toujours. Même règle pour le démarrage automatique (15 secondes). Testé sur PC.
+
 ## [0.13.0-rc.12] - 2026-11-27 · PC
 
 Version candidate pour le sans-fil : l'économie d'énergie U-APSD retirée aussi au téléphone qui a rejoint le
