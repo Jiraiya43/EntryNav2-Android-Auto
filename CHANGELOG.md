@@ -8,6 +8,15 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+## [0.13.0-rc.13] - 2026-12-01 · PC
+
+Version candidate : le point d'accès de la voiture n'offre plus le 802.11n, contre les saccades sans fil, et
+le redémarrage après une mise à jour par clé USB écrit tout sur la flash avant la remise à zéro de l'unité,
+qui prend environ une seconde. S'installe par clé USB depuis la 0.13.0-rc.10 ; le redémarrage rapide vient
+de la version installée, donc depuis la 0.13.0-rc.11. Testée sur PC et sous QEMU ; le 802.11n coupé essayé
+sur un X1 F48 et sur la G20 de référence, la remise à zéro par `aa-supervisor --reboot` et après une mise à
+jour sur la G20.
+
 ### Corrigé
 
 - Sans-fil : le point d'accès de la voiture n'offre plus le 802.11n (`ieee80211n=0`, réglé en mémoire de hostapd avec U-APSD, avant la même reconstruction de la balise). Sur une X1 F48, une capture déchiffrée pendant des saccades montrait des trames du téléphone acquittées par la voiture puis perdues à l'intérieur (26 % des segments de données), contre 0,09 % sans 802.11n ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Le réglage vaut pour tout le Wi-Fi de la voiture et limite son débit à 54 Mbit/s. Essayé en voiture (X1 F48) dans une version personnelle qui contient ce changement : amélioration nette aux premiers essais, pas d'essais prolongés.

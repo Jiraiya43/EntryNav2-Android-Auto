@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > This is a translation of the authoritative [French changelog](CHANGELOG.md), based on
-> [`v0.13.0-rc.12`](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v0.13.0-rc.12/CHANGELOG.md).
+> [`v0.13.0-rc.13`](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v0.13.0-rc.13/CHANGELOG.md).
 > It may become outdated; consult the French changelog for the source of truth.
 
 All notable changes to this project. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
@@ -12,6 +12,14 @@ Each version states whether it was **tried in a car** or only **tested on a PC**
 QEMU with the car's libraries).
 
 ## [Unreleased]
+
+## [0.13.0-rc.13] - 2026-12-01 · PC
+
+Release candidate: the car's access point no longer offers 802.11n, against the wireless stutter, and the
+restart after an update from a USB stick writes everything to the flash before the unit's reset, which takes
+about a second. Installs from a USB stick since 0.13.0-rc.10; the fast restart comes from the installed
+version, so since 0.13.0-rc.11. Tested on PC and under QEMU; 802.11n off tried on an X1 F48 and on the
+reference G20, the reset by `aa-supervisor --reboot` and after an update on the G20.
 
 ### Fixed
 
