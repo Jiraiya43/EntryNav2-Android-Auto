@@ -550,7 +550,6 @@ int main() {
         link.keepPhoneAudio(true, t0);
         fake.device(false, 0, 2, 0, 3);         // calls: exception, the phone left
         fake.device(false, 0, 4, 0, 4, other);  // another device's audio
-        fake.device(false, 0, 4, 0, 2);         // the phone's audio, turned off on the phone
         sleepMs(50);
         link.keepPhoneAudio(true, t0 + 14000);
         sleepMs(30);
@@ -588,6 +587,29 @@ int main() {
         link.keepPhoneAudio(true, t0 + 90000);
         sleepMs(30);
         CHECK(fake.connectRequests == 2);
+        // Bluetooth turned off on the phone (calls and audio closed together by it), then on again: nothing asked
+        // while it is away, the car's own failed try is no sign; the audio comes back by itself, the calls are asked
+        // for 15 s later.
+        t0 = evo::monoMs();
+        fake.device(false, 0, 4, 0, 2);
+        fake.device(false, 0, 2, 0, 2);
+        fake.device(true, 0, 2, 4);
+        sleepMs(50);
+        link.keepPhoneAudio(true, t0 + 60000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 2);
+        fake.device(true, 0, 4);
+        sleepMs(50);
+        const uint32_t back = evo::monoMs();
+        link.keepPhoneAudio(true, back + 14000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 2);
+        link.keepPhoneAudio(true, back + 16000);
+        CHECK(fake.awaitCount(fake.connectRequests, 3));
+        {
+            std::lock_guard<std::mutex> lock(fake.mu);
+            CHECK(fake.connected.size() == 3 && fake.connected[2] == 2);
+        }
         link.closeLink();
     }
     {

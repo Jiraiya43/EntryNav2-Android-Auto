@@ -103,7 +103,84 @@ void carReconnectsByItself() {
     puts("PASS what the car connects again by itself is not asked for");
 }
 
-// A drop the car or the phone chose: Bluetooth turned off on the phone (reason 2), another phone picked (reason 1).
+// Bluetooth turned off on the phone, then on again (G20, service log of 01/12): calls and audio closed by the phone
+// 50 ms apart; the car's own tries fail while it is off (EVTRES_OPERATION_FAIL = 4); turned on, the audio comes back
+// by itself 79 s later, the calls do not (one more failed try at 445 s). The calls are asked for 15 s after the audio
+// came back.
+void phoneBluetoothOffThenOn() {
+    PhoneAudioRecall r;
+    r.session(true);
+    CHECK(r.disconnected(kAudio, PhoneAudioRecall::kByPhone, ms(357.546)) == PhoneAudioRecall::kNothing);
+    CHECK(r.disconnected(kCalls, PhoneAudioRecall::kByPhone, ms(357.596)) == PhoneAudioRecall::kWaitPhone);
+    CHECK(r.missing() == (kCalls | kAudio));
+    CHECK(r.connected(kCalls, false, ms(364.853)) == PhoneAudioRecall::kNothing);
+    CHECK(r.connected(kAudio, false, ms(365.063)) == PhoneAudioRecall::kNothing);
+    CHECK(r.connected(kPhonebook, false, ms(370)) == PhoneAudioRecall::kNothing);  // a car's try that fails: no sign
+    uint32_t at = 0;
+    CHECK(firstDue(r, ms(358), ms(436), &at) == 0);  // nothing asked while the phone is away
+    CHECK(r.connected(kAudio, true, ms(436.319)) == PhoneAudioRecall::kPhoneBack);
+    CHECK(r.missing() == kCalls && r.backAfter() == ms(436.319) - ms(357.546));
+    CHECK(r.connected(kCalls, false, ms(445.142)) == PhoneAudioRecall::kNothing);
+    CHECK(firstDue(r, ms(436.5), ms(451.25), &at) == 0);
+    CHECK(firstDue(r, ms(451.5), ms(452), &at) == kCalls && at == ms(451.5));
+    CHECK(r.connected(kCalls, true, ms(453)) == PhoneAudioRecall::kBack && r.missing() == 0);
+    CHECK(r.backAfter() == ms(453) - ms(357.546));
+
+    // On again, the phone connects both by itself: nothing is asked.
+    PhoneAudioRecall q;
+    q.session(true);
+    CHECK(q.disconnected(kCalls, PhoneAudioRecall::kByPhone, ms(10)) == PhoneAudioRecall::kNothing);
+    CHECK(q.disconnected(kAudio, PhoneAudioRecall::kByPhone, ms(10.04)) == PhoneAudioRecall::kWaitPhone);
+    CHECK(q.connected(kSpp, true, ms(60)) == PhoneAudioRecall::kPhoneBack);  // its Android Auto link first
+    CHECK(q.connected(kCalls, true, ms(62)) == PhoneAudioRecall::kBack);
+    CHECK(q.connected(kAudio, true, ms(70)) == PhoneAudioRecall::kBack && q.missing() == 0);
+    CHECK(firstDue(q, ms(60), ms(300), &at) == 0);
+
+    // The session ends while the phone is away: forgotten.
+    PhoneAudioRecall s;
+    s.session(true);
+    CHECK(s.disconnected(kCalls, PhoneAudioRecall::kByPhone, ms(0)) == PhoneAudioRecall::kNothing);
+    CHECK(s.disconnected(kAudio, PhoneAudioRecall::kByPhone, ms(0.1)) == PhoneAudioRecall::kWaitPhone);
+    s.session(false);
+    s.session(true);
+    CHECK(s.missing() == 0 && s.connected(kSpp, true, ms(30)) == PhoneAudioRecall::kNothing);
+    CHECK(firstDue(s, ms(30), ms(200), &at) == 0);
+    puts("PASS Bluetooth off then on on the phone: what is still missing is asked for 15 s after it is back");
+}
+
+// Bluetooth off then on once more (G20, service log of 01/12, 91 s): the audio closed by the phone, the calls dropped
+// on their own 0.2 s later. The calls came back by themselves at 106 s; the audio, which the car needed before it
+// took any serial link of the phone, only at 206 s. Both are one drop now: the audio is asked for 15 s after the calls
+// came back, then every 30 s.
+void audioClosedCallsDropped() {
+    PhoneAudioRecall r;
+    r.session(true);
+    CHECK(r.disconnected(kAudio, PhoneAudioRecall::kByPhone, ms(91.358)) == PhoneAudioRecall::kNothing);
+    CHECK(!r.disconnected(kSpp, kException, ms(91.552)));
+    CHECK(r.disconnected(kCalls, kException, ms(91.557)) == PhoneAudioRecall::kAskLater);
+    CHECK(r.missing() == (kCalls | kAudio));
+    CHECK(r.connected(kSpp, false, ms(104.882)) == PhoneAudioRecall::kNothing);
+    CHECK(r.connected(kCalls, true, ms(106.183)) == PhoneAudioRecall::kBack && r.missing() == kAudio);
+    uint32_t at = 0;
+    CHECK(firstDue(r, ms(106.25), ms(121), &at) == 0);
+    CHECK(firstDue(r, ms(121.25), ms(122), &at) == kAudio && at == ms(121.25));
+    CHECK(!r.connected(kAudio, false, ms(121.5)));  // refused: asked again 30 s later
+    CHECK(firstDue(r, ms(121.5), ms(151), &at) == 0);
+    CHECK(firstDue(r, ms(151.25), ms(152), &at) == kAudio);
+    CHECK(r.connected(kAudio, true, ms(152.5)) == PhoneAudioRecall::kBack && r.missing() == 0);
+
+    // The other way round (calls dropped on their own first, then the audio closed by the phone): the same.
+    PhoneAudioRecall q;
+    q.session(true);
+    CHECK(q.disconnected(kCalls, kLinkLoss, ms(10)) == PhoneAudioRecall::kAskLater);
+    CHECK(q.disconnected(kAudio, PhoneAudioRecall::kByPhone, ms(10.3)) == PhoneAudioRecall::kAskLater);
+    CHECK(q.missing() == (kCalls | kAudio));
+    CHECK(firstDue(q, ms(10), ms(25), &at) == kCalls && at == ms(25));
+    puts("PASS audio closed by the phone as the calls dropped on their own: both asked for again");
+}
+
+// One function alone closed by the phone (turned off for the car in its settings), or both but seconds apart, or a
+// drop the car chose (reason 1: another phone picked): left alone.
 void chosenDrops() {
     PhoneAudioRecall r;
     r.session(true);
@@ -112,6 +189,18 @@ void chosenDrops() {
     CHECK(!r.disconnected(kAudio, 0, ms(10)) && !r.disconnected(kAudio, 5, ms(10)));  // unknown reasons
     uint32_t at = 0;
     CHECK(r.missing() == 0 && firstDue(r, ms(10), ms(600), &at) == 0);
+    CHECK(!r.connected(kSpp, true, ms(20)) && r.missing() == 0);  // the phone in reach: still left alone
+    PhoneAudioRecall apart;
+    apart.session(true);
+    CHECK(!apart.disconnected(kAudio, PhoneAudioRecall::kByPhone, ms(10)));
+    CHECK(
+        !apart.disconnected(kCalls, PhoneAudioRecall::kByPhone, ms(15)));  // 5 s later: two choices, not Bluetooth off
+    CHECK(!apart.connected(kSpp, true, ms(30)) && apart.missing() == 0 && firstDue(apart, ms(30), ms(300), &at) == 0);
+    // Closed by the phone, and the calls lost on their own 5 s later: the audio stays alone, the calls are asked for.
+    PhoneAudioRecall later;
+    later.session(true);
+    CHECK(!later.disconnected(kAudio, PhoneAudioRecall::kByPhone, ms(10)));
+    CHECK(later.disconnected(kCalls, kException, ms(15)) == PhoneAudioRecall::kAskLater && later.missing() == kCalls);
     // Lost first, then turned off on the phone while asked for: left alone from then on.
     CHECK(r.disconnected(kCalls, kLinkLoss, ms(1000)));
     CHECK(firstDue(r, ms(1000), ms(1015), &at) == kCalls);
@@ -216,6 +305,8 @@ int main() {
     phoneInTheCar();
     driverLeftTheCar();
     carReconnectsByItself();
+    phoneBluetoothOffThenOn();
+    audioClosedCallsDropped();
     chosenDrops();
     outsideSession();
     phoneShowsUp();

@@ -362,14 +362,31 @@ struct AlpsSppLink::Impl {
             }
             if (!monitor && phoneKnown && !memcmp(phone, addr, sizeof(phone))) {
                 const uint32_t now = monoMs();
-                if (!connecting && recall.disconnected(function, reason, now)) {
-                    ELOG("PhoneAudio",
-                         "phone's %s: dropped on its own (reason %u) while Android Auto runs; asked for again in %u s "
-                         "unless the car or the phone connect it first",
-                         PhoneAudioRecall::name(function), reason, PhoneAudioRecall::kFirstMs / 1000);
-                } else if (connecting && recall.connected(function, (status & 0x7f) == 0, now)) {
-                    ELOG("PhoneAudio", "phone's %s: connected again, %u s after the drop",
-                         PhoneAudioRecall::name(function), recall.sinceDrop(now) / 1000);
+                switch (connecting ? recall.connected(function, (status & 0x7f) == 0, now)
+                                   : recall.disconnected(function, reason, now)) {
+                    case PhoneAudioRecall::kAskLater:
+                        ELOG("PhoneAudio",
+                             "phone's %s: dropped (reason %u) while Android Auto runs; asked for again %u s after "
+                             "the drop unless the car or the phone connect it first",
+                             PhoneAudioRecall::name(recall.missing()), reason, PhoneAudioRecall::kFirstMs / 1000);
+                        break;
+                    case PhoneAudioRecall::kWaitPhone:
+                        ELOG("PhoneAudio",
+                             "phone's calls and audio: closed together by the phone (its Bluetooth turned off?) while "
+                             "Android Auto runs; asked for again once it is back on Bluetooth");
+                        break;
+                    case PhoneAudioRecall::kBack:
+                        ELOG("PhoneAudio", "phone's %s: connected again, %u s after it dropped",
+                             PhoneAudioRecall::name(function), recall.backAfter() / 1000);
+                        break;
+                    case PhoneAudioRecall::kPhoneBack:
+                        ELOG("PhoneAudio",
+                             "phone back on Bluetooth: its %s asked for again in %u s unless the car or the phone "
+                             "connect it first",
+                             PhoneAudioRecall::name(recall.missing()), PhoneAudioRecall::kFirstMs / 1000);
+                        break;
+                    case PhoneAudioRecall::kNothing:
+                        break;
                 }
             }
             if (!ours) {
