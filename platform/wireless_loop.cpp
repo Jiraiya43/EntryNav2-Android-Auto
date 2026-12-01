@@ -15,6 +15,10 @@ void runWirelessLoop(AlpsSppLink& bt, const aa::ApInfo& ap, uint16_t port, Wirel
     // The phone's calls and audio over Bluetooth that drop on their own during a session are asked for again
     // (phone_audio_recall.hpp): on every turn, whatever the loop is waiting for.
     const auto keepPhoneAudio = [&bt, &host]() { bt.keepPhoneAudio(host.projectionBusy(), monoMs()); };
+    // A phone that knows the car's Wi-Fi joins by itself once its Bluetooth is up: the beacon is rebuilt ahead of it.
+    if (!host.stopRequested()) {
+        host.prepareAccessPoint();
+    }
     while (!host.stopRequested() && bt.running()) {
         int fd = bt.waitLink(250);
         keepPhoneAudio();

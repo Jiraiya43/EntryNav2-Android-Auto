@@ -6,6 +6,11 @@
 // frames back for seconds while it saved power (firmware counter ps_poll_upsd_timeouts: 1700 in 12 minutes), and the
 // picture and the sound stalled; with U-APSD off, the stalls were gone.
 //
+// 802.11n is turned off the same way (#203). During stalls on an X1 F48, a decrypted capture showed the car
+// acknowledging the phone's frames on air and about a quarter of them never reaching its TCP; without 802.11n,
+// 0.09 % in one run of 6 re-joins. Not told apart: chip firmware, driver, or mac80211's A-MPDU reordering. It holds
+// for everything on the car's Wi-Fi and caps it at 54 Mbit/s.
+//
 // hostapd on the car is v2.1-devel. SET changes the setting in memory only (hostapd_set_iface): association responses
 // follow it at once, but the beacon and the probe responses, which the chip sends from a template, go on offering
 // U-APSD until hostapd rebuilds them. A phone asks for U-APSD from them in its association request, and hostapd keeps
@@ -27,13 +32,22 @@
 // then sent only with no station associated, as before. wland can start hostapd again from its own file: the setting
 // is made before each Wi-Fi exchange with a phone, not once.
 //
+// ieee80211n=0 does not refuse 802.11n: this hostapd still grants HT to a station that asks for it, and refuses it only
+// with disable_11n (copy_sta_ht_capab, read in the car's binary, disassembled, and in Android's android-4.4_r1
+// sources). Most likely a phone with the old beacon, joining about a second after RELOAD, asks for HT and
+// gets it: on the same X1 F48, 2 starts of 7 had the phone on 802.11n (#203). So the RELOAD is also made when the
+// wireless loop starts, ahead of the phone's handshake, and a phone's TCP connection is checked (htStations): a
+// station on 802.11n, the beacon is rebuilt again and the phone comes back.
+//
 // Pure: the hostapd_cli calls are made by the caller (platform/evo_ap.cpp). The station list is only counted, never
 // logged (MAC addresses). tests/test_parsers.cpp.
 #ifndef ENTRY_AAD_PLATFORM_AP_UAPSD_HPP
 #define ENTRY_AAD_PLATFORM_AP_UAPSD_HPP
 
+#include <dirent.h>
 #include <stdio.h>
 
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -53,7 +67,7 @@ enum class UapsdOffer {
 inline const char* describeUapsdOffer(UapsdOffer offer) {
     switch (offer) {
         case UapsdOffer::kWithdrawn:
-            return "U-APSD off, beacon rebuilt: the phone joins without it";
+            return "U-APSD and 802.11n off, beacon rebuilt: the phone joins without them";
         case UapsdOffer::kRejoined:
             return "U-APSD off, beacon rebuilt: what was already on the car's Wi-Fi was disconnected once and joins "
                    "again without it";
@@ -72,7 +86,7 @@ inline const char* describeUapsdOffer(UapsdOffer offer) {
         case UapsdOffer::kSetRefused:
             break;
     }
-    return "hostapd refused the setting: U-APSD left on";
+    return "hostapd refused a setting: U-APSD or 802.11n left on";
 }
 
 namespace uapsd {
@@ -122,6 +136,43 @@ inline int stations(const std::string& reply) {
 }
 }  // namespace uapsd
 
+// The stations of the car's access point that joined over 802.11n, from mac80211's debugfs: one folder per station in
+// <ieee80211>/<phy>/netdev:wlan0/stations, its ht_capa starting "ht supported" or "ht not supported" (the kernel's
+// memory: nothing is asked of the chip). -1 when there is no station list to read.
+inline int htStations(const std::string& ieee80211) {
+    DIR* phys = opendir(ieee80211.c_str());
+    if (!phys) {
+        return -1;
+    }
+    int count = -1;
+    while (const dirent* phy = readdir(phys)) {
+        if (phy->d_name[0] == '.') {
+            continue;
+        }
+        const std::string list = ieee80211 + "/" + phy->d_name + "/netdev:wlan0/stations";
+        DIR* stations = opendir(list.c_str());
+        if (!stations) {
+            continue;
+        }
+        if (count < 0) {
+            count = 0;
+        }
+        while (const dirent* station = readdir(stations)) {
+            if (station->d_name[0] == '.') {
+                continue;
+            }
+            std::ifstream capability((list + "/" + station->d_name + "/ht_capa").c_str());
+            std::string line;
+            if (std::getline(capability, line) && line == "ht supported") {
+                ++count;
+            }
+        }
+        closedir(stations);
+    }
+    closedir(phys);
+    return count;
+}
+
 // Which hostapd start this is: its control socket, created anew each time hostapd starts (unlinked, then bound).
 struct HostapdStart {
     unsigned long long device, inode;
@@ -158,19 +209,22 @@ inline bool parseHostapdStart(const std::string& text, HostapdStart& out) {
 }
 
 // call(command, reply): runs one hostapd_cli command on wlan0 ({"set", ...}) and gives its reply; false when it could
-// not run. At most three calls: the setting, the station list, RELOAD. beaconDone: the beacon was rebuilt for this
+// not run. At most four calls: the two settings, the station list, RELOAD. beaconDone: the beacon was rebuilt for this
 // hostapd start already (the caller knows it from HostapdStart): the setting only. startKnown: the hostapd start could
 // be told, so a RELOAD stays once per start and may disconnect who is there. stopping(): true once the service is
-// asked to stop, checked before each call: a stop waits for the call under way only, never for three of up to 5 s each
-// (the supervisor kills the service 10 s after asking it to stop).
+// asked to stop, checked before each call: a stop waits for the call under way only, never for several of up to 5 s
+// each (the supervisor kills the service 10 s after asking it to stop).
 template <typename Call, typename Stopping>
 UapsdOffer withdrawUapsd(Call call, Stopping stopping, bool beaconDone = false, bool startKnown = true) {
     std::string reply;
-    if (stopping()) {
-        return UapsdOffer::kStopped;
-    }
-    if (!call(std::vector<std::string>{"set", "uapsd_advertisement_enabled", "0"}, reply) || !uapsd::ok(reply)) {
-        return UapsdOffer::kSetRefused;
+    // Both settings first, then one RELOAD for the two.
+    for (const char* setting : {"uapsd_advertisement_enabled", "ieee80211n"}) {
+        if (stopping()) {
+            return UapsdOffer::kStopped;
+        }
+        if (!call(std::vector<std::string>{"set", setting, "0"}, reply) || !uapsd::ok(reply)) {
+            return UapsdOffer::kSetRefused;
+        }
     }
     if (beaconDone) {
         return UapsdOffer::kAlreadyDone;

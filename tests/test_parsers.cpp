@@ -5,7 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
+#include <fstream>
 #include <functional>
 #include <initializer_list>
 #include <string>
@@ -58,59 +61,98 @@ evo::UapsdOffer withdrawStartUnknown(FakeHostapd& hostapd, std::initializer_list
     return withdraw(hostapd, replies, never, false);
 }
 
+// A debugfs station list on the PC: <dir>/<phy>/<netdev>/stations/<station>/ht_capa.
+void htStationCases() {
+    char root[] = "/tmp/entry-aad-ht-XXXXXX";
+    CHECK(mkdtemp(root));
+    const std::string dir = root;
+    CHECK(evo::htStations(dir + "/absent") == -1 && evo::htStations(dir) == -1);
+    std::vector<std::string> made;
+    const auto folder = [&made](const std::string& path) {
+        CHECK(mkdir(path.c_str(), 0700) == 0);
+        made.push_back(path);
+    };
+    const auto station = [&](const std::string& netdev, const char* name, const char* capability) {
+        const std::string path = dir + "/phy0/" + netdev + "/stations/" + name;
+        folder(path);
+        std::ofstream(path + "/ht_capa") << capability;
+        made.push_back(path + "/ht_capa");
+    };
+    folder(dir + "/phy0");
+    CHECK(evo::htStations(dir) == -1);  // no access point on that radio
+    for (const char* netdev : {"netdev:wlan0", "netdev:wlan1"}) {
+        folder(dir + "/phy0/" + netdev);
+        folder(dir + "/phy0/" + netdev + "/stations");
+    }
+    CHECK(evo::htStations(dir) == 0);
+    station("netdev:wlan1", "other", "ht supported\n");  // not the access point
+    station("netdev:wlan0", "legacy", "ht not supported\n");
+    CHECK(evo::htStations(dir) == 0);
+    station("netdev:wlan0", "fast", "ht supported\ncap: 0x016e\n");
+    CHECK(evo::htStations(dir) == 1);
+    for (size_t i = made.size(); i > 0; --i) {
+        CHECK(remove(made[i - 1].c_str()) == 0);
+    }
+    CHECK(remove(root) == 0);
+}
+
 void uapsdCases() {
     FakeHostapd hostapd;
     // No station: the setting, then RELOAD to rebuild the beacon and the chip's probe response.
-    CHECK(withdraw(hostapd, {"OK\n", "", "OK\n"}) == evo::UapsdOffer::kWithdrawn);
-    CHECK(hostapd.sent.size() == 3 && hostapd.sent[0] == "set uapsd_advertisement_enabled 0" &&
-          hostapd.sent[1] == "all_sta" && hostapd.sent[2] == "raw RELOAD");
-    CHECK(withdraw(hostapd, {"OK", " \n", "OK\r\n"}) == evo::UapsdOffer::kWithdrawn);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "", "OK\n"}) == evo::UapsdOffer::kWithdrawn);
+    CHECK(hostapd.sent.size() == 4 && hostapd.sent[0] == "set uapsd_advertisement_enabled 0" &&
+          hostapd.sent[1] == "set ieee80211n 0" && hostapd.sent[2] == "all_sta" && hostapd.sent[3] == "raw RELOAD");
+    CHECK(withdraw(hostapd, {"OK", "OK", " \n", "OK\r\n"}) == evo::UapsdOffer::kWithdrawn);
     // A station on the access point (its MIB lines), a phone that joined by itself: RELOAD all the same. It keeps
     // U-APSD for as long as it stays associated, so it is disconnected once and joins again without it (#203).
-    CHECK(withdraw(hostapd, {"OK\n", "02:00:00:00:00:01\nflags=[AUTH][ASSOC]\naid=1\n", "OK\n"}) ==
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "02:00:00:00:00:01\nflags=[AUTH][ASSOC]\naid=1\n", "OK\n"}) ==
           evo::UapsdOffer::kRejoined);
-    CHECK(hostapd.sent.size() == 3 && hostapd.sent[2] == "raw RELOAD");
-    CHECK(withdraw(hostapd, {"OK\n", "02:00:00:00:00:01\n", "FAIL\n"}) == evo::UapsdOffer::kReloadRefused);
+    CHECK(hostapd.sent.size() == 4 && hostapd.sent[3] == "raw RELOAD");
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "02:00:00:00:00:01\n", "FAIL\n"}) == evo::UapsdOffer::kReloadRefused);
     // RELOAD not answered (hostapd_cli timed out or failed): it may have run, told apart from a refusal.
-    CHECK(withdraw(hostapd, {"OK\n", "02:00:00:00:00:01\n", "!"}) == evo::UapsdOffer::kReloadUnanswered);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "02:00:00:00:00:01\n", "!"}) == evo::UapsdOffer::kReloadUnanswered);
     // A station list that cannot be read is no proof of an empty one: RELOAD all the same, but no disconnection is
     // claimed, since maybe nobody was there.
-    CHECK(withdraw(hostapd, {"OK\n", "!", "OK\n"}) == evo::UapsdOffer::kWithdrawn && hostapd.sent.size() == 3);
-    CHECK(withdraw(hostapd, {"OK\n", "'STA-FIRST' command failed.\n", "OK\n"}) == evo::UapsdOffer::kWithdrawn);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "!", "OK\n"}) == evo::UapsdOffer::kWithdrawn && hostapd.sent.size() == 4);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "'STA-FIRST' command failed.\n", "OK\n"}) == evo::UapsdOffer::kWithdrawn);
     // The hostapd start unknown: a RELOAD could not be kept to once per start, so nobody is disconnected, as before.
-    CHECK(withdrawStartUnknown(hostapd, {"OK\n", "02:00:00:00:00:01\nflags=[AUTH][ASSOC]\n"}) ==
+    CHECK(withdrawStartUnknown(hostapd, {"OK\n", "OK\n", "02:00:00:00:00:01\nflags=[AUTH][ASSOC]\n"}) ==
           evo::UapsdOffer::kBeaconLeft);
-    CHECK(hostapd.sent.size() == 2);
-    CHECK(withdrawStartUnknown(hostapd, {"OK\n", "!"}) == evo::UapsdOffer::kBeaconLeft && hostapd.sent.size() == 2);
-    CHECK(withdrawStartUnknown(hostapd, {"OK\n", "", "OK\n"}) == evo::UapsdOffer::kWithdrawn);
+    CHECK(hostapd.sent.size() == 3);
+    CHECK(withdrawStartUnknown(hostapd, {"OK\n", "OK\n", "!"}) == evo::UapsdOffer::kBeaconLeft &&
+          hostapd.sent.size() == 3);
+    CHECK(withdrawStartUnknown(hostapd, {"OK\n", "OK\n", "", "OK\n"}) == evo::UapsdOffer::kWithdrawn);
     // The station count of an all_sta reply, MIB lines skipped; -1 for anything that is no station list.
     CHECK(evo::uapsd::stations("") == 0 && evo::uapsd::stations(" \r\n") == 0);
     CHECK(evo::uapsd::stations("02:00:00:00:00:01\nflags=[AUTH]\n0A:0b:00:00:00:02\r\naid=2\r\n") == 2);
     CHECK(evo::uapsd::stations("'STA-FIRST' command failed.\n") == -1);
     CHECK(evo::uapsd::stations("02:00:00:00:00:0Z\n") == -1 && evo::uapsd::stations("02-00-00-00-00-01\n") == -1);
     CHECK(strstr(evo::describeUapsdOffer(evo::UapsdOffer::kRejoined), "disconnected once"));
-    // The setting refused or not answered: nothing else is sent.
+    // A setting refused or not answered: nothing else is sent.
+    CHECK(withdraw(hostapd, {"OK\n", "FAIL\n"}) == evo::UapsdOffer::kSetRefused && hostapd.sent.size() == 2);
     CHECK(withdraw(hostapd, {"FAIL\n"}) == evo::UapsdOffer::kSetRefused && hostapd.sent.size() == 1);
     CHECK(withdraw(hostapd, {"!"}) == evo::UapsdOffer::kSetRefused && hostapd.sent.size() == 1);
     CHECK(withdraw(hostapd, {"OKAY\n"}) == evo::UapsdOffer::kSetRefused);
-    CHECK(withdraw(hostapd, {"OK\n", "", "FAIL\n"}) == evo::UapsdOffer::kReloadRefused);
-    CHECK(withdraw(hostapd, {"OK\n", "", "!"}) == evo::UapsdOffer::kReloadUnanswered);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "", "FAIL\n"}) == evo::UapsdOffer::kReloadRefused);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "", "!"}) == evo::UapsdOffer::kReloadUnanswered);
     // The beacon already rebuilt for this hostapd start: the setting again, never a second RELOAD (a phone that comes
     // back reopens its Bluetooth link every 400 ms or so while it joins).
     const StopAfter running = {&hostapd, never};
-    hostapd.replies.assign({"OK\n", "", "OK\n"});
+    hostapd.replies.assign({"OK\n", "OK\n", "", "OK\n"});
     hostapd.sent.clear();
     CHECK(evo::withdrawUapsd(std::ref(hostapd), running, true) == evo::UapsdOffer::kAlreadyDone);
-    CHECK(hostapd.sent.size() == 1 && hostapd.sent[0] == "set uapsd_advertisement_enabled 0");
+    CHECK(hostapd.sent.size() == 2 && hostapd.sent[1] == "set ieee80211n 0");
     hostapd.replies.assign({"FAIL\n"});
     hostapd.sent.clear();
     CHECK(evo::withdrawUapsd(std::ref(hostapd), running, true) == evo::UapsdOffer::kSetRefused);
     // The service asked to stop: no further hostapd command, whose 5 s each kept the stop waiting (15 s in all, past
     // the supervisor's 10 s before it kills the service).
-    CHECK(withdraw(hostapd, {"OK\n", "", "OK\n"}, 0) == evo::UapsdOffer::kStopped && hostapd.sent.empty());
-    CHECK(withdraw(hostapd, {"OK\n", "", "OK\n"}, 1) == evo::UapsdOffer::kStopped && hostapd.sent.size() == 1);
-    CHECK(withdraw(hostapd, {"OK\n", "", "OK\n"}, 2) == evo::UapsdOffer::kStopped && hostapd.sent.size() == 2);
-    CHECK(withdraw(hostapd, {"OK\n", "", "OK\n"}, 3) == evo::UapsdOffer::kWithdrawn && hostapd.sent.size() == 3);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "", "OK\n"}, 0) == evo::UapsdOffer::kStopped && hostapd.sent.empty());
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "", "OK\n"}, 1) == evo::UapsdOffer::kStopped && hostapd.sent.size() == 1);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "", "OK\n"}, 2) == evo::UapsdOffer::kStopped && hostapd.sent.size() == 2);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "", "OK\n"}, 3) == evo::UapsdOffer::kStopped && hostapd.sent.size() == 3);
+    CHECK(withdraw(hostapd, {"OK\n", "OK\n", "", "OK\n"}, 4) == evo::UapsdOffer::kWithdrawn &&
+          hostapd.sent.size() == 4);
     CHECK(withdraw(hostapd, {"FAIL\n"}, 1) == evo::UapsdOffer::kSetRefused);  // a refusal stays a refusal
     CHECK(strstr(evo::describeUapsdOffer(evo::UapsdOffer::kStopped), "stopping"));
     // Which hostapd start: its control socket's identity; unknown is never the same start.
@@ -175,6 +217,7 @@ int main() {
     CHECK(!evo::parseHostapdConfig("ssid=ok\npassphrase=demo1234" + std::string(1, '\0'), ap));
     CHECK(!evo::parseHostapdConfig(std::string(65537, 'x'), ap));
     uapsdCases();
+    htStationCases();
     puts("PASS UUID/payload Alps et configuration hostapd (aucun secret reel), U-APSD du point d'acces");
     return 0;
 }

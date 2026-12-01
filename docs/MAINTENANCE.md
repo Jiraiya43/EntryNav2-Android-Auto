@@ -134,20 +134,33 @@ Auto occupe lui-même l'emplacement des BMW Apps (`takes SPP 0` dans le journal 
 pas de ligne `[WifiLink]`.
 
 Avant chaque échange Wi-Fi avec le téléphone, le service demande au point d'accès de la voiture de ne plus proposer
-U-APSD, une économie d'énergie du téléphone, et écrit une ligne `car access point:` (journal du service, toujours) :
+U-APSD, une économie d'énergie du téléphone, ni le 802.11n (sur une X1 F48, des trames acquittées par la voiture se
+perdaient à l'intérieur pendant les saccades, [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203) ;
+le réglage vaut pour tout le Wi-Fi de la voiture et limite son débit à 54 Mbit/s), et écrit une ligne
+`car access point:` (journal du service, toujours) :
 
 | Fin de la ligne | Sens |
 |---|---|
-| `beacon rebuilt: the phone joins without it` | Fait : le téléphone rejoint le Wi-Fi sans U-APSD |
+| `beacon rebuilt: the phone joins without them` | Fait : le téléphone rejoint le Wi-Fi sans U-APSD ni 802.11n |
 | `disconnected once and joins again without it` | Fait : un appareil était déjà sur le Wi-Fi de la voiture (téléphone qui l'a rejoint tout seul, téléphone revenu, ordinateur, iPhone en CarPlay) ; il est déconnecté une fois et le rejoint aussitôt sans U-APSD |
 | `beacon already rebuilt for this hostapd start` | Déjà fait depuis le dernier démarrage du point d'accès, même par un service arrêté puis relancé depuis : le réglage seul, sans reconstruire la balise une seconde fois |
 | `beacon left, nobody disconnected` | Un appareil était déjà sur le Wi-Fi, mais le démarrage du point d'accès n'a pas pu être reconnu : personne n'est déconnecté (sinon ce serait à chaque échange), et cet appareil garde U-APSD jusqu'à sa prochaine connexion |
 | `RELOAD refused` | hostapd a pris le réglage mais refusé de reconstruire sa balise, sans déconnecter personne : le téléphone peut encore demander U-APSD ; redemandé au prochain échange |
 | `RELOAD not answered` | hostapd n'a pas répondu à temps : la balise a pu être reconstruite ; pas redemandé avant le prochain démarrage du point d'accès, pour ne pas déconnecter le téléphone à chaque échange |
-| `left on` | hostapd a refusé le réglage ou n'a pas répondu : rien n'a changé |
+| `left on` | hostapd a refusé un des deux réglages ou n'a pas répondu : la balise n'est pas reconstruite |
+| `no station on 802.11n` | Vérifié à la connexion du téléphone : personne sur le Wi-Fi de la voiture n'est en 802.11n |
+| `a station on 802.11n (rebuild …)` | Un appareil est en 802.11n à la connexion du téléphone : la balise est reconstruite, la connexion refusée, le téléphone revient (deux fois de suite au plus) |
+| `still on 802.11n after 2 rebuilds` | Toujours en 802.11n après deux reconstructions : la session démarre ainsi |
+| `802.11n not checked` | La liste des stations (debugfs) est illisible : rien n'est vérifié |
+
+La ligne est écrite au démarrage du service, avant chaque échange Wi-Fi avec un téléphone et, pour la vérification, à
+chaque connexion sans fil du téléphone.
 
 Le réglage est fait dans la mémoire de hostapd, jamais dans un fichier de la voiture : un redémarrage de l'unité, ou
 de hostapd par le système, remet celui de BMW.
+
+Ce réglage ne suffit pas toujours : ce hostapd accorde encore le 802.11n à un appareil qui le demande (téléphone qui a
+gardé l'ancienne balise), d'où la vérification à la connexion du téléphone.
 
 ### Silences du téléphone et espacement des images
 

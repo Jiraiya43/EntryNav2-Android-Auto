@@ -13,6 +13,11 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Fixed
+
+- Wireless: the car's access point no longer offers 802.11n (`ieee80211n=0`, set in hostapd's memory with U-APSD, before the same beacon rebuild). On an X1 F48, a decrypted capture taken during stalls showed phone frames acknowledged by the car and then lost inside it (26 % of the data segments), against 0.09 % without 802.11n ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). The setting holds for everything on the car's Wi-Fi and caps it at 54 Mbit/s. Tried in a car (X1 F48) in a personal build that contains this change: clear improvement in the first tests, no extended testing.
+- Wireless: `ieee80211n=0` was not enough. The car's `hostapd` still grants 802.11n to a phone that asks for it, most likely one with the old beacon (associated about a second after the `RELOAD`): 2 starts of 7 on an X1 F48. The beacon is now also rebuilt when the wireless loop starts, and at the phone's connection, if a device is on 802.11n, it is rebuilt again and the connection refused so that the phone comes back (twice in a row at most). Any device on 802.11n counts, not only the phone: a laptop on 802.11n on the car's Wi-Fi causes two rebuilds, then the session starts anyway. Tried in a car (X1 F48) in a personal build that contains this change: 3 starts of 3 without 802.11n; the refusal of a connection never triggered in the car ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)).
+
 ## [0.13.0-rc.12] - 2026-11-30 · PC
 
 Release candidate: Android Auto no longer gone from the menu after a night with the car parked, the phone's

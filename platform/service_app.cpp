@@ -42,6 +42,7 @@ ServiceApp::ServiceApp(uint16_t p, bool v, std::atomic<int>* quit)
       wppAccepted(false),
       projectionOverUsb(false),
       lostWireless(0),
+      htRebuilds(0),
       quit_(quit) {
     pthread_mutex_init(&mu, nullptr);
     pthread_mutex_init(&connectMu, nullptr);
@@ -102,6 +103,31 @@ static bool stopAsked(void* app) {
 
 void ServiceApp::prepareAccessPoint() {
     ELOG("ServiceApp", "car access point: %s", describeUapsdOffer(withdrawAccessPointUapsd(stopAsked, this)));
+}
+
+// A phone on 802.11n although it was taken off the beacon (#203): the beacon is rebuilt again, which disconnects it, so
+// that it joins and connects again. Twice in a row at most: then the session starts as it is.
+bool ServiceApp::phoneMustRejoin() {
+    const unsigned kMaxRebuilds = 2;
+    const int onHt = accessPointHtStations();
+    if (onHt <= 0) {
+        if (onHt == 0) {
+            htRebuilds = 0;
+        }
+        ELOG("ServiceApp", "car access point: %s",
+             onHt == 0 ? "no station on 802.11n" : "stations unreadable, 802.11n not checked");
+        return false;
+    }
+    if (htRebuilds >= kMaxRebuilds) {
+        ELOG("ServiceApp", "car access point: a station still on 802.11n after %u rebuilds, the session starts on it",
+             htRebuilds);
+        return false;
+    }
+    ++htRebuilds;
+    const UapsdOffer offer = withdrawAccessPointUapsd(stopAsked, this, true);
+    ELOG("ServiceApp", "car access point: a station on 802.11n (rebuild %u of %u): %s", htRebuilds, kMaxRebuilds,
+         describeUapsdOffer(offer));
+    return offer == UapsdOffer::kWithdrawn || offer == UapsdOffer::kRejoined || offer == UapsdOffer::kReloadUnanswered;
 }
 
 void ServiceApp::handshakeEnded(bool spoke, bool accepted) {
@@ -495,6 +521,18 @@ void ServiceApp::startProjection(int fd, bool overUsb) {
     pthread_mutex_unlock(&a->mu);
     ELOG("ServiceApp", "phone %s connection received; preparing the video and the AA session", overUsb ? "USB" : "TCP");
     a->session.stop();  // join callbacks before destroying/reinitializing video buffers
+    if (!overUsb && a->phoneMustRejoin()) {
+        close(fd);
+        a->server.notifySessionEnded();
+        pthread_mutex_lock(&a->mu);
+        a->tcpPreparing = false;
+        // Not a session lost without ByeBye, but counted with them on purpose: the wireless loop then drops the
+        // Bluetooth link the phone kept, and the phone starts again with the rebuilt beacon.
+        ++a->lostWireless;
+        pthread_mutex_unlock(&a->mu);
+        pthread_mutex_unlock(&a->connectMu);
+        return;
+    }
     bool videoOk = true;
     if (a->videoEnabled) {
         pthread_mutex_lock(&a->videoMu);

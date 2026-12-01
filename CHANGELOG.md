@@ -8,6 +8,11 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+### Corrigé
+
+- Sans-fil : le point d'accès de la voiture n'offre plus le 802.11n (`ieee80211n=0`, réglé en mémoire de hostapd avec U-APSD, avant la même reconstruction de la balise). Sur une X1 F48, une capture déchiffrée pendant des saccades montrait des trames du téléphone acquittées par la voiture puis perdues à l'intérieur (26 % des segments de données), contre 0,09 % sans 802.11n ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Le réglage vaut pour tout le Wi-Fi de la voiture et limite son débit à 54 Mbit/s. Essayé en voiture (X1 F48) dans une version personnelle qui contient ce changement : amélioration nette aux premiers essais, pas d'essais prolongés.
+- Sans-fil : `ieee80211n=0` ne suffisait pas. Le `hostapd` de la voiture accorde encore le 802.11n à un téléphone qui le demande, sans doute avec l'ancienne balise (associé environ une seconde après le `RELOAD`) : 2 démarrages sur 7 sur une X1 F48. La balise est maintenant aussi reconstruite au démarrage de la boucle sans fil, et à la connexion du téléphone, si un appareil est en 802.11n, elle est reconstruite de nouveau et la connexion refusée pour qu'il revienne (deux fois de suite au plus). Tout appareil en 802.11n compte, pas seulement le téléphone : un ordinateur portable en 802.11n sur le Wi-Fi de la voiture provoque deux reconstructions, puis la séance démarre quand même. Essayé en voiture (X1 F48) dans une version personnelle qui contient ce changement : 3 démarrages sur 3 sans 802.11n ; le refus de connexion ne s'est jamais déclenché en voiture ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)).
+
 ## [0.13.0-rc.12] - 2026-11-30 · PC
 
 Version candidate : Android Auto qui ne disparaît plus du menu après une nuit voiture garée, les appels et le son
