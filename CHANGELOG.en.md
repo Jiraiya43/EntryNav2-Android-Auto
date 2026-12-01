@@ -13,6 +13,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Changed
+
+- Service log: the 12 raw touchscreen frames written each session are now the first ones that press, move or lift a finger, instead of the very first received. On an F45 those were all empty, and the log could not show why a swipe reached the phone as a tap ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Same number of lines. Tested on PC.
+
 ### Fixed
 
 - Wireless: Start was refused every 5 seconds, until it gave up after 2 minutes, when a device stayed connected to Bluetooth slot 5 after a stop. On an F45 the phone connected to it within 4 seconds of Stop, and every start was refused ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). BMW does not use slot 5: when a device is connected to it on the generic UUID, the start now asks the Bluetooth stack to drop that link, as the stop does for ours, then takes the slot as soon as it is free. A link on another UUID, or a slot still carrying Android Auto, waits as before. The compatibility check reports it (`@warn|alps|SPP 5 held by a device on its generic pair`). Tested on PC.

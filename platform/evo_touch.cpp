@@ -528,8 +528,16 @@ void EvoTouch::handle(const UdpView& u, int ifindex, uint32_t now) {
     }
     ++touchPdus_;
     lastFrameMs_ = now;
-    const unsigned rawMax = mode_ == INPUT_OBSERVE ? 80 : 12;
-    if (rawLogged_ < rawMax) {
+    aa::TouchEventOut ev[16];
+    tracker_.setPictureStarted(pictureStarted_);
+    const int n = tracker_.feed(u.data, u.len, ev, 16);
+    // Datagrams logged raw: observing, the first ones; forwarding, the first ones that pressed, moved or lifted a
+    // finger, or were not understood. The first frames of a session can all be empty (#266: twelve without a finger
+    // before the first touch), which left nothing to read when a swipe arrived as a tap. A message split over several
+    // datagrams shows its last one only.
+    const bool observe = mode_ == INPUT_OBSERVE;
+    const unsigned rawMax = observe ? 80 : 12;
+    if (rawLogged_ < rawMax && (observe || n != 0)) {
         ++rawLogged_;
         char hex[3 * 128 + 1];
         size_t o = 0;
@@ -539,9 +547,6 @@ void EvoTouch::handle(const UdpView& u, int ifindex, uint32_t now) {
         hex[o] = 0;
         ELOG("Touch", "raw %u B: %s", (unsigned)u.len, hex);
     }
-    aa::TouchEventOut ev[16];
-    tracker_.setPictureStarted(pictureStarted_);
-    const int n = tracker_.feed(u.data, u.len, ev, 16);
     if (n < 0 && rawLogged_ <= rawMax) {
         ELOG("Touch", "touch frame incomplete or not recognised");
     }
