@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The unit's restart: the M4's clean restart asked over vMOST, today's restart otherwise (evo_reboot.hpp).
+// The unit's restart: the M4's restart asked over vMOST, today's restart otherwise (evo_reboot.hpp).
 #include "evo_reboot.hpp"
 
 #include <fcntl.h>
@@ -107,7 +107,7 @@ void __attribute__((format(printf, 2, 3))) say(RestartHost& host, const char* fm
 RestartWay restartHeadUnit(RestartHost& host, unsigned delayMs) {
     host.sleepMs(delayMs);
     say(host,
-        "asking the unit's processor (Cortex-M4) for a clean restart: ECUReset hardReset %02x %02x %02x %02x on "
+        "asking the unit's processor (Cortex-M4) to restart the unit: ECUReset hardReset %02x %02x %02x %02x on "
         "%04x.%02x.%02x.%03x, as DiagProxyIC forwards a BMW tester's request",
         kDiagTester, kDiagUnit, kUdsEcuReset, kUdsHardReset, kM4Address, kDiagFblock, kDiagInstance, kDiagFunction);
     if (!host.sendEcuReset()) {
@@ -332,8 +332,15 @@ void EcuResetSession::end() {
 
 // ---- the log ------------------------------------------------------------------------------------------------------
 
-RebootLog::RebootLog(const char* maintenanceMarker, const char* logFile)
-    : marker_(maintenanceMarker), file_(logFile), tried_(false), redirected_(false), closed_(false) {}
+RebootLog::RebootLog(const char* maintenanceMarker, const char* logFile, const char* report)
+    : marker_(maintenanceMarker),
+      file_(logFile),
+      report_(report),
+      reportFd_(-1),
+      tried_(false),
+      redirected_(false),
+      reportTried_(false),
+      closed_(false) {}
 
 void RebootLog::line(const char* text) {
     if (closed_) {
@@ -358,6 +365,29 @@ void RebootLog::line(const char* text) {
         }
     }
     ELOG("Reboot", "%s", text);
+    if (redirected_) {
+        fsync(STDOUT_FILENO);
+    }
+    if (!reportTried_ && report_) {
+        reportTried_ = true;
+        const int fd = open(report_, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0644);
+        struct stat st;
+        if (fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid()) {
+            reportFd_ = fd;
+        } else if (fd >= 0) {
+            ::close(fd);
+        }
+    }
+    if (reportFd_ >= 0) {
+        char out[1100];
+        const int n = snprintf(out, sizeof(out), "[%9.3f] restart: %s\n", upSec(), text);
+        if (n > 0) {
+            const size_t len = n < static_cast<int>(sizeof(out)) ? static_cast<size_t>(n) : sizeof(out) - 1;
+            if (write(reportFd_, out, len) == static_cast<ssize_t>(len)) {
+                fsync(reportFd_);
+            }
+        }
+    }
 }
 
 void RebootLog::close() {
@@ -367,6 +397,11 @@ void RebootLog::close() {
     closed_ = true;
     fflush(stdout);
     fflush(stderr);
+    if (reportFd_ >= 0) {
+        fsync(reportFd_);
+        ::close(reportFd_);
+        reportFd_ = -1;
+    }
     if (!redirected_) {
         return;
     }

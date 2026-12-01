@@ -600,6 +600,36 @@ int main(int argc, char** argv) {
         CHECK(restoreStdio(savedOut, savedErr));
         CHECK(access(target.c_str(), F_OK) != 0);
     }
+    {
+        // The update's report gets the restart's lines too, whatever the profile, after what the update wrote; never
+        // through a link, nothing after the close.
+        const std::string report = std::string(dir) + "/update-report.txt";
+        const int rfd = open(report.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        CHECK(rfd >= 0 && write(rfd, "result: installed\n", 18) == 18 && close(rfd) == 0);
+        unlink(marker.c_str());  // the production profile
+        {
+            evo::RebootLog log(marker.c_str(), kept.c_str(), report.c_str());
+            log.line("asking the unit's processor");
+            log.line("sent (0)");
+            log.close();
+            log.line("after the close");
+            CHECK(restoreStdio(savedOut, savedErr));
+        }
+        const std::string text = readAll(report);
+        CHECK(text.compare(0, 18, "result: installed\n") == 0);
+        CHECK(has(text, "] restart: asking the unit's processor\n") && has(text, "] restart: sent (0)\n"));
+        CHECK(!has(text, "after the close"));
+        unlink(link.c_str());
+        CHECK(symlink(target.c_str(), link.c_str()) == 0);
+        {
+            evo::RebootLog log(marker.c_str(), kept.c_str(), link.c_str());
+            log.line("into a link");
+            log.close();
+            CHECK(restoreStdio(savedOut, savedErr));
+        }
+        CHECK(access(target.c_str(), F_OK) != 0);
+        unlink(report.c_str());
+    }
     close(savedOut);
     close(savedErr);
 
@@ -613,9 +643,10 @@ int main(int argc, char** argv) {
     rmdir(dir);
 
     puts(
-        "PASS reboot: request F4 63 11 01 on 0100.FD.04.C00; accepted or pending = clean restart waited 120 s, silent "
+        "PASS reboot: request F4 63 11 01 on 0100.FD.04.C00; accepted or pending = the M4's restart waited 120 s, "
+        "silent "
         "= 30 s, refused / vMOST error / not sent = usual restart at once; copies of FD.04 and FD.41; log in "
-        "maintenance only, closed before the wait; vmostd gone or a failed write: the connection let go once, nothing "
-        "deregistered");
+        "maintenance only, the update's report always, closed before the wait; vmostd gone or a failed write: the "
+        "connection let go once, nothing deregistered");
     return 0;
 }

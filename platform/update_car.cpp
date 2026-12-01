@@ -49,7 +49,8 @@ std::string procMounts() {
 // The restart on the car (evo_reboot.hpp): the vMOST session, the [Reboot] lines, the clock, today's restart.
 class CarRestartHost : public RestartHost {
 public:
-    CarRestartHost(const char* maintenanceMarker, const char* logFile) : log_(maintenanceMarker, logFile) {}
+    CarRestartHost(const char* maintenanceMarker, const char* logFile, const char* report = nullptr)
+        : log_(maintenanceMarker, logFile, report) {}
     uint32_t nowMs() override { return monoMs(); }
     void sleepMs(unsigned ms) override {
         const uint32_t end = monoMs() + ms;
@@ -65,7 +66,12 @@ public:
             nanosleep(&req, nullptr);
         }
     }
-    bool sendEcuReset() override { return session_.send(); }
+    // The M4 resets the unit about a second after the request (evo_reboot.hpp): what is written must be on the
+    // flash first.
+    bool sendEcuReset() override {
+        sync();
+        return session_.send();
+    }
     bool pump(unsigned ms, EcuResetWatch& watch) override { return session_.pump(ms, watch); }
     void endSession() override { session_.end(); }
     void log(const char* line) override { log_.line(line); }
@@ -118,9 +124,9 @@ public:
         return static_cast<long long>(fs.f_bavail) * static_cast<long long>(fs.f_frsize);
     }
     // The unit restarts a few seconds later, from a child of its own: the iDrive app reads this program's result
-    // meanwhile. The child keeps this program's locks until the restart. It asks the M4 for its clean restart, and
-    // falls back on today's /sbin/reboot (evo_reboot.hpp); its [Reboot] lines go to the service's kept log in the
-    // maintenance profile only.
+    // meanwhile. The child keeps this program's locks until the restart. It asks the M4 for its restart, and falls
+    // back on today's /sbin/reboot (evo_reboot.hpp); its [Reboot] lines go to the update's report, and to the
+    // service's kept log in the maintenance profile.
     void restartUnit() override {
         const pid_t pid = fork();
         if (pid == 0) {
@@ -138,7 +144,7 @@ public:
             sigemptyset(&none);
             sigprocmask(SIG_SETMASK, &none, nullptr);
             signal(SIGPIPE, SIG_IGN);
-            CarRestartHost host(contract::kMaintenance, contract::kServiceLogKept);
+            CarRestartHost host(contract::kMaintenance, contract::kServiceLogKept, contract::kUpdateReport);
             restartHeadUnit(host, kRestartDelayS * 1000);
             _exit(127);  // not even today's restart could start
         }
@@ -218,9 +224,9 @@ int rebootByHand() {
         return 1;
     }
     printf(
-        "aa-supervisor --reboot: asking the unit's processor (Cortex-M4) for a clean restart, as a BMW diagnostic "
-        "tool does. Accepted: the unit shuts down by itself (the usual restart after %u s if it does not). No "
-        "answer: the usual restart (/sbin/reboot) after %u s. Refused or impossible: the usual restart now.\n",
+        "aa-supervisor --reboot: asking the unit's processor (Cortex-M4) to restart the unit, as a BMW diagnostic "
+        "tool does: the unit starts again about a second later. If it does not: the usual restart (/sbin/reboot) "
+        "after %u s once accepted, after %u s without an answer, now when refused or impossible.\n",
         kCleanRestartWaitMs / 1000, kSilentM4WaitMs / 1000);
     fflush(stdout);
     CarRestartHost host(nullptr, nullptr);  // the lines on this terminal

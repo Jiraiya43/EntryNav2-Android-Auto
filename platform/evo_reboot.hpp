@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The unit's restart after an update from a USB stick, and aa-supervisor --reboot: a clean restart asked of the
-// unit's own processor (Cortex-M4) as a BMW diagnostic tool asks it, else today's restart.
+// The unit's restart after an update from a USB stick, and aa-supervisor --reboot: a restart asked of the unit's own
+// processor (Cortex-M4) as a BMW diagnostic tool asks it, else today's restart.
 //
 // Today's restart is /sbin/reboot, a link to systemctl, without -f: systemd stops the services, so the BMW
 // persistence is written, but the iDrive stays black about 3 minutes while systemd waits for the BMW services (after
@@ -20,13 +20,15 @@
 //     to ECUReset) as "ECUReset", and closes the tester's connection 100 ms later.
 //   - SystemManager.service gives SystemManager 5 s for the applications and 20 s for the persistence when the unit
 //     shuts down (SYSM_T_USER_APP_SHUTDOWN, SYSM_T_WRITE_PERSISTENCE).
-// Not proven: what the M4 does after a positive answer (a clean shutdown by SystemManager, then the whole unit reset,
-// is what is expected), which operation and address its answer carries, whether vmostd hands that answer to a second
-// client like us, and why it would refuse (UDS 0x22 says "conditions not correct": whether that means a moving car
-// is the M4's business, not read anywhere). Nothing of this has run in a car yet.
+// Seen on a G20 (01/12, aa-supervisor --reboot over SSH, the car parked): the unit started again about one second
+// after the request, before any answer reached us. So it is a hard reset, as after a BMW tester's coding, not a clean
+// shutdown: the services are not stopped and the BMW persistence is not written then (the unit is made for it, a
+// tester does it after every coding). Everything is synced to the flash just before the request, and each [Reboot]
+// line as it is written: nothing left in the page cache survives the reset. Not seen yet: an answer of the M4, a
+// refusal and why (UDS 0x22 says "conditions not correct": whether that means a moving car is the M4's business).
 //
 // So, after the request (restartHeadUnit):
-//   - accepted (51 01), or "response pending" (7F 11 78) without a final answer: the clean shutdown is left to run;
+//   - accepted (51 01), or "response pending" (7F 11 78) without a final answer: the M4's restart is left to come;
 //     today's restart only if the unit still runs kCleanRestartWaitMs later;
 //   - no answer within kEcuResetAnswerMs: ours may have been lost on the way while the M4 does restart; today's
 //     restart kSilentM4WaitMs later;
@@ -130,13 +132,13 @@ public:
 
 // The way restartHeadUnit took. The host's legacyReboot ends it each time; on the car it returns only if that failed.
 enum class RestartWay {
-    kLegacyNow,           // no clean restart to wait for: today's restart at once
+    kLegacyNow,           // no restart of the M4 to wait for: today's restart at once
     kLegacyAfterSilence,  // no answer: today's restart kSilentM4WaitMs later
     kLegacyAfterClean,    // accepted or pending: today's restart only if the unit still runs kCleanRestartWaitMs later
 };
 
-// Waits delayMs (the iDrive menu says "restarting" meanwhile), asks the M4 for its clean restart, and then (top of
-// this file) leaves it to the M4 or goes for today's restart.
+// Waits delayMs (the iDrive menu says "restarting" meanwhile), asks the M4 for its restart, and then (top of this
+// file) leaves it to the M4 or goes for today's restart.
 RestartWay restartHeadUnit(RestartHost& host, unsigned delayMs);
 
 // aa-supervisor --reboot, by hand over SSH (docs/MAINTENANCE.md), in update_car.cpp (the car only). Refused while an
@@ -172,17 +174,21 @@ private:
 
 // The [Reboot] lines of a restart. With a marker and a file: into that file (O_NOFOLLOW, ours, regular), as stdout
 // and stderr, only while the marker exists (the maintenance profile), opened at the first line; else on stdout as it
-// is. close() flushes, fsyncs and puts /dev/null in its place: the file is never opened again.
+// is. With a report too (the update's, update_install.hpp), each line is also added to it, whatever the profile: the
+// update's report says how its restart went. Both are synced at each line (the M4's reset comes about a second after
+// the request). close() flushes, fsyncs and puts /dev/null in its place: neither file is opened again.
 class RebootLog {
 public:
-    RebootLog(const char* maintenanceMarker, const char* logFile);
+    RebootLog(const char* maintenanceMarker, const char* logFile, const char* report = nullptr);
     void line(const char* text);
     void close();
 
 private:
     const char* marker_;
     const char* file_;
-    bool tried_, redirected_, closed_;
+    const char* report_;
+    int reportFd_;
+    bool tried_, redirected_, reportTried_, closed_;
 };
 
 }  // namespace evo

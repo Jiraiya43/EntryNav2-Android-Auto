@@ -206,10 +206,13 @@ reboot
 
 ## Redémarrer l'unité (essai)
 
-Voiture à l'arrêt, `aa-supervisor --reboot` redémarre l'unité comme après une mise à jour par clé USB : redémarrage
-propre demandé au processeur de l'unité (Cortex-M4), comme un outil de diagnostic BMW, sinon le redémarrage d'avant
+Voiture à l'arrêt, `aa-supervisor --reboot` redémarre l'unité comme après une mise à jour par clé USB : remise à
+zéro demandée au processeur de l'unité (Cortex-M4), comme un outil de diagnostic BMW, sinon le redémarrage d'avant
 (`/sbin/reboot`, environ 3 minutes d'écran noir) ; refusé pendant une mise à jour ou après une mise à jour coupée
-(`update-pending`). C'est un essai, jamais fait en voiture : ce qu'il fait s'affiche à chaque étape.
+(`update-pending`). Essayé sur la G20 de référence : l'unité repart environ une seconde après la demande, sans arrêt
+des services, comme après un codage par un outil BMW ; tout est écrit sur la flash juste avant. Ce qu'il fait
+s'affiche à chaque étape. Après une mise à jour par clé USB, ces lignes s'ajoutent aussi à
+`/var/local/data/AA/update-report.txt` (« restart: »).
 
 ```sh
 LD_LIBRARY_PATH=/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib /opt/aa/aa-supervisor --reboot
