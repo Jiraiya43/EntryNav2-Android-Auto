@@ -11,6 +11,7 @@ QEMU avec les bibliothèques de la voiture).
 ### Modifié
 
 - Journal du service : les 12 trames brutes de l'écran tactile écrites à chaque séance sont maintenant les premières qui posent, bougent ou lèvent un doigt, au lieu des toutes premières reçues. Sur une F45, ces dernières étaient toutes vides et le journal ne montrait pas pourquoi un glissement arrivait au téléphone comme un appui ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Même nombre de lignes. Testé sur PC.
+- Menu Android Auto de l'iDrive avec ses accents : « Démarrer Android Auto », « Mettre à jour par clé USB », « Échec : rien n'a été modifié », en français, allemand, italien et polonais, et les noms des langues (« Français », « Español », « Português »). Les textes restaient en ASCII par prudence depuis la 0.10.0 ; ils sont maintenant en UTF-8, comme ceux des applis de BMW rangés dans le même format (« Démarrage du navigateur Internet échoué »). Seules les lettres accentuées latines des langues de l'iDrive passent (Latin-1 et Latin étendu A) : un caractère que ses polices pourraient ne pas avoir arrête la fabrication. Testé sur PC.
 
 ### Corrigé
 

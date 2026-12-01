@@ -16,6 +16,7 @@ QEMU with the car's libraries).
 ### Changed
 
 - Service log: the 12 raw touchscreen frames written each session are now the first ones that press, move or lift a finger, instead of the very first received. On an F45 those were all empty, and the log could not show why a swipe reached the phone as a tap ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Same number of lines. Tested on PC.
+- The iDrive's Android Auto menu with its accents: "Démarrer Android Auto", "Mettre à jour par clé USB", "Échec : rien n'a été modifié", in French, German, Italian and Polish, and the language names ("Français", "Español", "Português"). The texts stayed ASCII out of caution since 0.10.0; they are now UTF-8, as BMW's own apps store theirs in the same format ("Démarrage du navigateur Internet échoué"). Only the accented Latin letters of the iDrive's languages are let through (Latin-1 and Latin Extended-A): a character its fonts might lack stops the build. Tested on PC.
 
 ### Fixed
 
