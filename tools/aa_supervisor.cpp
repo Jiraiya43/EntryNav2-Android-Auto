@@ -362,7 +362,28 @@ evo::SlotOffer readSpareSlot(evo::SppSnapshotReader& reader, evo::SppSlotSnapsho
     spareRead = reader.read(evo::kAaSlot, spare);
     return evo::spareSlotOffer(spareRead, spare, aaPayload());
 }
-// Slot 5 when BMW started it and nobody uses it (spp_baseline.hpp), slot 0 as before otherwise. Only reads.
+// Slot 5 held by a device on its generic pair, no Android Auto running. Seen on an F45 (#203): within 4 s of a stop
+// whose restore had left the slot idle, the phone connected to it and kept it; every start attempt was refused for
+// the 90 s the log shows. BMW never sets this slot up (stack/etc/evo_config.xml sets 0 and 1), so its link is dropped,
+// as the restore drops ours, and the start goes on the moment the slot reads idle: the service registers Android Auto
+// on it about 0.3 s later, while a phone came back about 1.7 s after a drop the car asked for (#275). One drop per
+// attempt; slot gets the slot as last read.
+bool dropHeldLink(evo::SppSnapshotReader& reader, evo::SppSlotSnapshot& slot) {
+    const uint32_t begin = evo::monoMs();
+    evo::AlpsSppLink bt;
+    const bool asked = bt.start(static_cast<uint8_t>(evo::kAaSlot)) && bt.requestSppDisconnect();
+    if (asked && waitIdle(reader, evo::kAaSlot, slot, kIdleWaitMs) &&
+        evo::spareSlotOffer(true, slot, aaPayload()) == evo::kSlotFree) {
+        ELOG("Supervisor", "preflight: SPP %u held by a device on its generic pair: dropped, idle after %u ms",
+             evo::kAaSlot, evo::monoMs() - begin);
+        return true;
+    }
+    ELOG("Supervisor", "preflight: SPP %u held by a device on its generic pair: %s; start refused for now",
+         evo::kAaSlot, asked ? "not idle after the drop" : "drop request not sent");
+    return false;
+}
+// Slot 5 when BMW started it and nobody uses it (spp_baseline.hpp), slot 0 as before otherwise. Only reads, except
+// for a link held on slot 5's generic pair, which is dropped (dropHeldLink).
 bool chooseSlot(evo::SppSnapshotReader& reader, unsigned& slotId, evo::SppSlotSnapshot& slot,
                 std::vector<uint8_t>& cfg) {
     evo::SppSlotSnapshot spare;
@@ -379,7 +400,10 @@ bool chooseSlot(evo::SppSnapshotReader& reader, unsigned& slotId, evo::SppSlotSn
              evo::kAaSlot);
         return false;
     }
-    if (offer == evo::kSlotFree) {
+    if (offer == evo::kSlotHeld && !dropHeldLink(reader, spare)) {
+        return false;
+    }
+    if (offer == evo::kSlotFree || offer == evo::kSlotHeld) {
         // Its 0x6203 cannot be read through the stack (slotConfigurationReadable): BMW never sets it
         // (stack/etc/evo_config.xml sets slots 0 and 1), so its start value, 0, is saved and written back at the end.
         slotId = evo::kAaSlot;
@@ -500,14 +524,19 @@ void compatBluetooth(evo::SppSnapshotReader& reader, bool usb) {
                       "checked)");
         return;
     }
-    const unsigned slotId = offer == evo::kSlotFree ? evo::kAaSlot : evo::kAaFallbackSlot;
-    if (offer != evo::kSlotFree && !reader.read(slotId, slot)) {
+    const bool onSpare = offer == evo::kSlotFree || offer == evo::kSlotHeld;
+    const unsigned slotId = onSpare ? evo::kAaSlot : evo::kAaFallbackSlot;
+    if (!onSpare && !reader.read(slotId, slot)) {
         bluetoothLine(usb, "block", "alps", reader.error());
         return;
     }
     char where[16];
     snprintf(where, sizeof(where), "SPP %u", slotId);
-    bluetoothLine(usb, slot.idle() ? "ok" : "warn", "alps", where);
+    std::string detail = where;
+    if (offer == evo::kSlotHeld) {
+        detail += " held by a device on its generic pair: a start asks Bluetooth to drop it";
+    }
+    bluetoothLine(usb, slot.idle() ? "ok" : "warn", "alps", detail);
     bluetoothLine(usb, evo::baselineSupported(slot.uuidPayload) ? "ok" : "block", "uuid", hex(slot.uuidPayload));
     // On slot 5 the stack answers slot 0's value (slotConfigurationReadable): the read shows that it answers.
     std::vector<uint8_t> cfg;

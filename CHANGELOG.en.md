@@ -13,6 +13,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Fixed
+
+- Wireless: Start was refused every 5 seconds, until it gave up after 2 minutes, when a device stayed connected to Bluetooth slot 5 after a stop. On an F45 the phone connected to it within 4 seconds of Stop, and every start was refused ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). BMW does not use slot 5: when a device is connected to it on the generic UUID, the start now asks the Bluetooth stack to drop that link, as the stop does for ours, then takes the slot as soon as it is free. A link on another UUID, or a slot still carrying Android Auto, waits as before. The compatibility check reports it (`@warn|alps|SPP 5 held by a device on its generic pair`). Tested on PC.
+
 ## [0.13.0-rc.13] - 2026-12-01 · PC
 
 Release candidate: the car's access point no longer offers 802.11n, against the wireless stutter, and the

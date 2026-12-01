@@ -8,6 +8,10 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+### Corrigé
+
+- Sans-fil : Démarrer était refusé toutes les 5 secondes, jusqu'à l'abandon au bout de 2 minutes, quand un appareil restait connecté à l'emplacement Bluetooth 5 après un arrêt. Sur une F45, le téléphone s'y est connecté dans les 4 secondes qui ont suivi Arrêter, et chaque démarrage a été refusé ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). BMW ne se sert pas de l'emplacement 5 : quand un appareil y est connecté sur l'identifiant générique, le démarrage demande maintenant à la pile Bluetooth de couper ce lien, comme l'arrêt le fait pour le nôtre, puis prend l'emplacement dès qu'il est libre. Un lien sur un autre identifiant, ou un emplacement qui porte encore Android Auto, attend comme avant. Le contrôle de compatibilité le signale (`@warn|alps|SPP 5 held by a device on its generic pair`). Testé sur PC.
+
 ## [0.13.0-rc.13] - 2026-12-01 · PC
 
 Version candidate : le point d'accès de la voiture n'offre plus le 802.11n, contre les saccades sans fil, et

@@ -133,8 +133,11 @@ règle que deux : le 0, celui des BMW Apps, où se connecte l'appli My BMW, et l
 avant : My BMW ne trouve alors plus la voiture tant qu'Android Auto tourne. Le journal du superviseur dit lequel il a pris
 (`Android Auto takes SPP 5` ou `takes SPP 0`). Le contrôle regarde le même emplacement, choisi de la même façon
 (`@ok|alps|SPP 5` ou `SPP 0`) : My BMW connecté sur le 0 ne le rend plus douteux quand Android Auto prend le 5. Un
-emplacement 5 encore connecté, ou qui porte encore Android Auto, sort en `@warn|alps|` : un démarrage attend qu'il se
-libère.
+emplacement 5 qui porte encore Android Auto, ou connecté sur un autre identifiant, sort en `@warn|alps|` : un
+démarrage attend qu'il se libère. Un appareil connecté au 5 sur son identifiant générique (un téléphone qui s'y est
+reconnecté juste après un arrêt, [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)) sort en
+`@warn|alps|SPP 5 held by a device on its generic pair` : un démarrage demande à la pile Bluetooth de couper ce lien,
+puis prend l'emplacement.
 
 Pour vérifier cet emplacement, Android Auto lit les tables de la pile en mémoire. Sur une autre voiture :
 

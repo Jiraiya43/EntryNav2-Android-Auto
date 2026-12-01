@@ -38,16 +38,21 @@ inline bool genericPair(const std::vector<uint8_t>& payload) {
     return uuidPairHex(payload) == "011101011101";
 }
 // What slot 5 offers, read before anything is changed. kSlotFree: started and idle like slot 0 is, still the generic
-// pair. kSlotBusy: connected, or already carrying the Android Auto pair: this start is refused and tried again later,
-// never moved to slot 0, which would advertise Android Auto twice. kSlotAbsent: unreadable, not started on this car,
-// in another state, or holding another UUID: Android Auto stays on slot 0, as before.
-enum SlotOffer { kSlotFree, kSlotBusy, kSlotAbsent };
+// pair. kSlotHeld: a device connected to its generic pair: a start asks the stack to drop that link, then takes the
+// slot once it is idle (aa_supervisor.cpp, dropHeldLink). kSlotBusy: connected to another pair, or already carrying the
+// Android Auto pair: this start is refused and tried again later, never moved to slot 0, which would advertise Android
+// Auto twice. kSlotAbsent: unreadable, not started on this car, in another state, or holding another UUID: Android
+// Auto stays on slot 0, as before.
+enum SlotOffer { kSlotFree, kSlotHeld, kSlotBusy, kSlotAbsent };
 inline SlotOffer spareSlotOffer(bool readable, const SppSlotSnapshot& slot, const std::vector<uint8_t>& aaPair) {
     if (!readable || slot.state == 0) {
         return kSlotAbsent;
     }
-    if (slot.uuidPayload == aaPair || slot.transportUuidPayload == aaPair || slot.connected || slot.state == 2) {
+    if (slot.uuidPayload == aaPair || slot.transportUuidPayload == aaPair) {
         return kSlotBusy;
+    }
+    if (slot.connected || slot.state == 2) {
+        return slot.uuidPayload == slot.transportUuidPayload && genericPair(slot.uuidPayload) ? kSlotHeld : kSlotBusy;
     }
     if (!slot.idle() || slot.uuidPayload != slot.transportUuidPayload || !genericPair(slot.uuidPayload)) {
         return kSlotAbsent;
