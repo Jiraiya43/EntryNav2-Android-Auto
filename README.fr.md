@@ -113,7 +113,7 @@ Signalées fonctionnelles par leurs propriétaires, sans fil, par câble ou les 
 | | Modèles |
 |---|---|
 | **Série G** | Série 3 G20 et G21, Série 5 G30, X3 G01 |
-| **Série F** | Série 1 F20, F21, F40 et F52 ; Série 2 F44 et F45 ; Série 3 F30 ; X1 F48 |
+| **Série F** | Série 1 F20, F21, F40 et F52 ; Série 2 F22, F44 et F45 ; Série 3 F30 ; X1 F48 et F49 ; X2 F39 |
 | **i et MINI** | i3 ; MINI Clubman F54, MINI F56 et F57 |
 
 Chaque voiture, avec son logiciel iDrive, son écran, sa liaison et la version essayée, est dans
