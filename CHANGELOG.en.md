@@ -13,6 +13,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Fixed
+
+- Touchscreen: on some F45 (software 202402191339), swipes reached the phone as taps, and pinching barely worked ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Their screen sends, between its touch frames, messages that carry none: iDrive ignores them (HmiMain3D's `CTouchDataClient::decodeTouchScreenPduData` reads nothing when byte 2 of record 1's data, or byte 0 of record 2's, is not zero), while we read them as "no finger left" and lifted the finger 1 to 5 ms after the press; the rest of the gesture was lost. They are now ignored as iDrive does, and no longer hold off the lift of a finger whose last frame was lost. The touch summary at the end of the service log counts them (`without_touch_data=`). Found thanks to the raw frames 0.13.0-rc.14 keeps; no such frame in the logs of the G20, a MINI F56 or an F52. Tested on PC with the car's frames.
+
 ## [0.13.0-rc.14] - 2026-12-02 · PC
 
 Release candidate: Start is no longer refused when the phone keeps Android Auto's Bluetooth slot after a

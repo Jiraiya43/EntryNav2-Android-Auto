@@ -56,6 +56,16 @@ inline bool isIdent(const unsigned char* p) {
 }
 }  // namespace touchpdu
 
+// Whether a joined message carries touch data, read as iDrive reads it. HmiMain3D's decoder
+// (CTouchDataClient::decodeTouchScreenPduData) reads the records from the first one; when byte 2 of record 1's data, or
+// byte 0 of record 2's data, is not zero, it builds no touch data, and its list of fingers stays as it was. An F45
+// (202402191339, #266) sends such messages between its touch frames, without a finger, one 1 to 5 ms after most
+// presses: read as touch frames, they lifted the finger and every swipe arrived as a tap. The G20, a MINI F56 and an
+// F52 sent none in their logs. A message too short for these records is left to parseTouchStream.
+inline bool carriesTouchData(const TouchMsg& m) {
+    return m.recs < 3 || (m.d[1 * 4 + 2] == 0 && m.d[2 * 4 + 0] == 0);
+}
+
 // The contacts of a joined message, up to max (contacts with an unknown state, or an id past our table, skipped).
 // -1 when the message is too short for the stream's two first bytes. *declared gets the count the message claims.
 inline int parseTouchStream(const TouchMsg& m, TouchContact* out, int max, int* declared) {

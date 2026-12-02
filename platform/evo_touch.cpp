@@ -99,7 +99,7 @@ void TouchTracker::reset() {
     reasm_ = aa::TouchReassembler();
     haveMsg_ = false;
     prevSeq0_ = prevSeq1_ = 0;
-    messages_ = 0;
+    messages_ = skipped_ = 0;
     lastN_ = 0;
 }
 
@@ -176,6 +176,10 @@ int TouchTracker::feed(const uint8_t* buf, size_t n, aa::TouchEventOut* evs, int
         haveMsg_ = true;
         prevSeq0_ = msgs[mi].seq0;
         prevSeq1_ = msgs[mi].seq1;
+        if (!aa::carriesTouchData(msgs[mi])) {
+            ++skipped_;  // as iDrive: no finger changes (evo_touch_frame.hpp)
+            continue;
+        }
         aa::TouchContact c[NS];
         int declared = 0;
         const int nc = aa::parseTouchStream(msgs[mi], c, NS, &declared);
@@ -407,9 +411,9 @@ void EvoTouch::stop() {
 
 void EvoTouch::summary() const {
     ELOG("Touch",
-         "summary: mode=%s datagrams_copied=%u touch_frames=%u others=%u events=%u sent_to_aa=%u "
-         "received_by_our_socket=%u sender=%s:%u socket_refused=%u",
-         inputModeName(mode_), tapped_, touchPdus_, otherPdus_, events_, sent_, stolen_,
+         "summary: mode=%s datagrams_copied=%u touch_frames=%u without_touch_data=%u others=%u events=%u "
+         "sent_to_aa=%u received_by_our_socket=%u sender=%s:%u socket_refused=%u",
+         inputModeName(mode_), tapped_, touchPdus_, tracker_.skipped(), otherPdus_, events_, sent_, stolen_,
          source_.known() ? ipText(source_.ip()).c_str() : "?", source_.port(), stealRefused_ ? 1 : 0);
 }
 
@@ -527,10 +531,15 @@ void EvoTouch::handle(const UdpView& u, int ifindex, uint32_t now) {
         ELOG("Touch", "touch sender: %s:%u on %s", ipText(source_.ip()).c_str(), source_.port(), name.c_str());
     }
     ++touchPdus_;
-    lastFrameMs_ = now;
     aa::TouchEventOut ev[16];
     tracker_.setPictureStarted(pictureStarted_);
+    const unsigned messagesBefore = tracker_.messages(), skippedBefore = tracker_.skipped();
     const int n = tracker_.feed(u.data, u.len, ev, 16);
+    // A datagram whose messages all lacked touch data says nothing of the fingers: it does not hold off the release
+    // of a finger whose "up" was lost (the F45 of #266 sends such messages with no finger on the screen too).
+    if (tracker_.messages() != messagesBefore || tracker_.skipped() == skippedBefore) {
+        lastFrameMs_ = now;
+    }
     // Datagrams logged raw: observing, the first ones; forwarding, the first ones that pressed, moved or lifted a
     // finger, or were not understood. The first frames of a session can all be empty (#266: twelve without a finger
     // before the first touch), which left nothing to read when a swipe arrived as a tap. A message split over several

@@ -76,6 +76,7 @@ public:
     int releaseAll(aa::TouchEventOut* out, int max);
     int activeCount() const;
     unsigned messages() const { return messages_; }
+    unsigned skipped() const { return skipped_; }  // messages without touch data (aa::carriesTouchData)
     int lastContacts(aa::TouchContact* out, int max) const;
     void reset();
     // False until the Android Auto picture has started (true by default).
@@ -108,7 +109,7 @@ private:
     aa::TouchReassembler reasm_;
     bool haveMsg_;
     unsigned char prevSeq0_, prevSeq1_;
-    unsigned messages_;
+    unsigned messages_, skipped_;
     aa::TouchContact last_[NS];
     int lastN_;
 };
