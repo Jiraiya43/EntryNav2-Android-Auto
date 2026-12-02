@@ -8,6 +8,16 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+## [0.13.0-rc.14] - 2026-12-02 · PC
+
+Version candidate : Démarrer n'est plus refusé quand le téléphone garde l'emplacement Bluetooth d'Android
+Auto après un arrêt, les appels et le son du téléphone reviennent après son Bluetooth coupé puis rallumé,
+le menu de l'iDrive a ses accents, et le journal du service garde les trames de l'écran tactile qui portent
+un doigt, pour comprendre les glissements qui arrivent au téléphone comme des appuis. S'installe par clé USB
+depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU.
+
+Merci à [Bastjen](https://github.com/Bastjen), qui soutient le projet.
+
 ### Modifié
 
 - Journal du service : les 12 trames brutes de l'écran tactile écrites à chaque séance sont maintenant les premières qui posent, bougent ou lèvent un doigt, au lieu des toutes premières reçues. Sur une F45, ces dernières étaient toutes vides et le journal ne montrait pas pourquoi un glissement arrivait au téléphone comme un appui ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Même nombre de lignes. Testé sur PC.

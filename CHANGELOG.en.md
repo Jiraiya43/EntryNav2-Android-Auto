@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > This is a translation of the authoritative [French changelog](CHANGELOG.md), based on
-> [`v0.13.0-rc.13`](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v0.13.0-rc.13/CHANGELOG.md).
+> [`v0.13.0-rc.14`](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v0.13.0-rc.14/CHANGELOG.md).
 > It may become outdated; consult the French changelog for the source of truth.
 
 All notable changes to this project. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
@@ -12,6 +12,15 @@ Each version states whether it was **tried in a car** or only **tested on a PC**
 QEMU with the car's libraries).
 
 ## [Unreleased]
+
+## [0.13.0-rc.14] - 2026-12-02 · PC
+
+Release candidate: Start is no longer refused when the phone keeps Android Auto's Bluetooth slot after a
+stop, the phone's calls and audio come back after its Bluetooth was turned off and on, the iDrive menu has
+its accents, and the service log keeps the touchscreen frames that carry a finger, to understand swipes that
+reach the phone as taps. Installs from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU.
+
+Thanks to [Bastjen](https://github.com/Bastjen) for supporting the project.
 
 ### Changed
 
