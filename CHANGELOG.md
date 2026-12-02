@@ -8,6 +8,12 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+## [0.13.0-rc.15] - 2026-12-02 · PC
+
+Version candidate : les glissements et le pincement des F45 au logiciel 202402191339, qui arrivaient au
+téléphone comme des appuis, d'après les trames brutes relevées avec la 0.13.0-rc.14. S'installe par clé
+USB depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU, avec les trames de la voiture.
+
 ### Corrigé
 
 - Écran tactile : sur des F45 (logiciel 202402191339), les glissements arrivaient au téléphone comme des appuis, et le pincement marchait mal ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Leur écran envoie, entre ses trames tactiles, des messages qui n'en portent pas : l'iDrive les ignore (`CTouchDataClient::decodeTouchScreenPduData` de HmiMain3D ne lit rien quand l'octet 2 des données de l'enregistrement 1, ou l'octet 0 de celles de l'enregistrement 2, n'est pas nul), alors que nous les lisions comme « plus aucun doigt » et relâchions le doigt 1 à 5 ms après l'appui ; la suite du geste était perdue. Ils sont maintenant ignorés comme l'iDrive le fait, et ne retardent plus le relâché d'un doigt dont la dernière trame s'est perdue. Le résumé du toucher, à la fin du journal du service, les compte (`without_touch_data=`). Trouvé grâce aux trames brutes que garde la 0.13.0-rc.14 ; aucune trame de ce genre dans les journaux de la G20, d'une MINI F56 ni d'une F52. Testé sur PC avec les trames de la voiture.
