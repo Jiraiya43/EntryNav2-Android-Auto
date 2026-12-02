@@ -8,6 +8,10 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+### Corrigé
+
+- Écran tactile, logiciel 202402191339 : l'iDrive caché sous Android Auto réagissait aussi à chaque toucher. Un appui sur Android Auto pouvait appuyer sur ce qui se trouvait dessous dans l'iDrive et ramener son écran ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266), [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Ces unités gardent pour elles le port du toucher (UDP 30567), que le service ne peut alors que copier. L'appli de l'iDrive coupe maintenant l'écran tactile pour l'iDrive tant que la page d'Android Auto est à l'écran, avec l'interrupteur que l'iDrive utilise lui-même pour sa limitation en roulant (`CHmiInputManager::enableTouchDevice`) : il jette alors les touchers de l'écran, la copie du service n'est pas concernée. L'écran est rallumé dès que la page part (MENU, marche arrière, arrêt) ou que l'appli se ferme. Rien ne change sur les unités qui partagent le port (la G20 de référence), ni sur une voiture codée avec la limitation en roulant de l'écran (variante 0x5389), où seule cette limitation doit toucher à l'interrupteur. Une ligne d'app.log dit ce que l'appli a trouvé (`iDrive touchscreen switch`, `iDrive touchscreen port`). Testé sur PC ; pas encore essayé sur une unité de 2024.
+
 ## [0.13.0-rc.15] - 2026-12-02 · PC
 
 Version candidate : les glissements et le pincement des F45 au logiciel 202402191339, qui arrivaient au

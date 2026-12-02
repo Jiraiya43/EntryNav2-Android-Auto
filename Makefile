@@ -90,7 +90,8 @@ aa-supervisor: $(SUPERVISOR_OBJ)
 # iDrive PluginApp (installed in /opt/hmi/data/ro/Plugins/EntryAad, loaded by HmiMain3D at boot). Its objects are
 # position independent and hidden: HmiMain3D only looks up pluginAppInfo, the one symbol the library exports.
 HMI_SRC = hmiapp/entry_aa_app.cpp hmiapp/bmw_framework.cpp hmiapp/app_log.cpp hmiapp/app_guards.cpp \
-          hmiapp/service_link.cpp hmiapp/car_signals.cpp hmiapp/hold_machine.cpp hmiapp/idrive_coding.cpp
+          hmiapp/service_link.cpp hmiapp/car_signals.cpp hmiapp/hold_machine.cpp hmiapp/idrive_coding.cpp \
+          hmiapp/idrive_touch.cpp
 HMI_OBJ = $(HMI_SRC:.cpp=.o)
 HMI_LIBDIRS = -L$(SYSROOT)/opt/hmi/lib -Wl,-rpath-link,$(SYSROOT)/opt/hmi/lib
 hmiapp: hmiapp/libEntryAad.so
@@ -192,6 +193,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	./tests/test-hold-machine
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_child_reaper.cpp -o tests/test-child-reaper
 	./tests/test-child-reaper
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_idrive_touch.cpp hmiapp/idrive_touch.cpp -o tests/test-idrive-touch
+	./tests/test-idrive-touch
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_vtable_check.cpp -o tests/test-vtable-check
 	./tests/test-vtable-check
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_posted_task.cpp -o tests/test-posted-task
@@ -280,6 +283,8 @@ test-unit-sanitizers:
 	./tests/test-hold-machine
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_child_reaper.cpp -o tests/test-child-reaper
 	./tests/test-child-reaper
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_idrive_touch.cpp hmiapp/idrive_touch.cpp -o tests/test-idrive-touch
+	./tests/test-idrive-touch
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_vtable_check.cpp -o tests/test-vtable-check
 	./tests/test-vtable-check
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_pending_restart.cpp -o tests/test-pending-restart

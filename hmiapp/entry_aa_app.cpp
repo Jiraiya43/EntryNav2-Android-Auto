@@ -43,6 +43,7 @@
 #include "car_signals.hpp"
 #include "hold_machine.hpp"
 #include "idrive_coding.hpp"
+#include "idrive_touch.hpp"
 #include "mono_clock.hpp"
 #include "pending_restart.hpp"
 #include "rhmi_ids.hpp"
@@ -97,6 +98,21 @@ private:
 AppHoldIo g_holdIo;
 HoldMachine g_hold(g_holdIo);
 
+// ---- iDrive's touchscreen, switched off for iDrive while Android Auto is on screen (hmiapp/idrive_touch.hpp)
+// ----------
+TouchSwitchHolder g_touch;
+int g_touchPortKept = -1;  // asked once per iDrive start: 1 kept by iDrive, 0 shared with the service
+bool touchPortKeptOnce() {
+    if (g_touchPortKept < 0) {
+        g_touchPortKept = touchPortKept() ? 1 : 0;
+        alog("iDrive touchscreen port %s", g_touchPortKept
+                                               ? "kept by iDrive: iDrive's touch is off while Android Auto is "
+                                                 "on screen"
+                                               : "shared with the service: iDrive's touch left as it is");
+    }
+    return g_touchPortKept == 1;
+}
+
 // iDrive's focus on the blank state, our menu or its Help page, handed to the hold machine.
 bool onAaFocus(void*, const bmw::Parcel& p) {
     try {
@@ -110,7 +126,9 @@ bool onAaFocus(void*, const bmw::Parcel& p) {
 }
 bool onAaVisible(void*, const bmw::Parcel& p) {
     try {
-        g_hold.aaVisible(parcelBool(p), monoSeconds());
+        const bool visible = parcelBool(p);
+        g_hold.aaVisible(visible, monoSeconds());
+        g_touch.shown(visible, &touchPortKeptOnce);
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {
@@ -614,6 +632,7 @@ bool appOnInit(bmw::PluginApp* self) {
         bool ok = self->onInit();
         writeIdriveCoding();   // the car's keys, brand and driver's side, for the service
         readDriveModePopup();  // only logged here: read again at each driving mode change
+        g_touch.set(findTouchSwitch());
         alog("onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s",
              static_cast<int>(ok), autostartOn() ? "on" : "off", usbCableOn() ? "on" : "off");
         g_runApp = self;
@@ -645,6 +664,7 @@ void appOnFinalize(bmw::PluginApp* self) {
     try {
         alog("onFinalize");
         g_runApp = nullptr;
+        g_touch.release();  // iDrive gets its touchscreen back, whatever was on screen
         detachCarSignals();
         self->onFinalize();
     } catch (abi::__forced_unwind&) {

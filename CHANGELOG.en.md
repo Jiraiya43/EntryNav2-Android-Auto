@@ -13,6 +13,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Fixed
+
+- Touchscreen, software 202402191339: the iDrive hidden under Android Auto also reacted to every touch. A tap on Android Auto could press what lay under it in iDrive and bring iDrive's screen back ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266), [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). These units keep the touchscreen's port (UDP 30567) to themselves, so the service can only copy it. The iDrive app now switches the touchscreen off for iDrive while Android Auto's page is on screen, with the switch iDrive itself uses for its speed lock (`CHmiInputManager::enableTouchDevice`): iDrive then drops the screen's touches, and the service's copy is not concerned. The screen is switched back on as soon as the page goes (MENU, reverse gear, stop) or the app ends. Nothing changes on units that share the port (the reference G20), nor on a car coded with the screen's speed lock (variant 0x5389), where only that lock may turn the switch. A line in app.log says what the app found (`iDrive touchscreen switch`, `iDrive touchscreen port`). Tested on PC; not yet tried on a 2024 unit.
+
 ## [0.13.0-rc.15] - 2026-12-02 · PC
 
 Release candidate: swipes and pinches on F45 with software 202402191339, which reached the phone as taps,

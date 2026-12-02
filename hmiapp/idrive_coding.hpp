@@ -32,6 +32,20 @@ struct DriveModePopup {
 };
 DriveModePopup readDriveModePopup();
 
+// iDrive's own touchscreen switch, CHmiInputManager::enableTouchDevice(bool, ETouchDevice): the one its speed lock
+// turns (CTouchDataClient::speedlockTouchCID, called by CTouchService::onSpeedLockChanged only on a car coded with
+// variant 0x5389). Switched off, iDrive drops every frame of that device: CTouchDataClient::forwardTouchDataSync asks
+// isTouchDeviceEnabled first. The manager comes from iDrive's instance cache, hmiplugin::get<CHmiInputManager>(), the
+// two functions by their exported names; any of them missing: null. speedLockCoded: variant 0x5389, 1 or 0, -1 when it
+// could not be read. Logged. Called like writeIdriveCoding() (null inside a posted task).
+struct IdriveTouchSwitch {
+    void* manager;
+    void (*enable)(void* manager, bool on, int device);
+    bool (*isEnabled)(void* manager, int device);
+    int speedLockCoded;
+};
+IdriveTouchSwitch findTouchSwitch();
+
 }  // namespace app
 }  // namespace evo
 

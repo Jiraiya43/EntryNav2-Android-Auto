@@ -252,5 +252,37 @@ DriveModePopup readDriveModePopup() {
     return popup;
 }
 
+namespace {
+// HmiMain3D's exported names (nm -D on the G20's copy): the instance cache's two steps for CHmiInputManager, as for the
+// variant server above, and the two member functions (this in r0, then the arguments).
+const char kInputGetUsage[] = "_ZN9hmiplugin3getI16CHmiInputManagerEENS_25CPluginInstanceCacheUsageIT_EEv";
+const char kInputUsageGet[] = "_ZNK9hmiplugin25CPluginInstanceCacheUsageI16CHmiInputManagerE3getEv";
+const char kEnableTouchDevice[] = "_ZN16CHmiInputManager17enableTouchDeviceEb12ETouchDevice";
+const char kIsTouchDeviceEnabled[] = "_ZN16CHmiInputManager20isTouchDeviceEnabledE12ETouchDevice";
+const unsigned kVariantCidSpeedLock = 0x5389;  // the screen's speed lock (CTouchService::onSpeedLockChanged)
+}  // namespace
+
+IdriveTouchSwitch findTouchSwitch() {
+    IdriveTouchSwitch sw = {nullptr, nullptr, nullptr, -1};
+    static bool refusalLogged = false;
+    if (lookupRefused("touchscreen switch", refusalLogged)) {
+        return sw;  // nothing found: iDrive's touch is left as it is
+    }
+    GetUsageFn getUsage = reinterpret_cast<GetUsageFn>(dlsym(RTLD_DEFAULT, kInputGetUsage));
+    UsageGetFn usageGet = reinterpret_cast<UsageGetFn>(dlsym(RTLD_DEFAULT, kInputUsageGet));
+    if (getUsage && usageGet) {
+        const uintptr_t usage = getUsage();
+        sw.manager = usageGet(&usage);
+    }
+    sw.enable = reinterpret_cast<void (*)(void*, bool, int)>(dlsym(RTLD_DEFAULT, kEnableTouchDevice));
+    sw.isEnabled = reinterpret_cast<bool (*)(void*, int)>(dlsym(RTLD_DEFAULT, kIsTouchDeviceEnabled));
+    VariantServer server;
+    sw.speedLockCoded = server.find(false) ? (server.isSet(kVariantCidSpeedLock) ? 1 : 0) : -1;
+    alog("iDrive touchscreen switch: %s, %s; speed lock coding (0x5389) %s",
+         sw.manager ? "manager found" : "no manager",
+         sw.enable && sw.isEnabled ? "its functions found" : "its functions missing", readText(sw.speedLockCoded));
+    return sw;
+}
+
 }  // namespace app
 }  // namespace evo

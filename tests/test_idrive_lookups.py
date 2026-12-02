@@ -3,8 +3,8 @@
 """iDrive's per-thread lookups stay behind the posted-task guard (hmiapp/posted_task.hpp).
 
 hmiplugin::get<...>() and HmiMain3D's instance cache only work outside the app's posted tasks. The app asks them in one
-place, hmiapp/idrive_coding.cpp, whose two entry points refuse to run inside a posted task; and the app's runnables run
-marked. A lookup added anywhere else, or the guard or the marking dropped, fails here before it reaches a car.
+place, hmiapp/idrive_coding.cpp, whose three entry points refuse to run inside a posted task; and the app's runnables
+run marked. A lookup added anywhere else, or the guard or the marking dropped, fails here before it reaches a car.
 """
 
 import re
@@ -31,10 +31,15 @@ def main():
     home = (ROOT / HOME).read_text(encoding="utf-8")
     if '#include "posted_task.hpp"' not in home:
         problems.append(f"{HOME} does not include posted_task.hpp")
-    for signature in ("bool writeIdriveCoding() {", "DriveModePopup readDriveModePopup() {"):
+    for signature in (
+        "bool writeIdriveCoding() {",
+        "DriveModePopup readDriveModePopup() {",
+        "IdriveTouchSwitch findTouchSwitch() {",
+    ):
         body = entry_body(home, signature) if signature in home else ""
         guard = body.find("lookupRefused(")
-        first_lookup = min([i for i in (body.find("VariantServer"), body.find("readPopupSetting(")) if i >= 0] or [-1])
+        lookups = (body.find("VariantServer"), body.find("readPopupSetting("), body.find("dlsym("))
+        first_lookup = min([i for i in lookups if i >= 0] or [-1])
         if guard < 0 or (first_lookup >= 0 and first_lookup < guard):
             problems.append(f"{HOME}: {signature[:-2]} does not refuse a posted task before its lookups")
     framework = (ROOT / "hmiapp/bmw_framework.cpp").read_text(encoding="utf-8")
