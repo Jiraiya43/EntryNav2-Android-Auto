@@ -1,5 +1,4 @@
-# Checks that need no copy of the car's system: style, repository content, PC tests.
-# The ARM build links against the car's libraries (BMW files), so it runs on a developer's machine, not here.
+# CI needs no copy of the car's system. The full ARM link and QEMU checks still run outside CI.
 name: CI
 
 on:
@@ -20,37 +19,112 @@ jobs:
     runs-on: ubuntu-24.04
     container: debian:12
     timeout-minutes: 20
+    env:
+      CCACHE_MAXSIZE: 150M
+      HOST_CACHE: ccache
     steps:
       - name: Install the tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates dbus g++ gcc git libdbus-1-dev libssl-dev make \
+          apt-get install -y --no-install-recommends ca-certificates ccache dbus g++ gcc git libdbus-1-dev libssl-dev make \
             pkg-config protobuf-compiler python3 python3-protobuf python3-venv shellcheck
-          python3 -m venv /opt/style
-          /opt/style/bin/pip install --quiet clang-format==18.1.8 ruff==0.6.9
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # verify_repo.py reads every commit
+      - name: Install style tools
+        run: |
+          python3 -m venv /opt/style
+          /opt/style/bin/pip install --quiet -r requirements-style.txt
       - name: Style
         run: make style STYLE_TOOLS=/opt/style/bin RUFF=/opt/style/bin/ruff
       - name: Content
         run: |
           git config --global --add safe.directory "$PWD"
           make verify_core verify_repo
+      - name: Restore host compiler cache
+        id: host-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-debian12-${{ runner.arch }}-normal-${{ hashFiles('Makefile', 'tests/host.mk') }}-${{ github.sha }}
+          restore-keys: ccache-debian12-${{ runner.arch }}-normal-${{ hashFiles('Makefile', 'tests/host.mk') }}-
       - name: PC tests
-        run: make test-host HOST_CXX=g++
+        id: host-tests
+        run: |
+          export CCACHE_DIR="$PWD/.ccache"
+          ccache --zero-stats
+          make -j"$(nproc)" --output-sync=target test-host
+      - name: Host compiler cache statistics
+        if: always() && steps.host-tests.outcome != 'skipped'
+        run: CCACHE_DIR="$PWD/.ccache" ccache --show-stats
+      - name: Save host compiler cache
+        if: github.event_name == 'push' && steps.host-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ${{ steps.host-cache.outputs.cache-primary-key }}
 
   sanitizers:
     name: PC sanitizers (ASan, UBSan, leaks)
     runs-on: ubuntu-24.04
     container: debian:12
     timeout-minutes: 15
+    env:
+      CCACHE_MAXSIZE: 150M
+      HOST_CACHE: ccache
     steps:
       - name: Install the tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates g++ git libssl-dev make
+          apt-get install -y --no-install-recommends ca-certificates ccache g++ git libssl-dev make
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore sanitizer compiler cache
+        id: sanitizer-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-debian12-${{ runner.arch }}-sanitized-${{ hashFiles('Makefile', 'tests/host.mk') }}-${{ github.sha }}
+          restore-keys: ccache-debian12-${{ runner.arch }}-sanitized-${{ hashFiles('Makefile', 'tests/host.mk') }}-
       - name: PC tests with ASan, UBSan and LSan
-        run: make -j2 test-host-sanitizers
+        id: sanitizer-tests
+        run: |
+          export CCACHE_DIR="$PWD/.ccache"
+          ccache --zero-stats
+          make -j"$(nproc)" --output-sync=target test-host-sanitizers
+      - name: Sanitizer compiler cache statistics
+        if: always() && steps.sanitizer-tests.outcome != 'skipped'
+        run: CCACHE_DIR="$PWD/.ccache" ccache --show-stats
+      - name: Save sanitizer compiler cache
+        if: github.event_name == 'push' && steps.sanitizer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ${{ steps.sanitizer-cache.outputs.cache-primary-key }}
+
+  arm-compile:
+    name: ARM compile (GCC 4.7)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the public ARM toolchain
+        run: |
+          # Quantal's official image is still schema v1, which current Docker cannot pull.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
+          skopeo copy --format v2s2 \
+            docker://docker.io/library/ubuntu@sha256:002fba3e3255af10be97ea26e476692a7ebed0bb074a9ab960b2e7a1526b15d7 \
+            "docker-archive:$RUNNER_TEMP/ubuntu-quantal.tar:ubuntu:12.10"
+          docker load -i "$RUNNER_TEMP/ubuntu-quantal.tar"
+          DOCKER_BUILDKIT=0 docker build -t entrynav2-tc:4.7 toolchain
+      - name: Compile ARM objects without the car sysroot
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" entrynav2-tc:4.7 sh -ec '
+            test ! -e /sysroot
+            test "$(arm-linux-gnueabihf-g++ -dumpversion)" = 4.7.2
+            make -j"$(getconf _NPROCESSORS_ONLN)" compile-arm
+            arm-linux-gnueabihf-objdump -f platform/main.o tools/aa_supervisor.o hmiapp/entry_aa_app.o
+          '
 

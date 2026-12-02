@@ -24,6 +24,7 @@
 !/platform/
 !/pyproject.toml
 !/requirements-dev.txt
+!/requirements-style.txt
 !/tests/
 !/toolchain/
 !/tools/
@@ -40,6 +41,7 @@ __pycache__/
 !/tests/*.c
 !/tests/*.cpp
 !/tests/*.hpp
+!/tests/host.mk
 !/tests/*.py
 !/tests/fixtures/
 

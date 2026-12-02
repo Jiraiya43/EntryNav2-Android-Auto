@@ -1,0 +1,2 @@
+clang-format==18.1.8  # tools/format_sources.py
+ruff==0.6.9  # tools/format_sources.py, ruff check .

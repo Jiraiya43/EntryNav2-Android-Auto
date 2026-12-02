@@ -60,11 +60,16 @@ fermeture.
 | Niveau | Commande | Il faut |
 |---|---|---|
 | PC, comme la CI | `make check` | `g++`, `libssl-dev`, `libdbus-1-dev`, `protobuf-compiler`, `python3-protobuf`, clang-format 18.1.8 et ruff 0.6.9 (`pip install -r requirements-dev.txt`) |
-| PC, mémoire et UB | `make test-host-sanitizers` | `g++` avec ASan/UBSan, `libssl-dev` ; tests des trames et de la session, détection des fuites active |
+| PC, mémoire et UB | `make test-host-sanitizers` | `g++` avec ASan/UBSan, `libssl-dev` ; détection des fuites active |
+| ARM, compilation seule (CI) | `make compile-arm` dans l'image `entrynav2-tc:4.7` | Docker et les en-têtes publics de l'image, sans copie du système de la voiture |
 | ARM | `bash toolchain/tc.sh make -j4 all hmiapp test-arm-all` | Docker, la copie du système de la voiture |
 | ARM sous QEMU | `python3 -I tests/run_qemu.py` | `qemu-user`, la copie du système |
 | Programmes validés | `make verify_binary verify_wireless` | idem |
 | Procédure d'installation | les commandes de [docs/INSTALLATION.md](docs/INSTALLATION.md), avec la BusyBox de la voiture sous QEMU | idem |
+
+Les tests PC acceptent `make -jN`. Leurs binaires sont séparés dans `tests/build-host/normal/` et
+`tests/build-host/sanitized/`. `HOST_CACHE=ccache` est facultatif en local. La vérification ARM de la CI compile
+les objets avec GCC 4.7, mais ne remplace ni l'édition de liens avec les bibliothèques de la voiture ni QEMU.
 
 ## Style
 

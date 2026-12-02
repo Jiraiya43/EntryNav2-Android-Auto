@@ -3,11 +3,11 @@
 """The release archive as tools/package_release.py writes it, read by the car's update code.
 
 A key made for the test signs an archive built by the packager's own functions; the C++ reader
-(tests/test-update-package --verify) must take it. Also: the signature is the same every time (the archive stays
+(test-update-package --verify) must take it. Also: the signature is the same every time (the archive stays
 reproducible), a key the programs do not trust is refused at packaging, and the project's key in
 platform/update_key.hpp reads as a DER key.
 
-Usage: test_update_release.py <tests/test-update-package>
+Usage: test_update_release.py <path to test-update-package>
 """
 
 import subprocess

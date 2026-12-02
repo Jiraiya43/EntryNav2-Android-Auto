@@ -115,7 +115,7 @@ def main():
     record = next(s for s in json.loads((SOURCES / "sources.json").read_text()) if s["file"] == "LocationData.proto")
     if sha256(SCHEMA.read_bytes()).hexdigest() != record["sha256"]:
         raise SystemExit("FAIL: oracle schema changed")
-    commands = {"host": [str(ROOT / "tests/test-evo-gps")]}
+    commands = {"host": [str(ROOT / "tests/build-host/normal/test-evo-gps")]}
     if "--arm" in sys.argv:
         commands["ARM_QEMU"] = [
             "qemu-arm",
