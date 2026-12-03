@@ -139,6 +139,9 @@ itself. The menu's *Start automatically* box starts Android Auto with iDrive.
 Android Auto can also use a USB cable: tick *USB cable instead of wireless* in the same menu, see [USB](USB.md) (in
 French).
 
+If the position moves by itself in Android Auto while the car is stopped, tick *Use the phone's GPS*: the phone then
+keeps its own GPS instead of the car's.
+
 ## Updating
 
 ### From a USB stick, without a PC

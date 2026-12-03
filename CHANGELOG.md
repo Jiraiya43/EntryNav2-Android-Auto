@@ -8,6 +8,10 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+### Ajouté
+
+- Menu Android Auto : case *Utiliser le GPS du téléphone*, à côté de *Garder les journaux*. Cochée, le service ne propose plus la position de la voiture au téléphone, qui garde son propre GPS ; c'est ce que faisait déjà le fichier `gps-telephone`, qu'il fallait créer par SSH. Sur une M2 F87, la position de la voiture dérivait à chaque arrêt dans Android Auto, et le GPS du téléphone l'a supprimée ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)). Le service lit ce choix à son démarrage : changé pendant qu'Android Auto tourne, il l'arrête puis le relance, comme la case du câble USB. Testé sur PC.
+
 ## [0.13.0-rc.16] - 2026-12-02 · PC
 
 Version candidate : sur le logiciel 202402191339, l'iDrive caché sous Android Auto ne réagit plus aux

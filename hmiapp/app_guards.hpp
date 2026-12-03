@@ -9,6 +9,7 @@
 //                 2 minutes with it.
 //   autostart     present: Android Auto starts by itself 30 s after iDrive
 //   usb           present: Android Auto over a USB cable instead of wireless (docs/USB.md)
+//   gps-telephone present: the phone keeps its own GPS, the car's position is not offered to it (platform/evo_gps.hpp)
 //   bootguard     the automatic starts of the last 15 minutes not followed by 15 s of running (or of this start of the
 //                 unit); at 3, the automatic start is skipped (Start in the menu still works). Removed by a manual
 //                 start and once the HMI has been up 2 minutes.
@@ -35,6 +36,10 @@ void toggleAutostart();  // the menu's checkbox
 // port name someone may have written in it by hand.
 bool usbCableOn();
 void toggleUsbCable();
+// "Use the phone's GPS": for a car whose position wanders when it stops (#265). The service reads it at its start,
+// like the link.
+bool phoneGpsOn();
+void togglePhoneGps();
 // The "keep logs" box: the maintenance profile's file (log_profile.hpp). The app's log follows at once, the
 // service's from its next start. Unticking keeps the logs already written, for a copy to a USB stick.
 bool keepLogsOn();

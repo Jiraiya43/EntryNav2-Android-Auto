@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The restart a change of link asks for (the menu's USB checkbox while Android Auto runs): the service reads its link
-// once, at its start, so it is stopped, then started again once nothing of it is left. Pure: tested on the PC
-// (tests/test_pending_restart.cpp).
+// The restart a change of setting asks for (the menu's USB cable or phone's GPS checkbox while Android Auto runs): the
+// service reads them once, at its start, so it is stopped, then started again once nothing of it is left. Pure: tested
+// on the PC (tests/test_pending_restart.cpp).
 #ifndef ENTRY_AAD_HMIAPP_PENDING_RESTART_HPP
 #define ENTRY_AAD_HMIAPP_PENDING_RESTART_HPP
 

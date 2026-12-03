@@ -181,10 +181,15 @@ bool autostartOn() {
     return fileExists(contract::kAutostart);
 }
 
+// One of the menu's checkboxes changed: what it was, and what its file says now.
+static void logToggle(const char* name, bool before, bool after) {
+    alog("menu: %s %s -> %s", name, before ? "on" : "off", after ? "on" : "off");
+}
+
 void toggleAutostart() {
     bool on = autostartOn();
     setSwitch("autostart", contract::kAutostart, !on, "1\n");
-    alog("menu: start automatically %s -> %s", on ? "on" : "off", autostartOn() ? "on" : "off");
+    logToggle("start automatically", on, autostartOn());
 }
 
 bool usbCableOn() {
@@ -194,7 +199,17 @@ bool usbCableOn() {
 void toggleUsbCable() {
     bool on = usbCableOn();
     setSwitch("USB cable", contract::kUsb, !on, "");  // empty: every USB port, as `touch` leaves it
-    alog("menu: USB cable %s -> %s", on ? "on" : "off", usbCableOn() ? "on" : "off");
+    logToggle("USB cable", on, usbCableOn());
+}
+
+bool phoneGpsOn() {
+    return fileExists(contract::kPhoneGps);
+}
+
+void togglePhoneGps() {
+    const bool on = phoneGpsOn();
+    setSwitch("phone's GPS", contract::kPhoneGps, !on, "");  // empty, as `touch` leaves it
+    logToggle("phone's GPS", on, phoneGpsOn());
 }
 
 bool keepLogsOn() {

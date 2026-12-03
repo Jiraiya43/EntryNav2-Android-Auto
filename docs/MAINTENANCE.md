@@ -17,7 +17,7 @@ Le service ne lit aucun réglage dans son environnement : ses valeurs sont fixes
 | `kombi-off` | Présent : rien n'est envoyé au compteur ni à la tête haute (Ethernet des Série G ou MOST des Série F) |
 | `kombi-most-layout` | Écrit par le service sur une Série F au compteur MOST : l'adresse du compteur et les champs que la navigation BMW y utilise, appris pendant un guidage ([compatibilité](COMPATIBILITE.md#flèches-sur-le-compteur-des-série-f)). Supprimé, il est appris de nouveau au prochain guidage BMW ; abîmé, il est ignoré puis réécrit |
 | `kombi-single-maneuver` | Présent au démarrage : graphe limité à la prochaine manœuvre, pour un compteur qui refuse le trajet complet (voir ci-dessous). Sans ce fichier : graphe historique |
-| `gps-telephone` | Présent : le téléphone garde son propre GPS, celui de la voiture n'est pas transmis |
+| `gps-telephone` | Présent : le téléphone garde son propre GPS, celui de la voiture n'est pas transmis (case *Utiliser le GPS du téléphone* du menu) |
 | `maintenance` | Présent : l'appli et le service gardent leurs journaux (case *Garder les journaux* du menu, voir [Journaux](#journaux)) |
 | `update-report.txt` | Écrit par la mise à jour par clé USB ([installation](INSTALLATION.md#par-clé-usb-sans-pc)) : ce que sa dernière vérification ou installation a trouvé et fait. Copié avec les journaux |
 | `update-pending` | Présent pendant les quelques secondes où une mise à jour par clé USB met ses fichiers en place, ou après une coupure à ce moment-là : la mise à jour suivante le lit pour terminer. Ne pas y toucher, sauf après une réinstallation par SSH, qui le rend inutile |

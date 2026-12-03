@@ -135,6 +135,9 @@ voiture tout seul. La case *Démarrage automatique* du menu lance Android Auto a
 Android Auto peut aussi passer par un câble USB : cocher *Câble USB au lieu du sans-fil* dans le même menu, voir
 [USB](USB.md).
 
+Si la position bouge toute seule dans Android Auto quand la voiture est arrêtée, cocher *Utiliser le GPS du téléphone* :
+le téléphone garde alors son propre GPS au lieu de celui de la voiture.
+
 ## Mettre à jour
 
 ### Par clé USB, sans PC

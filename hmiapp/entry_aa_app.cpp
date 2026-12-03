@@ -22,7 +22,7 @@
 //   service_link   the supervisor /opt/aa/aa-supervisor, control messages, the service's state, the stop sequence
 //   car_signals    gear, phone calls, day/night and driving mode from the car's CDS
 //   hold_machine   iDrive kept on the blank state while Android Auto is on screen (pure, tested on the PC)
-//   pending_restart  the restart the USB checkbox asks for while Android Auto runs (pure, tested on the PC)
+//   pending_restart  the restart the USB cable or phone's GPS checkbox asks for while Android Auto runs (pure, tested)
 // The menu also keeps the logs (maintenance profile), copies them onto a USB stick (platform/log_copy.hpp) and updates
 // Android Auto from one (update_flow.hpp, platform/update_install.hpp).
 // Uninstall: delete the plugin folder and reboot.
@@ -202,10 +202,11 @@ bool g_settingsShown = false;
 void showSettings(bmw::PluginApp* app) {
     app->updateModel(kAutostartModel, autostartOn());
     app->updateModel(kUsbCableModel, usbCableOn());
+    app->updateModel(kPhoneGpsModel, phoneGpsOn());
     app->updateModel(kKeepLogsModel, keepLogsOn());
     g_settingsShown = true;
 }
-PendingRestart g_restart;  // the USB checkbox changed while Android Auto ran
+PendingRestart g_restart;  // a checkbox the service reads at its start (USB cable, phone's GPS) changed while it ran
 // "Update from USB stick" (hmiapp/update_flow.hpp): a press checks the stick; a second one installs.
 UpdateFlow g_update;
 
@@ -331,9 +332,22 @@ bool onAutostartToggle(void*, const bmw::Parcel&) {
     return true;
 }
 
+// A setting the service reads at its start changed: one that runs is stopped, and started again by the status poll
+// once nothing of it is left.
+void restartForSetting(const char* what) {
+    if (stopInProgress()) {
+        if (g_restart.asked()) {
+            g_restart.ask(monoSeconds());  // changed again during its own restart
+        }
+    } else if (readServiceState().pid != 0) {
+        alog("menu: %s changed while Android Auto runs: stopping it, then starting it again", what);
+        beginStop();
+        g_restart.ask(monoSeconds());
+    }
+}
+
 // Wireless or USB cable: chosen here and nowhere else, never guessed from what is plugged in (a passenger's
-// phone on charge must not take Android Auto over). The service reads the choice at its start: one that runs is
-// stopped, and started again by the status poll once nothing of it is left.
+// phone on charge must not take Android Auto over).
 bool onUsbCableToggle(void*, const bmw::Parcel&) {
     try {
         if (!g_runApp) {
@@ -341,21 +355,33 @@ bool onUsbCableToggle(void*, const bmw::Parcel&) {
         }
         if (!guardedByOverlay("USB cable")) {
             toggleUsbCable();
-            if (stopInProgress()) {
-                if (g_restart.asked()) {
-                    g_restart.ask(monoSeconds());  // changed again during its own restart
-                }
-            } else if (readServiceState().pid != 0) {
-                alog("menu: link changed while Android Auto runs: stopping it, then starting it again");
-                beginStop();
-                g_restart.ask(monoSeconds());
-            }
+            restartForSetting("link");
         }
         showSettings(g_runApp);  // the setting as it is now, changed or not
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {
         alog("exception in onUsbCableToggle");
+    }
+    return true;
+}
+
+// The car's position or the phone's own GPS: Android Auto takes the car's when it is offered, and on some cars it
+// wanders at a stop (#265). The service decides what it offers the phone at its start.
+bool onPhoneGpsToggle(void*, const bmw::Parcel&) {
+    try {
+        if (!g_runApp) {
+            return true;
+        }
+        if (!guardedByOverlay("phone's GPS")) {
+            togglePhoneGps();
+            restartForSetting("GPS");
+        }
+        showSettings(g_runApp);
+    } catch (abi::__forced_unwind&) {
+        throw;  // a thread being cancelled
+    } catch (...) {
+        alog("exception in onPhoneGpsToggle");
     }
     return true;
 }
@@ -533,12 +559,12 @@ void statusRun(void*) {
                 stopInProgress() || launchCoolingDown(now) || readServiceState().pid != 0 || supervisorRunning();
             const PendingRestart::Turn restart = g_restart.turn(now, busy);
             if (restart == PendingRestart::kStart) {
-                alog("link changed: Android Auto has stopped, starting it again over %s",
+                alog("setting changed: Android Auto has stopped, starting it again over %s",
                      usbCableOn() ? "the USB cable" : "wireless");
                 forgetBootGuard();
                 launchService();
             } else if (restart == PendingRestart::kGiveUp) {
-                alog("link changed: Android Auto still there after %ld s, not started again (Start in the menu)",
+                alog("setting changed: Android Auto still there after %ld s, not started again (Start in the menu)",
                      kRestartGiveUpS);
             }
         }
@@ -621,6 +647,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addAction(self, kActEntry, &onEntry);
         addAction(self, kActAutostart, &onAutostartToggle);
         addAction(self, kActUsbCable, &onUsbCableToggle);
+        addAction(self, kActPhoneGps, &onPhoneGpsToggle);
         addAction(self, kActKeepLogs, &onKeepLogsToggle);
         addAction(self, kActCopyLogs, &onCopyLogs);
         addAction(self, kActUpdate, &onUpdate);
@@ -633,8 +660,9 @@ bool appOnInit(bmw::PluginApp* self) {
         writeIdriveCoding();   // the car's keys, brand and driver's side, for the service
         readDriveModePopup();  // only logged here: read again at each driving mode change
         g_touch.set(findTouchSwitch());
-        alog("onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s",
-             static_cast<int>(ok), autostartOn() ? "on" : "off", usbCableOn() ? "on" : "off");
+        alog("onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s",
+             static_cast<int>(ok), autostartOn() ? "on" : "off", usbCableOn() ? "on" : "off",
+             phoneGpsOn() ? "on" : "off");
         g_runApp = self;
         makeRunnable(g_subRunnable, &subscribeRun);
         postRunnable(self, g_subRunnable, 1500);

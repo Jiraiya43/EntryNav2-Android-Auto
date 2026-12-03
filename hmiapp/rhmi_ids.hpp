@@ -35,6 +35,7 @@ const unsigned kActUsbCable = 26;
 const unsigned kActKeepLogs = 27;
 const unsigned kActCopyLogs = 28;
 const unsigned kActUpdate = 29;
+const unsigned kActPhoneGps = 30;
 
 // ---- the entry button ----------------------------------------------------------------------------------------------
 const unsigned kEntryTextModel = 3;
@@ -52,6 +53,7 @@ const unsigned kTextRowConnecting = 13;  // "Connecting to the phone..."
 const unsigned kTextRowOpen = 14;        // "Open Android Auto"
 const unsigned kAutostartModel = 34;
 const unsigned kUsbCableModel = 38;
+const unsigned kPhoneGpsModel = 44;   // "Use the phone's GPS" checkbox
 const unsigned kKeepLogsModel = 33;   // "Keep logs" checkbox
 const unsigned kCopyLogsModel = 42;   // the copy button's text, one of these:
 const unsigned kTextCopyLogs = 40;    // "Copy logs to USB stick"
