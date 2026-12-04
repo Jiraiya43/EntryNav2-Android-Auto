@@ -140,7 +140,8 @@ Android Auto can also use a USB cable: tick *USB cable instead of wireless* in t
 French).
 
 If the position moves by itself in Android Auto while the car is stopped, tick *Use the phone's GPS*: the phone then
-keeps its own GPS instead of the car's.
+keeps its own GPS instead of the car's. It is also the right choice for a car without BMW's factory navigation, which may
+have no GPS antenna.
 
 ## Updating
 

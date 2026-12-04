@@ -136,7 +136,8 @@ Android Auto peut aussi passer par un câble USB : cocher *Câble USB au lieu du
 [USB](USB.md).
 
 Si la position bouge toute seule dans Android Auto quand la voiture est arrêtée, cocher *Utiliser le GPS du téléphone* :
-le téléphone garde alors son propre GPS au lieu de celui de la voiture.
+le téléphone garde alors son propre GPS au lieu de celui de la voiture. C'est aussi le bon choix pour une voiture sans
+navigation BMW d'usine, qui peut ne pas avoir d'antenne GPS.
 
 ## Mettre à jour
 
