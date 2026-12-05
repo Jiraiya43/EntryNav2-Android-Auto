@@ -11,6 +11,7 @@ QEMU avec les bibliothèques de la voiture).
 ### Corrigé
 
 - MENU ramenait Android Auto 2 s plus tard, et il fallait appuyer une seconde fois ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). À la connexion, Android Auto attend en retrait que l'appli de l'iDrive ait mis l'iDrive sur sa page vide ; mais le téléphone demande l'écran dès que son image démarre, et le service le lui donnait sans finir l'attente. Android Auto apparaissait alors par-dessus l'écran de l'iDrive du moment, qui peut refuser la page vide (sur une F45, l'écran de la source Bluetooth : le toucher de l'iDrive restait actif dessous, [#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)), et la touche suivante le laissait « en attente », ce que l'appli prenait pour une connexion. La demande du téléphone attend maintenant le « show » de l'appli, comme prévu depuis la 0.12.0-rc.5. Testé sur PC, avec les journaux de deux voitures.
+- Écran tactile, logiciel 202402191339 : quand l'iDrive refuse la page vide d'Android Auto sur un de ses écrans, Android Auto s'affiche sans elle, et le toucher de l'iDrive restait allumé : l'écran caché dessous réagissait aux touchers ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266), skha-max). L'appli le coupe maintenant aussi dans ce cas, à la deuxième lecture de suite de l'état du service (une seconde), et le rallume quand l'image part. Testé sur PC.
 
 ## [0.13.0-rc.17] - 2026-12-03 · PC
 

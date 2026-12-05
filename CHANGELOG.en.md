@@ -16,6 +16,7 @@ QEMU with the car's libraries).
 ### Fixed
 
 - MENU brought Android Auto back 2 s later, and a second press was needed ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). When a phone connects, Android Auto waits aside until the iDrive app has put iDrive on its blank page; but the phone asks for the screen as soon as its video starts, and the service gave it without ending the wait. Android Auto then came up over whatever iDrive showed, which may refuse the blank page (on an F45, the Bluetooth source screen: iDrive's touch stayed on under it, [#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)), and the next key left it "waiting", which the app took for a connection. The phone's request now waits for the app's "show", as intended since 0.12.0-rc.5. Tested on PC, with the logs of two cars.
+- Touchscreen, software 202402191339: when iDrive refuses Android Auto's blank page over one of its screens, Android Auto shows without it, and iDrive's touch stayed on: the screen hidden underneath reacted to touches ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266), skha-max). The app now switches it off in that case too, at the second reading of the service's state in a row (one second), and back on when the picture goes. Tested on PC.
 
 ## [0.13.0-rc.17] - 2026-12-03 · PC
 

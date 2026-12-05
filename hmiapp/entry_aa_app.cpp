@@ -28,6 +28,7 @@
 // Uninstall: delete the plugin folder and reboot.
 #include <cxxabi.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -100,8 +101,20 @@ HoldMachine g_hold(g_holdIo);
 
 // ---- iDrive's touchscreen, switched off for iDrive while Android Auto is on screen (hmiapp/idrive_touch.hpp)
 // ----------
+// Turned from iDrive's page handler, the status poll and onFinalize: one at a time.
+pthread_mutex_t g_touchMu = PTHREAD_MUTEX_INITIALIZER;
+class TouchLock {
+public:
+    TouchLock() { pthread_mutex_lock(&g_touchMu); }
+    ~TouchLock() { pthread_mutex_unlock(&g_touchMu); }
+
+private:
+    TouchLock(const TouchLock&);
+    TouchLock& operator=(const TouchLock&);
+};
 TouchSwitchHolder g_touch;
-int g_touchPortKept = -1;  // asked once per iDrive start: 1 kept by iDrive, 0 shared with the service
+bool g_pageVisible = false;  // state 13 visible, as its handler last said
+int g_touchPortKept = -1;    // asked once per iDrive start: 1 kept by iDrive, 0 shared with the service
 bool touchPortKeptOnce() {
     if (g_touchPortKept < 0) {
         g_touchPortKept = touchPortKept() ? 1 : 0;
@@ -128,6 +141,8 @@ bool onAaVisible(void*, const bmw::Parcel& p) {
     try {
         const bool visible = parcelBool(p);
         g_hold.aaVisible(visible, monoSeconds());
+        TouchLock lock;
+        g_pageVisible = visible;
         g_touch.shown(visible, &touchPortKeptOnce);
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
@@ -605,6 +620,12 @@ void statusRun(void*) {
             g_shownRow = row;
         }
         g_hold.poll(d, now);
+        {
+            // Android Auto shown without the blank page (iDrive refused it over one of its screens): iDrive's touch
+            // off all the same, back on when the picture goes (hmiapp/idrive_touch.hpp).
+            TouchLock lock;
+            g_touch.poll(g_pageVisible, d.onScreen(), &touchPortKeptOnce);
+        }
         pollLogCopy(app);
         pollUpdate(app, d, now);
     } catch (abi::__forced_unwind&) {
@@ -692,7 +713,10 @@ void appOnFinalize(bmw::PluginApp* self) {
     try {
         alog("onFinalize");
         g_runApp = nullptr;
-        g_touch.release();  // iDrive gets its touchscreen back, whatever was on screen
+        {
+            TouchLock lock;
+            g_touch.release();  // iDrive gets its touchscreen back, whatever was on screen
+        }
         detachCarSignals();
         self->onFinalize();
     } catch (abi::__forced_unwind&) {

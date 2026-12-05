@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// iDrive's touchscreen switched off for iDrive while Android Auto's page is on screen, on the units that keep the
+// iDrive's touchscreen switched off for iDrive while Android Auto is on screen, on the units that keep the
 // touchscreen's port to themselves.
 //
 // The service reads the touch frames from a copy (platform/evo_touch.hpp). Where it can also take the port, iDrive gets
@@ -10,8 +10,12 @@
 // (idrive_coding.hpp, IdriveTouchSwitch) when the page shows, and turns it back on as soon as it leaves, or when the
 // app ends. Never on a car coded with that speed lock: only the lock turns this switch there, and leaving Android Auto
 // must not turn the touchscreen back on while the lock wants it off. Nothing is done when the switch was already off.
-// Called from iDrive's handlers (the page's visibility) and onFinalize, on iDrive's own thread. No I/O here but the
-// port check (idrive_touch.cpp); tested in tests/test_idrive_touch.cpp.
+// Android Auto can also be on screen without the page, when iDrive refuses it over one of its own screens (an F45 on
+// its Bluetooth source screen, #266): iDrive's touch then goes off too, from the app's status poll. Called from
+// iDrive's handlers (the page's visibility), the app's status poll and onFinalize, one at a time (the app holds a lock
+// around them). The switch only sets a flag iDrive's touch client reads (the input manager's enableTouchDevice writes
+// one entry of a std::map<int, bool> that its constructor filled), so any thread may turn it. No I/O here but the port
+// check (idrive_touch.cpp); tested in tests/test_idrive_touch.cpp.
 #ifndef ENTRY_AAD_HMIAPP_IDRIVE_TOUCH_HPP
 #define ENTRY_AAD_HMIAPP_IDRIVE_TOUCH_HPP
 
@@ -31,7 +35,7 @@ class TouchSwitchHolder {
 public:
     enum Action { kNothing, kTurnedOff, kTurnedOn };
 
-    TouchSwitchHolder() : sw_(), holding_(false) {}
+    TouchSwitchHolder() : sw_(), holding_(false), unheldPolls_(0) {}
     void set(const IdriveTouchSwitch& sw) { sw_ = sw; }
     // Everything found, and no speed lock coded on this car.
     bool usable() const { return sw_.manager && sw_.enable && sw_.isEnabled && sw_.speedLockCoded == 0; }
@@ -50,6 +54,25 @@ public:
         return kTurnedOff;
     }
 
+    // The app's status poll, once a second: whether the page is shown, and whether the service's picture is on screen.
+    // Picture on screen without the page: off from the second poll in a row, so that a key that took iDrive elsewhere
+    // has reached the service first (the page leaving turns it back on at once, through shown(false)). Picture gone:
+    // on. The page shown: shown() takes care of it.
+    Action poll(bool pageVisible, bool onScreen, bool (*portKept)()) {
+        if (pageVisible) {
+            unheldPolls_ = 0;
+            return kNothing;
+        }
+        if (!onScreen) {
+            unheldPolls_ = 0;
+            return release();
+        }
+        if (++unheldPolls_ < 2) {
+            return kNothing;
+        }
+        return shown(true, portKept);
+    }
+
     // Back on, if the app turned it off.
     Action release() {
         if (!holding_) {
@@ -63,6 +86,7 @@ public:
 private:
     IdriveTouchSwitch sw_;
     bool holding_;
+    unsigned unheldPolls_;  // polls in a row with the picture on screen and the page not shown
 };
 
 }  // namespace app

@@ -96,6 +96,35 @@ int main() {
         CHECK(t.release() == TouchSwitchHolder::kTurnedOn && m.on[1]);
         CHECK(t.release() == TouchSwitchHolder::kNothing);
     }
+    // Android Auto on screen without the page (iDrive refused it over its Bluetooth source screen, #266): off from the
+    // second status poll in a row, back on when the picture goes; the page shown is shown()'s business.
+    {
+        TouchSwitchHolder t;
+        t.set(found(m, 0));
+        CHECK(t.poll(false, true, &kept) == TouchSwitchHolder::kNothing &&
+              m.on[1]);  // one poll: a key may be on its way
+        CHECK(t.poll(false, false, &kept) == TouchSwitchHolder::kNothing &&
+              m.on[1]);  // it was: picture gone, count reset
+        CHECK(t.poll(false, true, &kept) == TouchSwitchHolder::kNothing && m.on[1]);
+        CHECK(t.poll(false, true, &kept) == TouchSwitchHolder::kTurnedOff && !m.on[1] && t.holding());
+        CHECK(t.poll(false, true, &kept) == TouchSwitchHolder::kNothing && m.calls == 1);
+        CHECK(t.poll(false, false, &kept) == TouchSwitchHolder::kTurnedOn && m.on[1] && !t.holding());
+        // The page shows at last: shown() turns it off, the poll leaves it; the page goes: on at once.
+        CHECK(t.poll(false, true, &kept) == TouchSwitchHolder::kNothing);
+        CHECK(t.shown(true, &kept) == TouchSwitchHolder::kTurnedOff && !m.on[1]);
+        CHECK(t.poll(true, true, &kept) == TouchSwitchHolder::kNothing && !m.on[1]);
+        CHECK(t.poll(true, false, &kept) == TouchSwitchHolder::kNothing && !m.on[1]);  // page shown: not the poll's
+        CHECK(t.shown(false, &kept) == TouchSwitchHolder::kTurnedOn && m.on[1]);
+        CHECK(t.poll(false, false, &kept) == TouchSwitchHolder::kNothing && m.on[1]);
+        // A unit that shares the port, or a speed lock coded: the poll changes nothing either.
+        portAsked = 0;
+        CHECK(t.poll(false, true, &shared) == TouchSwitchHolder::kNothing);
+        CHECK(t.poll(false, true, &shared) == TouchSwitchHolder::kNothing && m.on[1] && portAsked == 1);
+        TouchSwitchHolder locked;
+        locked.set(found(m, 1));
+        CHECK(locked.poll(false, true, &kept) == TouchSwitchHolder::kNothing);
+        CHECK(locked.poll(false, true, &kept) == TouchSwitchHolder::kNothing && m.on[1] && m.calls == 0);
+    }
     // A unit that shares the port (the reference G20): nothing changes, the port asked each time until it is kept.
     {
         TouchSwitchHolder t;
@@ -154,8 +183,9 @@ int main() {
         return 1;
     }
     printf(
-        "PASS iDrive touchscreen switch: off while Android Auto shows on a unit that keeps the port, back on when it "
-        "goes "
-        "or the app ends, never with the speed lock coded, already off or anything missing; port check kept/shared\n");
+        "PASS iDrive touchscreen switch: off while Android Auto shows on a unit that keeps the port, with or without "
+        "the "
+        "blank page, back on when it goes or the app ends, never with the speed lock coded, already off or anything "
+        "missing; port check kept/shared\n");
     return 0;
 }
