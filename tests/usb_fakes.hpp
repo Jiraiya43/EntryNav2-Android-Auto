@@ -25,12 +25,13 @@
 
 #include "usb_device.hpp"
 
-#define CHECK(x)                                                \
-    do {                                                        \
-        if (!(x)) {                                             \
-            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); \
-            exit(1);                                            \
-        }                                                       \
+// On stderr: the loop test sends stdout, where the code under test logs, to /dev/null.
+#define CHECK(x)                                                         \
+    do {                                                                 \
+        if (!(x)) {                                                      \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); \
+            exit(1);                                                     \
+        }                                                                \
     } while (0)
 
 namespace fake {
@@ -45,7 +46,10 @@ inline uint32_t nowMs() {
     return static_cast<uint32_t>(ts.tv_sec) * 1000u + static_cast<uint32_t>(ts.tv_nsec / 1000000);
 }
 
-// The kernel's list of USB devices, in a temporary folder.
+// The kernel's list of USB devices, in a temporary folder. A device shows up whole: it is written in a folder aside,
+// then moved in, its interface first. Written in place, a device the test plugged in while the loop watched the bus
+// could be reset by the loop half-written: the fake phone then rewrote the same folders on the loop's thread, and a
+// folder the test was writing in was gone.
 struct Bus {
     std::string root;
 
@@ -88,28 +92,44 @@ struct Bus {
     // A device with one interface of that class.
     void device(const std::string& port, unsigned bus, unsigned address, unsigned vendor, unsigned product,
                 unsigned deviceClass, unsigned interfaceClass) {
-        remove(port);
-        put(port, "busnum", number("%u", bus));
-        put(port, "devnum", number("%u", address));
-        put(port, "idVendor", number("%04x", vendor));
-        put(port, "idProduct", number("%04x", product));
-        put(port, "bDeviceClass", number("%02x", deviceClass));
-        put(port + ":1.0", "bInterfaceClass", number("%02x", interfaceClass));
-        put(port + ":1.0", "bInterfaceSubClass", "01");
+        moveIn(describe(bus, address, vendor, product, deviceClass, interfaceClass), port);
     }
     // A phone in accessory mode: interface 0 with its two bulk endpoints, as the kernel shows them.
     void accessory(const std::string& port, unsigned bus, unsigned address) {
-        device(port, bus, address, 0x18d1, 0x2d01, 0, 0xff);
-        const std::string interface = port + ":1.0";
-        put(interface, "bInterfaceSubClass", "ff");
-        mkdir((root + "/" + interface + "/ep_81").c_str(), 0700);
-        put(interface + "/ep_81", "bEndpointAddress", "81");
-        put(interface + "/ep_81", "bmAttributes", "02");
-        put(interface + "/ep_81", "wMaxPacketSize", "0200");
-        mkdir((root + "/" + interface + "/ep_01").c_str(), 0700);
-        put(interface + "/ep_01", "bEndpointAddress", "01");
-        put(interface + "/ep_01", "bmAttributes", "02");
-        put(interface + "/ep_01", "wMaxPacketSize", "0200");
+        const std::string aside = describe(bus, address, 0x18d1, 0x2d01, 0, 0xff);
+        put(aside + "/interface", "bInterfaceSubClass", "ff");
+        endpoint(aside + "/interface/ep_81", "81");
+        endpoint(aside + "/interface/ep_01", "01");
+        moveIn(aside, port);
+    }
+
+private:
+    // A device in a new folder next to the others, under a name that is no port: its folder and its interface's.
+    std::string describe(unsigned bus, unsigned address, unsigned vendor, unsigned product, unsigned deviceClass,
+                         unsigned interfaceClass) {
+        std::string path = root + "/.new-XXXXXX";
+        CHECK(mkdtemp(&path[0]) != nullptr);
+        const std::string aside = path.substr(root.size() + 1);
+        put(aside + "/device", "busnum", number("%u", bus));
+        put(aside + "/device", "devnum", number("%u", address));
+        put(aside + "/device", "idVendor", number("%04x", vendor));
+        put(aside + "/device", "idProduct", number("%04x", product));
+        put(aside + "/device", "bDeviceClass", number("%02x", deviceClass));
+        put(aside + "/interface", "bInterfaceClass", number("%02x", interfaceClass));
+        put(aside + "/interface", "bInterfaceSubClass", "01");
+        return aside;
+    }
+    void endpoint(const std::string& folder, const char* address) {
+        put(folder, "bEndpointAddress", address);
+        put(folder, "bmAttributes", "02");
+        put(folder, "wMaxPacketSize", "0200");
+    }
+    // The device on that port leaves, the new one comes: its interface first, so that it is whole once listed.
+    void moveIn(const std::string& aside, const std::string& port) {
+        remove(port);
+        CHECK(rename((root + "/" + aside + "/interface").c_str(), (root + "/" + port + ":1.0").c_str()) == 0);
+        CHECK(rename((root + "/" + aside + "/device").c_str(), (root + "/" + port).c_str()) == 0);
+        CHECK(rmdir((root + "/" + aside).c_str()) == 0);
     }
 };
 
