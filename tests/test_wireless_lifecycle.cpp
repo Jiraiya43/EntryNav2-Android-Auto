@@ -290,6 +290,27 @@ int main() {
         assert(!app.focus && !app.asking && app.pendingFocus == 2);
         app.focus = true;
         app.pendingFocus = 0;
+        // The phone asks for the screen as soon as its video starts, while it waits aside: it goes on waiting. Only
+        // the app's "show" ends the wait, so a hard key afterwards leaves Android Auto aside, not waiting (#203).
+        app.focus = false;
+        app.asking = true;
+        evo::ServiceApp::videoFocus(true, 0, &app);
+        assert(!app.focus && app.asking);
+        evo::ServiceApp::videoFocus(false, 0, &app);  // its "exit to car" icon while waiting: still waiting
+        assert(!app.focus && app.asking);
+        evo::ServiceApp::command(show, &app);
+        assert(app.focus && !app.asking);
+        app.pendingFocus = 0;
+        onScreen(app, true);
+        evo::ServiceApp::hardKey("MENU", &app);
+        assert(!app.focus && !app.asking && app.pendingFocus == 2);
+        evo::ServiceApp::videoFocus(true, 0, &app);  // no wait any more: the phone's request shows it, as before
+        assert(app.focus && !app.asking);
+        evo::ServiceApp::videoFocus(false, 0, &app);
+        assert(!app.focus);
+        onScreen(app, false);
+        app.focus = true;
+        app.pendingFocus = 0;
         app.awaitShow = false;  // the rest of this test: a service that shows by itself
     }
     {  // quit from the iDrive app reaches the main loop's flag

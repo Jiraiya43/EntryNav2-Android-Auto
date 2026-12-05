@@ -437,16 +437,25 @@ void ServiceApp::applyDayNight(int v, const char* src) {
          v == 2 ? "dark" : "light");
 }
 
+// The phone asks for the screen (projected) or gives it back to the car (native, its "exit to car" icon). A phone that
+// waits aside for the iDrive app's "show" asks for the screen as soon as its video starts: it goes on waiting, and the
+// app's "show" gives it the screen once iDrive is on the app's blank page. Shown by the phone's request instead,
+// Android Auto came up over whatever iDrive showed, which may refuse the blank page (iDrive's touch then stayed on
+// under it, #266), and the wait was never over: the next hard key left it waiting, and the app brought it back 2 s
+// later (#203).
 void ServiceApp::videoFocus(bool projected, uint32_t reason, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);
-    if (a->focus != projected) {
+    const bool focus = projected && !a->asking;
+    if (a->focus != focus) {
         a->mediaPress.cancel();
         unlink(contract::kMediaRecallFile);
     }
-    a->focus = projected;
+    a->focus = focus;
+    const bool kept = projected && !focus;
     pthread_mutex_unlock(&a->mu);
-    ELOG("ServiceApp", "video focus=%s reason=%u", projected ? "AA" : "BMW", reason);
+    ELOG("ServiceApp", "video focus=%s reason=%u%s", projected ? "AA" : "BMW", reason,
+         kept ? " (kept aside for the iDrive app's \"show\")" : "");
 }
 
 // Phone opened/closed the car mic (Assistant). Session thread: non-blocking.

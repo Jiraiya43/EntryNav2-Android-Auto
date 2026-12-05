@@ -13,6 +13,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Fixed
+
+- MENU brought Android Auto back 2 s later, and a second press was needed ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). When a phone connects, Android Auto waits aside until the iDrive app has put iDrive on its blank page; but the phone asks for the screen as soon as its video starts, and the service gave it without ending the wait. Android Auto then came up over whatever iDrive showed, which may refuse the blank page (on an F45, the Bluetooth source screen: iDrive's touch stayed on under it, [#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)), and the next key left it "waiting", which the app took for a connection. The phone's request now waits for the app's "show", as intended since 0.12.0-rc.5. Tested on PC, with the logs of two cars.
+
 ## [0.13.0-rc.17] - 2026-12-03 · PC
 
 Release candidate: a *Use the phone's GPS* box in the Android Auto menu, for a car whose position drifts
