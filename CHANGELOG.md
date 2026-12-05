@@ -8,6 +8,12 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+## [0.13.0-rc.18] - 2026-12-05 · PC
+
+Version candidate : MENU ne ramène plus Android Auto, le toucher de l'iDrive est aussi coupé quand
+l'iDrive refuse la page vide (logiciel 202402191339), et le démarrage automatique part 10 s après
+l'iDrive. S'installe par clé USB depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU.
+
 ### Modifié
 
 - Démarrage automatique : Android Auto est lancé 10 s après le démarrage de l'appli de l'iDrive, au lieu de 30 s ; il fallait près d'une minute avant de le voir ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Le contrôle de départ du superviseur attend toujours jusqu'à 2 minutes que le Bluetooth et le point d'accès soient prêts ; sur une F52 lancée à 22 s, ils l'étaient à 24 s. Testé sur PC.
