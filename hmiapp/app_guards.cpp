@@ -21,7 +21,10 @@ namespace app {
 
 namespace {
 
-const long kAutostartDelayS = 30;
+// 30 s until 0.13.0-rc.17: close to a minute before Android Auto showed (#203). The supervisor's preflight waits up to
+// 2 minutes for Bluetooth and the hotspot; on an F52 whose service started 22 s after the unit, the Bluetooth stack was
+// readable and wland switched the hotspot on at 24 s, and Android Auto was ready at 31 s.
+const long kAutostartDelayS = 10;
 const int kBootGuardMax = 3;
 const long kBootGuardWindowS = 15 * 60;
 const int kCrashGuardMax = 3;  // starts without 2 min of uptime before the app turns itself off
@@ -31,7 +34,7 @@ const long kCrashGuardWindowS = 15 * 60;
 const long kStableAfterS = 120;
 // A run that goes on this long after loading the app, or after its automatic start, did not end because of it: the
 // load or the start no longer counts (guard_file.hpp). Each wake-up of a parked car (#261) lasted about a minute, the
-// automatic start coming 30 s after iDrive's; an iDrive brought down by the app went down within seconds.
+// automatic start coming 10 s after iDrive's; an iDrive brought down by the app went down within seconds.
 const long kLoadLivedAfterS = 30;
 const long kAutostartLivedAfterS = 15;
 

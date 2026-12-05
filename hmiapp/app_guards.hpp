@@ -7,7 +7,7 @@
 //                 refuses to start until they are 15 minutes old. A load followed by 30 s of running no longer counts:
 //                 a parked car wakes the unit for about a minute at a time (#261). Removed once the HMI has been up
 //                 2 minutes with it.
-//   autostart     present: Android Auto starts by itself 30 s after iDrive
+//   autostart     present: Android Auto starts by itself 10 s after iDrive
 //   usb           present: Android Auto over a USB cable instead of wireless (docs/USB.md)
 //   gps-telephone present: the phone keeps its own GPS, the car's position is not offered to it (platform/evo_gps.hpp)
 //   bootguard     the automatic starts of the last 15 minutes not followed by 15 s of running (or of this start of the
@@ -27,7 +27,7 @@ bool crashGuardAllows();  // counts this load; false after 3 counted loads withi
 // date can move back hours after iDrive starts, which held these delays back as long (#86).
 void markRunLived(long initTime);           // 30 s after onInit, 15 s after the automatic start: lines lived
 void resetGuardsWhenStable(long initTime);  // 2 minutes up: not a crash loop
-void serviceAutostart(long initTime);       // the automatic start, once, 30 s after onInit
+void serviceAutostart(long initTime);       // the automatic start, once, 10 s after onInit
 
 void forgetBootGuard();  // a start by hand
 bool autostartOn();
