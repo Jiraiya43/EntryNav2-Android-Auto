@@ -32,6 +32,7 @@ struct CarBatch {
     std::vector<CarKey> keys;
     FocusRequest focus;
     bool keyframe;      // the decoder lost a video frame since the last turn
+    bool audioLoss;     // the car took the sound back since the last turn (sound through Android Auto)
     bool nightChanged;  // the phone started night mode and the car changed since the last event
     std::vector<std::vector<uint8_t>> microphone;
 };
@@ -53,6 +54,7 @@ public:
     void postRotary(uint32_t keycode, int delta);
     void postFocus(bool projected);
     void postKeyframeRequest();  // a video frame was lost: the session decides whether to ask the phone
+    void postAudioLoss();        // the phone is to pause its media: the car took the sound back
     void postNight(bool night);  // kept across sessions
     void postLocation(const CarLocation& location);
     void postMicrophone(const uint8_t* pcm, size_t size);
@@ -90,6 +92,7 @@ private:
     unsigned keyDrops_, rotaryDrops_;
     FocusRequest focus_;
     bool keyframe_;
+    bool audioLoss_;
     int night_;
     bool nightStarted_, nightChanged_;
     LocationFeed location_;

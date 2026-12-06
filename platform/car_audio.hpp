@@ -1,0 +1,122 @@
+// Copyright (c) 2026 Jiraiya43
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Sound through Android Auto (experimental, the menu's box, contract::kPhoneAudio): the phone's media and guidance
+// played by the car the way BMW's CarPlay plays its own, instead of over the car's Bluetooth.
+//
+// The phone's media goes to the ALSA output "entertainment", its prompts to "carplay_alt" (evo_audio_out.hpp), each
+// heard once the car's ConnectionMaster has connected CarPlay's route behind it (audio_routes.hpp): 0x315 for the
+// media, 0x31A for a prompt. Those requests go through the iDrive controller reader's vMOST connection (VmostPeer, as
+// the F-series cluster's fields): with the box unticked, or without that reader, nothing of this runs.
+//
+// Bluetooth stays the fallback: a session's discovery declares the media and guidance sinks only once the start check
+// passed (a car with Wi-Fi, where BMW's CARPLAY runs; the car's libasound loads; the ConnectionMaster gave its table,
+// CarPlay's routes not in use), when the last table read does not show CarPlay's routes held, and when CARPLAY runs at
+// that moment: it answers the car for its AuxiliaryInput source behind both routes. A route refused or never answered,
+// an output that never opens, or the vMOST link lost refuses it for the next sessions; the session that runs goes on,
+// its sound dropped, and the phone is told it lost the sound so that it pauses. The reason is logged once per service
+// run, and a reason that holds for one session only (CARPLAY not running, CarPlay's routes held) once too.
+// In the maintenance profile (keepLogs), the exchange with the ConnectionMaster is logged step by step, and the
+// outputs' opening and closing; otherwise nothing more than those refusal lines. Calls stay on Bluetooth (HFP): nothing
+// here touches them.
+#ifndef ENTRY_AAD_PLATFORM_CAR_AUDIO_HPP
+#define ENTRY_AAD_PLATFORM_CAR_AUDIO_HPP
+
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <atomic>
+
+#include "aa_protocol.hpp"
+#include "audio_routes.hpp"
+#include "evo_audio_out.hpp"
+#include "vmost_client.hpp"
+
+namespace evo {
+
+// The car's outputs, as BMW's CarPlay names them in the HU's /etc/asound.conf.
+const char kMediaPcm[] = "entertainment";   // plug on the DSP's channels 0 and 1
+const char kGuidancePcm[] = "carplay_alt";  // plug on its channel 6, mono
+// The phone's formats, as the discovery template offers them: media 48 kHz stereo, guidance its configurations 0
+// (16 kHz) and 1 (48 kHz), mono. s16le.
+const unsigned kMediaRate = 48000, kMediaChannels = 2;
+const unsigned kGuidanceRates[] = {16000, 48000};
+// What may wait before its route is granted or the output plays: a second of music, 4 s of prompt (older sound is
+// dropped rather than played late).
+const unsigned kMediaWaitMs = 1000, kGuidanceWaitMs = 4000;
+// The service stops: the outputs' closing awaited this long, then the routes given back within kFinishMs.
+const uint32_t kCloseWaitMs = 500;
+const uint32_t kFinishMs = audio::kGiveBackAnswerMs + 1000;
+
+class CarAudio : public VmostPeer {
+public:
+    // The phone is to be told it lost the sound (it pauses its media): AASession::postAudioLoss.
+    using LossCallback = void (*)(void* user);
+
+    CarAudio();
+    ~CarAudio();
+
+    // At the service's start, with the box ticked: a car with Wi-Fi (CARPLAY.service's condition), the car's libasound
+    // loaded, and the outputs' threads started. False otherwise, the reason kept for the session's question.
+    bool start(LossCallback loss, void* user);
+    // Sound through Android Auto cannot run in this service (no vMOST reader): why, kept as given.
+    void refuseStart(const char* why);
+    // The maintenance profile: the exchange with the car logged step by step. Before start().
+    void keepLogs(bool on) { details_ = on; }
+    // After the vMOST reader stopped (its finish() gave the routes back): the outputs' threads end.
+    void stop();
+
+    // ---- the session (session thread) ----
+    // AASession's AudioPathQuery: true once the start check passed, nothing refused it since, the last table read
+    // shows CarPlay's routes free and CARPLAY runs. Says why when it answers no (not while the car's first answer is
+    // awaited): once for the service run, once for a reason of this session only.
+    static bool pathQuery(void* self);
+    // AASession's AudioCallback.
+    static void onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, const uint8_t* pcm, size_t len,
+                        void* self);
+    void sessionEnded();
+
+    // ---- VmostPeer (the controller reader's thread) ----
+    bool wants(const VmostMsgView& m) const override;
+    void onMessage(const VmostMsgView& m) override;
+    int dueInMs(uint32_t nowMs) const override;
+    void tick(uint32_t nowMs, VmostPort& port) override;
+    void finish(VmostPort& port) override;
+    void connectionLost() override;
+
+    // Tests: where the processes are looked for (a folder like /proc) and CARPLAY.service's condition file; the
+    // outputs' played bytes.
+    static void setCarForTest(const char* procDir, const char* wlanFlag);
+    unsigned long long playedForTest(bool media) { return media ? media_.played() : guidance_.played(); }
+
+private:
+    void logRefusal(const char* why);
+    void logSessionRefusal(const char* why);
+    bool send(uint32_t nowMs, VmostPort& port);  // what the routes ask; false when vmostd took one not
+    void sync(uint32_t nowMs);                   // the outputs follow the routes, the routes know the outputs
+    void report();                               // the phone told of a loss, a refusal said, the steps logged
+    void logDetails();                           // the routes' notes and the outputs' changes (maintenance profile)
+
+    mutable pthread_mutex_t mu_;
+    audio::AudioRoutes routes_;  // under mu_
+    EvoAudioOut media_, guidance_;
+    LossCallback loss_;
+    void* lossUser_;
+    bool started_;
+    uint32_t startMs_;
+    const char* startRefusal_;
+    std::atomic<bool> refusalLogged_, sessionRefusalLogged_;
+    bool details_;                        // the maintenance profile
+    std::atomic<unsigned> guidanceRate_;  // the prompts' rate, for the log
+    // The reader's thread only.
+    bool mediaWasOpen_, guidanceWasOpen_;
+    bool shadowAsked_;  // the copy of the ConnectionMaster's messages was asked for
+    bool shadowed_;     // and vmostd took it
+    // The session's thread only.
+    bool mediaStream_;  // the phone's media stream is started
+    bool mediaAsked_;   // its route was asked for since, at its first sound
+};
+
+}  // namespace evo
+
+#endif  // ENTRY_AAD_PLATFORM_CAR_AUDIO_HPP

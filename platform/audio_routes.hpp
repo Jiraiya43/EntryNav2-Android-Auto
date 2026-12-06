@@ -1,0 +1,995 @@
+// Copyright (c) 2026 Jiraiya43
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Sound through Android Auto: the car's audio routes the phone's media and guidance need, asked for as BMW's CarPlay
+// asks for its own. Pure: the requests are sent by platform/car_audio.cpp. tests/test_audio_routes.cpp.
+//
+// What the copy of the car's system shows (docs/MAINTENANCE.md, "Android Auto sound"):
+// - A sound output plays once the car's ConnectionMaster (MOST FBlock 0x03, instance 0; not on this unit's Linux) has
+//   connected the source behind it to the speakers. iDrive picks a source by asking it to build that source's
+//   connection (libhmiaudio CHmiAudioSink::callBuildHighSyncConnection), and CARPLAY asks for its own: 0x315 for its
+//   media (pcm.entertainment, entertainment class), 0x31A for Maps' prompts (pcm.carplay_alt), each built when it
+//   starts; 0x31A is given back after each prompt, 0x315 never: iDrive leaves CarPlay by building another source's
+//   connection, which takes the place of 0x315.
+// - BuildHighSyncConnection 0x053 and RemoveHighSyncConnection 0x054: StartResultAck, [handle u16][connection u16]
+//   big-endian; the answer is ProcessingAck (0xA) while it works on it, then ResultAck (0xD) or ErrorAck (0x9), each
+//   starting with the handle. HighSyncConnectionTableExt 0xC03, the connections built: its Status is [PosX][PosY], then
+//   records {connection u16, status u8}; PosX 0 is the whole table.
+// - libhmiaudio's table of sources (0x249a0: source, connection, class) says which connections are entertainment
+//   sources (class 1, AC_ENT): kEntertainment below.
+//
+// Here, each route follows what is wanted of it (the phone's music since its first sound; a prompt, its tail and what
+// its output still plays), one request at a time:
+// - At the service's start, the table is read once: no answer, an error, or a table where 0x315 or 0x31A already exist
+//   (an iPhone on CarPlay) refuse sound through Android Auto for the service's life, and the phone keeps Bluetooth. A
+//   session also keeps Bluetooth when the last table read shows CarPlay's routes held by someone else.
+// - The music asks for 0x315: the table is read before, and once 0x315 is granted the one entertainment connection that
+//   left the table is the source it took the place of. 0x315 stays while the music pauses, as CarPlay keeps it. While a
+//   route is held the table is read every 3 s: 0x315 leaving it after it was listed is another source picked in iDrive,
+//   the driver's choice; nothing is given back, the phone is told it lost the sound. A route not listed yet is not
+//   taken: the table is read again, and a music route never listed within 10 s is given back.
+// - Giving back waits for the route's output to be closed. 0x315: the source it took the place of is built again, as
+//   when the driver picks it in iDrive; without one, 0x315 is removed. Then the table is read: a route still there is
+//   removed again, 3 requests in all.
+// - Each prompt asks for 0x31A, given back 1.5 s after the prompt's end, once its output has played what it was given.
+// - A ProcessingAck gives the request more time, 30 s at most. A route refused or never answered (a request vmostd
+//   keeps refusing included) refuses sound through Android Auto for what follows (the next sessions keep Bluetooth);
+//   the session that runs keeps going, its sound dropped. ErrorAck's code is not read: which codes mean a passing state
+//   (a call) is not known on this car.
+// - A build given up (the service stops while it is asked, or its answer came too late) is remembered until 30 s after
+//   its sending: the ConnectionMaster may answer it after our removal, and a grant then is removed again.
+// - With reporting on (the maintenance profile), each step of the exchange is noted as a short text for the service's
+//   log (takeEvents): requests sent, answers and their delay, what 0x315 replaced, the giving back and its check, the
+//   tables at the start, at each session and when they change while a route is held. Off, nothing is noted.
+#ifndef ENTRY_AAD_PLATFORM_AUDIO_ROUTES_HPP
+#define ENTRY_AAD_PLATFORM_AUDIO_ROUTES_HPP
+
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+namespace evo {
+namespace audio {
+
+const uint8_t kConnectionMasterFblock = 0x03, kConnectionMasterInstance = 0x00;
+const uint16_t kBuildFkt = 0x053, kRemoveFkt = 0x054, kTableFkt = 0xC03;
+// MOST operation types of these functions.
+const uint32_t kOpGet = 0x1, kOpStartResultAck = 0x6, kOpErrorAck = 0x9, kOpProcessingAck = 0xA, kOpStatus = 0xC,
+               kOpResultAck = 0xD, kOpError = 0xF;
+const uint16_t kMediaConnection = 0x315;     // CarPlay's media, pcm.entertainment
+const uint16_t kGuidanceConnection = 0x31A;  // CarPlay's prompts, pcm.carplay_alt
+// Our requests' handles: CARPLAY's are 0xC3nn (GetSenderHandle), iDrive's low numbers; answers are told apart by them.
+const uint16_t kHandleBase = 0xEA00;
+
+const uint32_t kCheckMs = 5000;           // the table read at the start
+const uint32_t kTableAnswerMs = 2000;     // a table read: its answer, before it is asked again
+const uint32_t kMediaAnswerMs = 15000;    // CarPlay's 0x315 was seen granted after about 5 s
+const uint32_t kGuidanceAnswerMs = 4000;  // a prompt's route, without ProcessingAck
+const uint32_t kGiveBackAnswerMs = 5000;
+const uint32_t kAnswerCapMs = 30000;    // what ProcessingAcks may stretch a request to, from its sending
+const uint32_t kGuidanceTailMs = 1500;  // 0x31A kept after a prompt, for the next one
+const uint32_t kLearnMs = 10000;        // after 0x315 is granted: to learn what it replaced, to see it listed
+const uint32_t kHeldPollMs = 3000;      // the table read while a route is held
+const uint32_t kRereadMs = 500;         // a route granted but not listed yet: the table read again after this
+const uint32_t kResendMs = 500;         // vmostd did not take a request: sent again after this
+const unsigned kGiveBackTries = 3;      // requests to give a route back, the first included
+
+// The entertainment connections of iDrive's sources (class 1, AC_ENT, in libhmiaudio's table at 0x249a0), CarPlay's
+// 0x315 left out: the only ones the music's route can take the place of, so the only ones built again. A traffic
+// announcement, a call or a BMW prompt leaving the table meanwhile is not the source that played.
+const uint16_t kEntertainment[] = {
+    0x001, 0x018, 0x01B, 0x020, 0x024, 0x027, 0x028, 0x04D, 0x050, 0x053, 0x062, 0x068, 0x071, 0x077, 0x07D, 0x080,
+    0x086, 0x088, 0x089, 0x09A, 0x09D, 0x0A0, 0x0B4, 0x0B7, 0x0BB, 0x0BE, 0x0C1, 0x0C7, 0x0D0, 0x0DF, 0x0EA, 0x0ED,
+    0x0F0, 0x0F3, 0x0F6, 0x0F9, 0x0FC, 0x0FD, 0x0FE, 0x100, 0x109, 0x10C, 0x110, 0x119, 0x11C, 0x122, 0x123, 0x150,
+    0x153, 0x156, 0x159, 0x1B0, 0x1B3, 0x1D0, 0x1D3, 0x1D6, 0x200, 0x209, 0x20C, 0x220, 0x221, 0x2A0, 0x2A3, 0x2C1,
+    0x2CA, 0x2CB, 0x2CC, 0x2CD, 0x300, 0x303, 0x30C, 0x30F, 0x312, 0x314, 0x316, 0x31D, 0x31F, 0x320, 0x330};
+
+inline bool isEntertainment(uint16_t connection) {
+    const uint16_t* end = kEntertainment + sizeof(kEntertainment) / sizeof(kEntertainment[0]);
+    return std::binary_search(kEntertainment, end, connection);
+}
+
+// The connections of a HighSyncConnectionTableExt status that holds the whole table (PosX 0). False for anything else:
+// a single record, a length that is not whole records.
+inline bool parseConnectionTable(const uint8_t* data, size_t len, std::vector<uint16_t>& connections) {
+    connections.clear();
+    if (!data || len < 2 || data[0] != 0 || (len - 2) % 3 != 0) {
+        return false;
+    }
+    for (size_t i = 2; i + 3 <= len; i += 3) {
+        connections.push_back(static_cast<uint16_t>((data[i] << 8) | data[i + 1]));
+    }
+    return true;
+}
+
+// A request for the ConnectionMaster: a read of its table (Get, [PosX 0][PosY 0]) or a build or removal
+// (StartResultAck, [handle][connection]).
+struct RouteRequest {
+    uint16_t fkt;
+    uint32_t op;
+    uint8_t data[4];
+    uint16_t len;
+};
+
+class AudioRoutes {
+public:
+    enum Check { kChecking, kUsable, kRefused };
+
+    AudioRoutes()
+        : check_(kChecking),
+          refusal_(nullptr),
+          begun_(false),
+          checkSince_(0),
+          tableWanted_(false),
+          tableDueAt_(0),
+          tableAsked_(false),
+          tableAskedAt_(0),
+          lastTableAsk_(0),
+          sendHold_(false),
+          sendHoldUntil_(0),
+          closing_(false),
+          session_(0),
+          inSession_(false),
+          lost_(false),
+          mediaWanted_(false),
+          haveBefore_(false),
+          learnUntil_(0),
+          learning_(false),
+          previous_(0),
+          promptOn_(false),
+          releasing_(false),
+          releaseAt_(0),
+          guidanceBusy_(false),
+          guidanceDropped_(false),
+          mediaClosed_(true),
+          guidanceClosed_(true),
+          counter_(0),
+          report_(false),
+          noteNextTable_(false) {
+        media_.connection = kMediaConnection;
+        guidance_.connection = kGuidanceConnection;
+    }
+
+    // ---- inputs ----
+
+    // The start check: the table is read, and must come within kCheckMs (once the ConnectionMaster can be reached).
+    void begin(uint32_t nowMs) {
+        if (!begun_) {
+            begun_ = true;
+            checkSince_ = nowMs;
+            wantTable(nowMs);
+        }
+    }
+
+    // Sound through Android Auto is not possible on this car, or no longer: why (kept as given).
+    void refuse(const char* why) {
+        if (check_ != kRefused) {
+            check_ = kRefused;
+            refusal_ = why;
+        }
+    }
+
+    // A session asks at its discovery: yes once the start check passed and while the last table read does not show
+    // CarPlay's routes held by someone else (then why says so, for this session only). A fresh table is read for its
+    // first sounds.
+    bool sessionAsks(uint32_t nowMs, const char*& why) {
+        ++session_;
+        inSession_ = false;
+        lost_ = false;
+        why = nullptr;
+        if (check_ != kUsable || closing_) {
+            return false;
+        }
+        wantTable(nowMs);
+        noteNextTable_ = true;
+        if ((contains(table_, kMediaConnection) && !ours(media_)) ||
+            (contains(table_, kGuidanceConnection) && !ours(guidance_))) {
+            why = "CarPlay's sound routes are in use";
+            return false;
+        }
+        inSession_ = true;
+        return true;
+    }
+
+    // A message of the ConnectionMaster (a copy of its table, or the answer to one of our requests).
+    void message(uint16_t fkt, uint32_t op, const uint8_t* data, size_t len, uint32_t nowMs) {
+        if (fkt == kTableFkt) {
+            if (op == kOpStatus && parseConnectionTable(data, len, table_)) {
+                tableAsked_ = false;
+                onTable(nowMs);
+            } else if (op == kOpError && check_ == kChecking) {
+                refuse("the car's ConnectionMaster refused to give its table");
+            }
+            return;
+        }
+        if ((fkt != kBuildFkt && fkt != kRemoveFkt) || len < 2 ||
+            (op != kOpResultAck && op != kOpErrorAck && op != kOpProcessingAck)) {
+            return;
+        }
+        const uint16_t handle = static_cast<uint16_t>((data[0] << 8) | data[1]);
+        Route* r = media_.waiting(handle) ? &media_ : guidance_.waiting(handle) ? &guidance_ : nullptr;
+        if (!r) {
+            strayAnswer(handle, op, nowMs);
+            return;
+        }
+        if (op == kOpProcessingAck) {
+            // Still working on it: more time, as long as it keeps saying so, up to kAnswerCapMs from the sending.
+            if (r->inFlight) {
+                const uint32_t more = nowMs + r->allowMs;
+                r->deadline = left(more, r->deadline) > 0 ? more : r->deadline;
+                r->deadline = left(r->deadline, r->cap) > 0 ? r->cap : r->deadline;
+                ++r->acks;
+            }
+            return;
+        }
+        answered(*r, op == kOpResultAck, codes(data, len), nowMs);
+    }
+
+    // The phone's music played its first sound since its stream started: its route is wanted.
+    void mediaStarted(uint32_t /*nowMs*/) {
+        if (inSession_ && usable()) {
+            mediaWanted_ = true;
+            media_.session = session_;
+        }
+    }
+
+    // A prompt starts: its route is wanted, or kept. Its output starts afresh (the caller clears what waited).
+    void guidanceStarted(uint32_t /*nowMs*/) {
+        releasing_ = false;
+        if (inSession_ && usable()) {
+            promptOn_ = true;
+            guidance_.session = session_;
+        }
+    }
+
+    // A prompt ended: its route is kept kGuidanceTailMs more, for the next one, and until its output played it all.
+    void guidanceStopped(uint32_t nowMs) {
+        if (promptOn_) {
+            promptOn_ = false;
+            releasing_ = true;
+            releaseAt_ = nowMs + kGuidanceTailMs;
+        }
+    }
+
+    // The prompts' output still plays what it was given (sound waiting, or written within its latency).
+    void guidanceDraining(bool busy) { guidanceBusy_ = busy; }
+
+    // The outputs are closed: their routes may be given back without cutting a player that opens them next.
+    void outputsClosed(bool media, bool guidance) {
+        mediaClosed_ = media;
+        guidanceClosed_ = guidance;
+    }
+
+    // The session ended: what is ours is given back, a snapshot before 0x315 goes no further.
+    void sessionEnded(uint32_t /*nowMs*/) {
+        inSession_ = false;
+        lost_ = false;
+        mediaWanted_ = false;
+        promptOn_ = releasing_ = false;
+        if (media_.phase == kSnapshot) {
+            media_.phase = kIdle;
+        }
+    }
+
+    // The car's sound output would not play: everything is given back and sound through Android Auto refused.
+    void outputFailed(uint32_t nowMs) {
+        if (media_.phase == kHeld || media_.phase == kAsking) {
+            markLost(media_);  // the phone pauses: its music is no longer heard
+        }
+        refuse("the car's sound output did not open");
+        mediaWanted_ = false;
+        dropPrompt();
+        (void)nowMs;
+    }
+
+    // The service stops: everything is given back, nothing more is asked. A route being asked is removed at once: the
+    // ConnectionMaster handles requests in order, and a grant coming after the service is gone would leave it built.
+    void closing(uint32_t nowMs) {
+        closing_ = true;
+        inSession_ = false;
+        mediaWanted_ = false;
+        promptOn_ = releasing_ = false;
+        Route* routes[2] = {&media_, &guidance_};
+        for (Route* r : routes) {
+            if (r->phase == kSnapshot) {
+                r->phase = kIdle;
+            } else if (r->phase == kAsking && r->toSend) {
+                r->phase = kIdle;  // never sent: nothing to give back
+                r->toSend = false;
+            } else if (r->phase == kAsking) {
+                abandon(*r);
+                giveBack(*r, kRemoveFkt, r->connection, nowMs);
+            }
+        }
+    }
+
+    // The vMOST link is gone: nothing can be sent any more. The music in progress is lost (the phone is told), the next
+    // sessions keep Bluetooth; a route the car holds stays built, until the driver picks a source in iDrive.
+    void linkLost(uint32_t nowMs) {
+        if (media_.phase == kHeld || media_.phase == kAsking) {
+            markLost(media_);
+        }
+        refuse("the vMOST link to the car was lost");
+        note("vMOST link lost: nothing more can be asked");
+        closing(nowMs);
+    }
+
+    // ---- outputs ----
+
+    // The next request to send, one at a time; false when there is none now.
+    bool nextRequest(uint32_t nowMs, RouteRequest& out) {
+        expire(nowMs);
+        reconcile(nowMs);
+        if (sendHold_ && static_cast<int32_t>(nowMs - sendHoldUntil_) < 0) {
+            return false;
+        }
+        sendHold_ = false;
+        if (tableReady(nowMs)) {
+            tableWanted_ = false;
+            tableAsked_ = true;
+            tableAskedAt_ = lastTableAsk_ = nowMs;
+            out.fkt = kTableFkt;
+            out.op = kOpGet;
+            out.data[0] = out.data[1] = 0;
+            out.len = 2;
+            return true;
+        }
+        Route* routes[2] = {&media_, &guidance_};
+        for (Route* r : routes) {
+            if (r->take(nowMs, out)) {
+                noteSent(*r);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // vmostd did not take the request nextRequest gave: it is sent again kResendMs later.
+    void notSent(const RouteRequest& request, uint32_t nowMs) {
+        if (request.fkt == kTableFkt) {
+            tableAsked_ = false;
+            wantTable(nowMs);
+        } else {
+            const uint16_t handle = static_cast<uint16_t>((request.data[0] << 8) | request.data[1]);
+            Route* r = media_.waiting(handle) ? &media_ : guidance_.waiting(handle) ? &guidance_ : nullptr;
+            if (r) {
+                r->inFlight = false;  // its time keeps running from its first asking (Route::askedAt)
+                r->toSend = true;
+            }
+        }
+        note("vmostd did not take the request (%s): again in %u ms",
+             request.fkt == kTableFkt   ? "table read"
+             : request.fkt == kBuildFkt ? "build"
+                                        : "removal",
+             static_cast<unsigned>(kResendMs));
+        sendHold_ = true;
+        sendHoldUntil_ = nowMs + kResendMs;
+    }
+
+    // How soon nextRequest() may have something, in milliseconds (100 at most: the reader's own pace): the very
+    // conditions expire(), reconcile() and the sending act on.
+    int dueInMs(uint32_t nowMs) const {
+        int32_t due = 100;
+        if (mediaAction(nowMs) != kNoAction || guidanceAction(nowMs) != kNoAction) {
+            due = 0;
+        }
+        const bool holding = sendHold_ && static_cast<int32_t>(nowMs - sendHoldUntil_) < 0;
+        if (tableReady(nowMs) || media_.toSend || guidance_.toSend) {
+            due = std::min(due, holding ? left(sendHoldUntil_, nowMs) : 0);
+        } else if (tableWanted_) {
+            const int32_t dueAt = left(tableDueAt_, nowMs);
+            const int32_t reask = tableAsked_ ? left(tableAskedAt_ + kTableAnswerMs, nowMs) : dueAt;
+            due = std::min(due, std::max(dueAt, reask));
+        }
+        if (check_ == kChecking && begun_) {
+            due = std::min(due, left(checkSince_ + kCheckMs, nowMs));
+        }
+        if (media_.phase == kSnapshot) {
+            due = std::min(due, left(media_.since + kTableAnswerMs, nowMs));
+        }
+        if (learning_) {
+            due = std::min(due, left(learnUntil_, nowMs));
+        }
+        if (media_.phase == kHeld && !media_.seen) {
+            due = std::min(due, left(media_.since + kLearnMs, nowMs));
+        }
+        if ((media_.phase == kHeld || guidance_.phase == kHeld) && !tableWanted_) {
+            due = std::min(due, left(lastTableAsk_ + kHeldPollMs, nowMs));
+        }
+        if (releasing_ && static_cast<int32_t>(nowMs - releaseAt_) < 0) {
+            due = std::min(due, left(releaseAt_, nowMs));
+        }
+        const Route* routes[2] = {&media_, &guidance_};
+        for (const Route* r : routes) {
+            if (r->inFlight) {
+                due = std::min(due, left(r->deadline, nowMs));
+            }
+            if (r->toSend) {
+                due = std::min(due, left(r->askedAt + r->allowMs, nowMs));
+            }
+            if (r->phase == kVerifying) {
+                due = std::min(due, left(r->since + 2 * kTableAnswerMs, nowMs));
+            }
+        }
+        for (size_t i = 0; i < strays_.size(); ++i) {
+            due = std::min(due, left(strays_[i].until, nowMs));
+        }
+        return due > 0 ? due : 0;
+    }
+
+    Check check() const { return check_; }
+    const char* refusal() const { return refusal_; }  // why, once refused
+    bool begun() const { return begun_; }
+    // The outputs may play: the route is the car's answer and still wanted.
+    bool mediaHeld() const { return media_.phase == kHeld && mediaWanted_; }
+    bool guidanceHeld() const { return guidance_.phase == kHeld && (promptOn_ || releasing_); }
+    // Once: the music's route was taken by another source, or the sound given up, in this session; the phone is told.
+    bool takeLost() {
+        const bool lost = lost_;
+        lost_ = false;
+        return lost;
+    }
+    // Nothing asked, held or being given back, no build given up still unanswered: the service may close.
+    bool idle() const { return media_.phase == kIdle && guidance_.phase == kIdle && strays_.empty(); }
+    // The maintenance profile: each step noted for the service's log. Off by default.
+    void setReporting(bool on) { report_ = on; }
+    // The notes since the last call, oldest first.
+    void takeEvents(std::vector<std::string>& out) {
+        out.clear();
+        out.swap(events_);
+    }
+    // Once: a prompt was dropped (not heard): what waits for the prompts' output is to go.
+    bool takeGuidanceDropped() {
+        const bool dropped = guidanceDropped_;
+        guidanceDropped_ = false;
+        return dropped;
+    }
+    // The source 0x315 took the place of, built again when it is given back; 0 when not known.
+    uint16_t previousSource() const { return previous_; }
+
+private:
+    enum Phase { kIdle, kSnapshot, kAsking, kHeld, kGivingBack, kVerifying };
+    enum Action { kNoAction, kAsk, kGiveBack, kRelease };
+
+    // One of the two connections, and its one request in flight.
+    struct Route {
+        Phase phase;
+        uint16_t connection;  // its own: 0x315 or 0x31A
+        uint32_t since;       // the phase's start: the snapshot asked, the grant, the verification
+        uint32_t askedAt;     // the request made (sent or not)
+        uint32_t sentAt;      // and sent
+        unsigned acks;        // ProcessingAcks since
+        uint32_t allowMs;     // the time its answer is allowed, from its sending
+        uint32_t deadline;    // the request's answer, once sent
+        uint32_t cap;         // the latest a ProcessingAck may push the deadline to
+        uint16_t handle;      // the request in flight
+        bool inFlight;        // sent, its answer awaited
+        bool toSend;          // a request waits to be sent
+        uint16_t fkt;         // what it asks
+        uint16_t target;      // of which connection
+        bool seen;            // listed in a whole table since granted
+        unsigned tries;       // requests sent to give it back
+        unsigned session;     // the session that wanted it
+        Route()
+            : phase(kIdle),
+              connection(0),
+              since(0),
+              askedAt(0),
+              sentAt(0),
+              acks(0),
+              allowMs(0),
+              deadline(0),
+              cap(0),
+              handle(0),
+              inFlight(false),
+              toSend(false),
+              fkt(0),
+              target(0),
+              seen(false),
+              tries(0),
+              session(0) {}
+        bool waiting(uint16_t h) const { return (inFlight || toSend) && handle == h; }
+        bool take(uint32_t nowMs, RouteRequest& out) {
+            if (!toSend) {
+                return false;
+            }
+            toSend = false;
+            inFlight = true;
+            sentAt = nowMs;
+            acks = 0;
+            deadline = nowMs + allowMs;
+            cap = nowMs + kAnswerCapMs;
+            out.fkt = fkt;
+            out.op = kOpStartResultAck;
+            out.data[0] = static_cast<uint8_t>(handle >> 8);
+            out.data[1] = static_cast<uint8_t>(handle);
+            out.data[2] = static_cast<uint8_t>(target >> 8);
+            out.data[3] = static_cast<uint8_t>(target);
+            out.len = 4;
+            return true;
+        }
+    };
+
+    static int32_t left(uint32_t at, uint32_t nowMs) { return static_cast<int32_t>(at - nowMs); }
+    static bool reached(uint32_t at, uint32_t nowMs) { return static_cast<int32_t>(nowMs - at) >= 0; }
+
+    static bool contains(const std::vector<uint16_t>& table, uint16_t connection) {
+        return std::find(table.begin(), table.end(), connection) != table.end();
+    }
+    // The route is ours in the car: asked, held, or being given back.
+    static bool ours(const Route& r) { return r.phase != kIdle && r.phase != kSnapshot; }
+
+    bool usable() const { return check_ == kUsable && !closing_; }
+
+    void markLost(const Route& r) {
+        if (inSession_ && r.session == session_) {
+            lost_ = true;
+        }
+    }
+
+    void wantTable(uint32_t atMs) {
+        if (!tableWanted_ || static_cast<int32_t>(atMs - tableDueAt_) < 0) {
+            tableDueAt_ = atMs;
+        }
+        tableWanted_ = true;
+    }
+    bool tableReady(uint32_t nowMs) const {
+        return tableWanted_ && reached(tableDueAt_, nowMs) &&
+               (!tableAsked_ || reached(tableAskedAt_ + kTableAnswerMs, nowMs));
+    }
+
+    uint16_t nextHandle() {
+        uint16_t h;
+        do {
+            h = static_cast<uint16_t>(kHandleBase | (counter_++ & 0xFF));
+        } while (media_.waiting(h) || guidance_.waiting(h) || stray(h) != strays_.size());
+        return h;
+    }
+
+    // A build given up while it may still be answered.
+    struct Stray {
+        uint16_t handle;
+        bool media;
+        uint32_t until;  // 30 s after its sending
+    };
+    size_t stray(uint16_t handle) const {
+        size_t i = 0;
+        while (i < strays_.size() && strays_[i].handle != handle) {
+            ++i;
+        }
+        return i;
+    }
+    void abandon(const Route& r) {
+        if (r.fkt == kBuildFkt) {
+            Stray s = {r.handle, &r == &media_, r.cap};
+            strays_.push_back(s);
+        }
+    }
+    // The answer to a build given up: a grant built the route after we let it go, it is removed again.
+    void strayAnswer(uint16_t handle, uint32_t op, uint32_t nowMs) {
+        const size_t i = stray(handle);
+        if (i == strays_.size() || op == kOpProcessingAck) {
+            return;
+        }
+        Route& r = strays_[i].media ? media_ : guidance_;
+        strays_.erase(strays_.begin() + static_cast<long>(i));
+        note("build of 0x%03x given up (handle 0x%04x): %s", r.connection, handle,
+             op == kOpResultAck ? "granted all the same, removed again" : "refused");
+        if (op != kOpResultAck) {
+            return;
+        }
+        if (r.phase == kIdle) {
+            giveBack(r, kRemoveFkt, r.connection, nowMs);
+        } else if ((r.phase == kGivingBack || r.phase == kVerifying) && r.tries >= kGiveBackTries) {
+            r.tries = kGiveBackTries - 1;  // one more removal if the table still lists it
+        }
+    }
+
+    // A prompt is not heard: its route is no longer wanted, what waits for its output goes.
+    void dropPrompt() {
+        promptOn_ = releasing_ = false;
+        guidanceDropped_ = true;
+    }
+
+    // ---- the notes (maintenance profile) ----
+
+    void note(const char* fmt, ...) {
+        if (!report_ || events_.size() >= kMaxEvents) {
+            return;
+        }
+        char text[160];
+        va_list args;
+        va_start(args, fmt);
+        vsnprintf(text, sizeof(text), fmt, args);
+        va_end(args);
+        events_.push_back(text);
+    }
+    // An ErrorAck's bytes after the handle, as hex ("41 03"); none: "-".
+    static std::string codes(const uint8_t* data, size_t len) {
+        std::string out;
+        for (size_t i = 2; i < len && i < 6; ++i) {
+            char b[4];
+            snprintf(b, sizeof(b), "%s%02x", out.empty() ? "" : " ", data[i]);
+            out += b;
+        }
+        return out.empty() ? "-" : out;
+    }
+    static std::string list(const std::vector<uint16_t>& table) {
+        std::string out;
+        for (size_t i = 0; i < table.size(); ++i) {
+            char b[8];
+            snprintf(b, sizeof(b), "%s%03x", out.empty() ? "" : " ", table[i]);
+            out += b;
+        }
+        return out.empty() ? "empty" : out;
+    }
+    void noteSent(const Route& r) {
+        if (r.fkt == kBuildFkt && r.target == r.connection) {
+            note("asks 0x%03x (handle 0x%04x)", r.connection, r.handle);
+        } else if (r.fkt == kBuildFkt) {
+            note("gives back 0x%03x: builds 0x%03x again (handle 0x%04x)", r.connection, r.target, r.handle);
+        } else {
+            note("gives back 0x%03x: removes it (handle 0x%04x, try %u of %u)", r.connection, r.handle, r.tries,
+                 kGiveBackTries);
+        }
+    }
+
+    static uint32_t answerMs(const Route& r) {
+        return r.fkt == kBuildFkt && r.target == kMediaConnection      ? kMediaAnswerMs
+               : r.fkt == kBuildFkt && r.target == kGuidanceConnection ? kGuidanceAnswerMs
+                                                                       : kGiveBackAnswerMs;
+    }
+
+    void request(Route& r, uint16_t fkt, uint16_t target, uint32_t nowMs) {
+        r.fkt = fkt;
+        r.target = target;
+        r.handle = nextHandle();
+        r.toSend = true;
+        r.inFlight = false;
+        r.askedAt = nowMs;
+        r.allowMs = answerMs(r);
+    }
+
+    void giveBack(Route& r, uint16_t fkt, uint16_t target, uint32_t nowMs) {
+        r.phase = kGivingBack;
+        r.since = nowMs;
+        r.tries = 1;
+        request(r, fkt, target, nowMs);
+    }
+
+    // ---- what each route is to do now ----
+
+    bool guidanceWanted() const { return promptOn_ || releasing_; }
+
+    Action mediaAction(uint32_t /*nowMs*/) const {
+        if (media_.phase == kIdle && mediaWanted_) {
+            return kAsk;
+        }
+        if (media_.phase == kHeld && !mediaWanted_ && (closing_ || !learning_) && mediaClosed_) {
+            return kGiveBack;
+        }
+        return kNoAction;
+    }
+
+    Action guidanceAction(uint32_t nowMs) const {
+        if (releasing_ && reached(releaseAt_, nowMs) && !guidanceBusy_) {
+            return kRelease;
+        }
+        if (guidance_.phase == kIdle && guidanceWanted()) {
+            return kAsk;
+        }
+        if (guidance_.phase == kHeld && !guidanceWanted() && guidanceClosed_) {
+            return kGiveBack;
+        }
+        return kNoAction;
+    }
+
+    void reconcile(uint32_t nowMs) {
+        switch (mediaAction(nowMs)) {
+            case kAsk:
+                if (usable() && inSession_) {
+                    media_.phase = kSnapshot;  // the table first: what 0x315 will take the place of
+                    media_.since = nowMs;
+                    haveBefore_ = false;
+                    wantTable(nowMs);
+                } else {
+                    mediaWanted_ = false;
+                }
+                break;
+            case kGiveBack: {
+                learning_ = false;
+                const bool rebuild = previous_ && !contains(table_, previous_);
+                giveBack(media_, rebuild ? kBuildFkt : kRemoveFkt, rebuild ? previous_ : kMediaConnection, nowMs);
+                previous_ = 0;
+                break;
+            }
+            default:
+                break;
+        }
+        if (guidanceAction(nowMs) == kRelease) {
+            releasing_ = false;
+        }
+        switch (guidanceAction(nowMs)) {
+            case kAsk:
+                if (usable() && inSession_ && !contains(table_, kGuidanceConnection)) {
+                    guidance_.phase = kAsking;
+                    request(guidance_, kBuildFkt, kGuidanceConnection, nowMs);
+                } else {
+                    dropPrompt();  // not now: this prompt is not heard
+                }
+                break;
+            case kGiveBack:
+                giveBack(guidance_, kRemoveFkt, kGuidanceConnection, nowMs);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void onTable(uint32_t nowMs) {
+        if (check_ == kChecking || noteNextTable_) {
+            note("table at %s: %s", check_ == kChecking ? "start" : "session start", list(table_).c_str());
+            noteNextTable_ = false;
+            noted_ = table_;
+        } else if ((media_.phase == kHeld || guidance_.phase == kHeld) && table_ != noted_) {
+            note("table changed: %s", list(table_).c_str());
+            noted_ = table_;
+        }
+        if (check_ == kChecking) {
+            if (contains(table_, kMediaConnection) || contains(table_, kGuidanceConnection)) {
+                refuse("CarPlay's sound routes are in use");
+            } else {
+                check_ = kUsable;
+            }
+        }
+        if (media_.phase == kSnapshot) {
+            before_ = table_;
+            haveBefore_ = true;
+            if (!mediaWanted_) {
+                media_.phase = kIdle;  // no longer wanted (the session ended): nothing asked
+            } else if (contains(table_, kMediaConnection)) {
+                media_.phase = kIdle;  // someone else holds CarPlay's media route: an iPhone came
+                mediaWanted_ = false;
+                markLost(media_);
+            } else {
+                media_.phase = kAsking;
+                request(media_, kBuildFkt, kMediaConnection, nowMs);
+            }
+        }
+        Route* routes[2] = {&media_, &guidance_};
+        for (Route* r : routes) {
+            const bool listed = contains(table_, r->connection);
+            if (r->phase == kHeld) {
+                if (listed) {
+                    r->seen = true;
+                } else if (r->seen) {
+                    // Another source took its place: the driver's choice, nothing to give back.
+                    note("0x%03x left the table: another source took it", r->connection);
+                    r->phase = kIdle;
+                    if (r == &media_) {
+                        learning_ = false;
+                        previous_ = 0;
+                        mediaWanted_ = false;
+                        markLost(media_);
+                    } else {
+                        dropPrompt();
+                    }
+                } else {
+                    wantTable(nowMs + kRereadMs);  // granted, not listed yet: the table is read again
+                }
+            } else if (r->phase == kVerifying) {
+                note(listed ? "0x%03x still listed after giving it back" : "0x%03x gone from the table", r->connection);
+                if (listed && r->tries < kGiveBackTries) {
+                    ++r->tries;
+                    r->phase = kGivingBack;
+                    request(*r, kRemoveFkt, r->connection, nowMs);
+                } else {
+                    r->phase = kIdle;
+                    if (listed) {
+                        refuse("the car kept CarPlay's sound route");
+                    }
+                }
+            }
+        }
+        if (media_.phase == kHeld && learning_) {
+            learnPrevious(nowMs);
+        }
+    }
+
+    // The entertainment connections that left the table since 0x315 was asked: exactly one is the source it took the
+    // place of.
+    void learnPrevious(uint32_t nowMs) {
+        std::vector<uint16_t> gone;
+        for (size_t i = 0; i < before_.size(); ++i) {
+            const uint16_t c = before_[i];
+            if (isEntertainment(c) && !contains(table_, c)) {
+                gone.push_back(c);
+            }
+        }
+        if (gone.size() == 1) {
+            previous_ = gone[0];
+            learning_ = false;
+            note("0x315 took the place of 0x%03x", previous_);
+        } else if (gone.size() > 1 || reached(learnUntil_, nowMs)) {
+            previous_ = 0;  // several, or none in time: not guessed
+            learning_ = false;
+            note("0x315: what it took the place of is not known (%u entertainment sources left)",
+                 static_cast<unsigned>(gone.size()));
+        }
+    }
+
+    void answered(Route& r, bool granted, const std::string& code, uint32_t nowMs) {
+        r.inFlight = false;
+        r.toSend = false;
+        const char* what = r.fkt == kBuildFkt && r.target == r.connection ? "build"
+                           : r.fkt == kBuildFkt                           ? "rebuild"
+                                                                          : "removal";
+        if (granted) {
+            note("%s of 0x%03x granted after %u ms, %u ProcessingAck", what, r.target,
+                 static_cast<unsigned>(nowMs - r.sentAt), r.acks);
+        } else {
+            note("%s of 0x%03x refused after %u ms: ErrorAck %s", what, r.target,
+                 static_cast<unsigned>(nowMs - r.sentAt), code.c_str());
+        }
+        if (r.phase == kAsking) {
+            if (!granted) {
+                r.phase = kIdle;
+                if (&r == &media_) {
+                    refuse("the car refused its media route");
+                    mediaWanted_ = false;
+                    markLost(media_);
+                } else {
+                    refuse("the car refused its guidance route");
+                    dropPrompt();
+                }
+                return;
+            }
+            r.phase = kHeld;
+            r.since = nowMs;
+            r.seen = false;
+            wantTable(nowMs);  // to see it listed, and what it took the place of
+            if (&r == &media_) {
+                previous_ = 0;
+                learning_ = haveBefore_;
+                learnUntil_ = nowMs + kLearnMs;
+            }
+        } else if (r.phase == kGivingBack) {
+            // Done, refused or not: the table says whether it is still there.
+            r.phase = kVerifying;
+            r.since = nowMs;
+            wantTable(nowMs);
+        }
+    }
+
+    // Time limits: the start check, the snapshot before 0x315, answers that never came, a route never listed,
+    // a verification without a table, the table while a route is held.
+    void expire(uint32_t nowMs) {
+        if (check_ == kChecking && begun_ && reached(checkSince_ + kCheckMs, nowMs)) {
+            refuse("the car's ConnectionMaster did not answer");
+        }
+        if (media_.phase == kSnapshot && reached(media_.since + kTableAnswerMs, nowMs)) {
+            haveBefore_ = false;  // asked without knowing what it will take the place of
+            media_.phase = mediaWanted_ ? kAsking : kIdle;
+            if (mediaWanted_) {
+                request(media_, kBuildFkt, kMediaConnection, nowMs);
+            }
+        }
+        if (learning_ && reached(learnUntil_, nowMs)) {
+            learnPrevious(nowMs);
+        }
+        if (media_.phase == kHeld && !media_.seen && reached(media_.since + kLearnMs, nowMs)) {
+            // Granted but never listed: its taking by another source could not be seen. Given back.
+            media_.seen = true;
+            refuse("the car's table never listed its media route");
+            mediaWanted_ = false;
+            markLost(media_);
+        }
+        for (size_t i = 0; i < strays_.size();) {
+            if (reached(strays_[i].until, nowMs)) {
+                strays_.erase(strays_.begin() + static_cast<long>(i));
+            } else {
+                ++i;
+            }
+        }
+        Route* routes[2] = {&media_, &guidance_};
+        for (Route* r : routes) {
+            // Unanswered in time, or never taken by vmostd within that time.
+            const bool late =
+                (r->inFlight && reached(r->deadline, nowMs)) || (r->toSend && reached(r->askedAt + r->allowMs, nowMs));
+            if (late) {
+                const bool sent = r->inFlight;
+                if (sent) {
+                    note("0x%03x: no answer %u ms after the request, %u ProcessingAck", r->target,
+                         static_cast<unsigned>(nowMs - r->sentAt), r->acks);
+                } else {
+                    note("0x%03x: vmostd never took the request", r->target);
+                }
+                r->inFlight = r->toSend = false;
+                if (r->phase == kAsking) {
+                    // A late grant would leave the route to us unknown: removed, whatever it was, and remembered.
+                    if (r == &media_) {
+                        refuse("the car did not answer for its media route");
+                        mediaWanted_ = false;
+                        markLost(media_);
+                    } else {
+                        refuse("the car did not answer for its guidance route");
+                        dropPrompt();
+                    }
+                    if (sent) {
+                        abandon(*r);
+                        giveBack(*r, kRemoveFkt, r->connection, nowMs);
+                    } else {
+                        r->phase = kIdle;  // never sent: nothing to give back
+                    }
+                } else if (r->phase == kGivingBack) {
+                    r->phase = kVerifying;  // unanswered: the table says whether it is still there
+                    r->since = nowMs;
+                    wantTable(nowMs);
+                }
+            }
+            if (r->phase == kVerifying && reached(r->since + 2 * kTableAnswerMs, nowMs)) {
+                // No table to tell: removed once more while tries remain, then left.
+                note("0x%03x: no table after giving it back", r->connection);
+                if (r->tries < kGiveBackTries) {
+                    ++r->tries;
+                    r->phase = kGivingBack;
+                    request(*r, kRemoveFkt, r->connection, nowMs);
+                } else {
+                    r->phase = kIdle;
+                    refuse("the car's ConnectionMaster stopped answering");
+                }
+            }
+        }
+        if ((media_.phase == kHeld || guidance_.phase == kHeld) && !tableWanted_ &&
+            reached(lastTableAsk_ + kHeldPollMs, nowMs)) {
+            wantTable(nowMs);
+        }
+    }
+
+    Check check_;
+    const char* refusal_;
+    bool begun_;
+    uint32_t checkSince_;
+    std::vector<uint16_t> table_;   // the last whole table seen
+    std::vector<uint16_t> before_;  // the table before 0x315 was asked
+    bool tableWanted_;              // a read of the table is to be sent, from tableDueAt_
+    uint32_t tableDueAt_;
+    bool tableAsked_;  // a read sent, not answered
+    uint32_t tableAskedAt_;
+    uint32_t lastTableAsk_;
+    bool sendHold_;  // vmostd refused a request: nothing sent before sendHoldUntil_
+    uint32_t sendHoldUntil_;
+    bool closing_;
+    unsigned session_;  // counts the sessions that asked
+    bool inSession_;    // the current one declared the sinks
+    bool lost_;
+    bool mediaWanted_;  // the phone's music, since its first sound
+    bool haveBefore_;
+    uint32_t learnUntil_;
+    bool learning_;      // after the grant: finding out what 0x315 took the place of
+    uint16_t previous_;  // that source's connection, 0 when not known
+    bool promptOn_;      // a prompt plays
+    bool releasing_;     // its tail: kept until releaseAt_, and while its output still plays
+    uint32_t releaseAt_;
+    bool guidanceBusy_;
+    bool guidanceDropped_;               // a prompt was dropped since takeGuidanceDropped()
+    bool mediaClosed_, guidanceClosed_;  // the outputs: a route is given back once its output is closed
+    std::vector<Stray> strays_;          // builds given up, until their time is over
+    unsigned counter_;
+    static const size_t kMaxEvents = 64;  // notes kept between two takeEvents()
+    bool report_;
+    std::vector<std::string> events_;
+    bool noteNextTable_;           // the next table is the session's
+    std::vector<uint16_t> noted_;  // the last table noted
+    Route media_;
+    Route guidance_;
+};
+
+}  // namespace audio
+}  // namespace evo
+
+#endif  // ENTRY_AAD_PLATFORM_AUDIO_ROUTES_HPP

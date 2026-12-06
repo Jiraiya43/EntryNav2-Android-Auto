@@ -1,0 +1,117 @@
+// Copyright (c) 2026 Jiraiya43
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// One of the car's sound outputs for sound through Android Auto: the phone's PCM written to an ALSA output of the head
+// unit (/etc/asound.conf: "entertainment" for the media, "carplay_alt" for the prompts, as BMW's CarPlay writes them),
+// through the HU's own libasound.so.2 loaded with dlopen, on a thread of its own.
+//
+// The output opens only while the car's route behind it is ours (allow(), platform/audio_routes.hpp): before, another
+// player may hold it (the Bluetooth or USB player on the same channels of the DSP), and what is written would not be
+// heard. It closes as soon as the route goes, and after 1.5 s without sound, so that the player the driver picks can
+// open it; the route is given back only once it is closed (isOpen()). Sound that comes before the route waits, up to
+// the output's limit (the oldest dropped beyond it); up to 100 ms gather before it starts playing, and again after it
+// ran dry. The plug PCMs of the car convert rate, format and channels.
+//
+// A prompts output (the guidance) plays its sound at once or not at all: what waited more than 1.5 s when it opens is
+// dropped (a "turn right now" granted 20 s late is not played), and when it runs dry it is started (snd_pcm_start) so
+// that a prompt's end shorter than ALSA's start threshold (the whole buffer, snd_pcm_set_params) plays too. The music
+// keeps ALSA's own start, with its whole buffer ahead.
+// Nothing is logged: a failure shows in failing(), which the caller turns into Bluetooth for what follows.
+#ifndef ENTRY_AAD_PLATFORM_EVO_AUDIO_OUT_HPP
+#define ENTRY_AAD_PLATFORM_EVO_AUDIO_OUT_HPP
+
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <deque>
+#include <utility>
+
+namespace evo {
+
+class EvoAudioOut {
+public:
+    // An output allowed, with sound waiting, that has not opened for this long has failed.
+    static const uint32_t kOpenFailMs = 10000;
+    // An open output given nothing for this long closes.
+    static const uint32_t kIdleCloseMs = 1500;
+    // What a write still plays in ALSA after it (its latency, with a margin): busy() until then.
+    static const uint32_t kPlayingAfterWriteMs = 300;
+    // A prompts output: sound older than this when the output opens is dropped.
+    static const uint32_t kPromptMaxAgeMs = 1500;
+
+    // pcm: the ALSA name, kept as given. maxMs: what may wait, at the format of the moment. prompts: a prompts output
+    // (see above).
+    EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts = false);
+    ~EvoAudioOut();
+    // Loads the car's libasound (shared with the other outputs and the microphone through dlopen's count) and starts
+    // the thread. False when libasound or one of its functions is missing, or when the thread cannot start.
+    bool start();
+    // Returns within about a wait slice (100 ms).
+    void stop();
+
+    // The format of what follows (a stream starts): s16le, interleaved. A change closes an open output. Any thread.
+    void format(unsigned rate, unsigned channels);
+    // Sound for the output, kept until played or dropped. Never blocks for long (the session thread).
+    void push(const uint8_t* pcm, size_t len);
+    // What waits is dropped: the session ended.
+    void clear();
+    // The car's route is ours (true) or not: the output may open and play, or closes and drops what waits.
+    void allow(bool on);
+    // Allowed, with sound waiting, and not opened for kOpenFailMs.
+    bool failing(uint32_t nowMs);
+    // The ALSA output is open now.
+    bool isOpen();
+    // Sound waits (for a prompts output, sound young enough to be played), or the last write is still playing.
+    bool busy(uint32_t nowMs);
+    // Bytes written to the output since start(): for the tests.
+    unsigned long long played();
+
+private:
+    static void* threadStub(void* arg);
+    void loop();
+    bool load();
+    void* openOutput(unsigned rate, unsigned channels);
+    void closeOutput();
+    // Under mu_: what the format allows to wait, and the 100 ms to gather.
+    size_t limitBytes() const;
+    size_t gatherBytes() const;
+
+    void dropFront(size_t bytes);  // under mu_: from the queue and its arrival times
+    void dropOld(uint32_t nowMs);  // under mu_: a prompts output's sound older than kPromptMaxAgeMs
+
+    const char* name_;
+    unsigned maxMs_;
+    bool prompts_;
+    void* lib_;
+    pthread_t thread_;
+    pthread_mutex_t mu_;
+    pthread_cond_t cv_;
+    bool started_, quit_;
+    // Under mu_.
+    std::deque<uint8_t> queue_;
+    std::deque<std::pair<size_t, uint32_t>> arrivals_;  // bytes of the queue and when each push brought them
+    unsigned rate_, channels_;
+    bool allowed_;
+    bool formatChanged_;
+    uint32_t failingSince_;  // allowed with sound waiting and not open since then, 0 when not
+    unsigned long long played_;
+    bool opened_;           // the thread's output is open
+    uint32_t lastWriteMs_;  // the last write, or the opening
+    // Thread only.
+    void* pcm_;
+    bool gathering_;
+    uint32_t gatherFrom_;  // the first sound gathered, 0 when none
+    uint32_t retryAt_;
+    // libasound entry points (resolved with dlsym).
+    int (*open_)(void**, const char*, int, int);
+    int (*setParams_)(void*, int, int, unsigned, unsigned, int, unsigned);
+    long (*writei_)(void*, const void*, unsigned long);
+    int (*wait_)(void*, int);
+    int (*recover_)(void*, int, int);
+    int (*close_)(void*);
+    int (*start_)(void*);  // optional
+};
+
+}  // namespace evo
+
+#endif  // ENTRY_AAD_PLATFORM_EVO_AUDIO_OUT_HPP

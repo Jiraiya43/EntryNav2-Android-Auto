@@ -215,6 +215,16 @@ void togglePhoneGps() {
     logToggle("phone's GPS", on, phoneGpsOn());
 }
 
+bool phoneAudioOn() {
+    return fileExists(contract::kPhoneAudio);
+}
+
+void togglePhoneAudio() {
+    const bool on = phoneAudioOn();
+    setSwitch("Android Auto sound", contract::kPhoneAudio, !on, "");  // empty, as `touch` leaves it
+    logToggle("Android Auto sound", on, phoneAudioOn());
+}
+
 bool keepLogsOn() {
     return fileExists(contract::kMaintenance);
 }

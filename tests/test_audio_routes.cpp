@@ -1,0 +1,838 @@
+// Copyright (c) 2026 Jiraiya43
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// platform/audio_routes.hpp: the car's routes for sound through Android Auto, asked, kept, lost and given back, with
+// the requests checked byte for byte against the layout read in the car's system (BuildHighSyncConnection 0x053 and
+// RemoveHighSyncConnection 0x054: StartResultAck, [handle][connection]; HighSyncConnectionTableExt 0xC03: Get
+// [PosX 0][PosY 0], Status [PosX][PosY] then {connection u16, status u8}). Every turn also checks that once what is
+// due has been taken, nothing is due at the same moment (the controller reader would spin on poll(..., 0)).
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+#include "../platform/audio_routes.hpp"
+
+#define CHECK(x)                                                \
+    do {                                                        \
+        if (!(x)) {                                             \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); \
+            exit(1);                                            \
+        }                                                       \
+    } while (0)
+
+namespace {
+
+using evo::audio::AudioRoutes;
+using evo::audio::RouteRequest;
+namespace A = evo::audio;
+
+// FM and Bluetooth audio are entertainment sources (class 1 in libhmiaudio); 0x058 is the BMW navigation's own prompt
+// (class 4), 0x0C4 a source of class 11: neither is a source the music's route replaces.
+const uint16_t kFm = 0x001, kBtAudio = 0x0C7, kNavOwn = 0x058, kOther = 0x0C4;
+
+// A whole table as the ConnectionMaster sends it: PosX 0, PosY 0, then each connection with status 1.
+std::vector<uint8_t> table(std::initializer_list<uint16_t> connections) {
+    std::vector<uint8_t> t;
+    t.push_back(0);
+    t.push_back(0);
+    for (uint16_t c : connections) {
+        t.push_back(static_cast<uint8_t>(c >> 8));
+        t.push_back(static_cast<uint8_t>(c));
+        t.push_back(1);
+    }
+    return t;
+}
+
+void sendTable(AudioRoutes& r, std::initializer_list<uint16_t> connections, uint32_t now) {
+    const std::vector<uint8_t> t = table(connections);
+    r.message(A::kTableFkt, A::kOpStatus, t.data(), t.size(), now);
+}
+
+void answer(AudioRoutes& r, uint16_t fkt, uint32_t op, uint16_t handle, uint32_t now) {
+    const uint8_t data[3] = {static_cast<uint8_t>(handle >> 8), static_cast<uint8_t>(handle), 0x41};
+    r.message(fkt, op, data, op == A::kOpErrorAck ? 3 : 2, now);
+}
+
+std::string describe(const RouteRequest& q) {
+    char text[48];
+    if (q.fkt == A::kTableFkt) {
+        CHECK(q.op == A::kOpGet && q.len == 2 && q.data[0] == 0 && q.data[1] == 0);
+        snprintf(text, sizeof(text), "get");
+    } else {
+        CHECK(q.op == A::kOpStartResultAck && q.len == 4 && (q.fkt == A::kBuildFkt || q.fkt == A::kRemoveFkt));
+        const unsigned handle = (q.data[0] << 8) | q.data[1], connection = (q.data[2] << 8) | q.data[3];
+        CHECK((handle & 0xFF00) == A::kHandleBase);
+        snprintf(text, sizeof(text), "%s %x %04x", q.fkt == A::kBuildFkt ? "build" : "remove", connection, handle);
+    }
+    return text;
+}
+
+// The requests due now, as "get", "build 315 ea00" or "remove 31a ea01". Once they are taken, nothing more may be due
+// at the same moment.
+std::vector<std::string> due(AudioRoutes& r, uint32_t now) {
+    std::vector<std::string> out;
+    RouteRequest q;
+    while (r.nextRequest(now, q)) {
+        out.push_back(describe(q));
+        CHECK(out.size() < 10);
+    }
+    CHECK(r.dueInMs(now) > 0);
+    return out;
+}
+
+// The same without the table reads (the read every 3 s while a route is held), each answered at once with the car's
+// table of the moment.
+std::vector<std::string> routesDue(AudioRoutes& r, uint32_t now, std::initializer_list<uint16_t> car) {
+    std::vector<std::string> out;
+    const std::vector<std::string> all = due(r, now);
+    bool read = false;
+    for (size_t i = 0; i < all.size(); ++i) {
+        if (all[i] != "get") {
+            out.push_back(all[i]);
+        } else {
+            read = true;
+        }
+    }
+    if (read) {
+        sendTable(r, car, now);
+    }
+    return out;
+}
+
+uint16_t handleOf(const std::string& request) {
+    return static_cast<uint16_t>(strtoul(request.substr(request.rfind(' ') + 1).c_str(), nullptr, 16));
+}
+
+bool starts(const std::string& s, const char* head) {
+    return s.compare(0, strlen(head), head) == 0;
+}
+
+bool has(const std::vector<std::string>& requests, const char* head) {
+    for (size_t i = 0; i < requests.size(); ++i) {
+        if (starts(requests[i], head)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A car whose check passed: the table read at the start, with the radio playing.
+void usable(AudioRoutes& r, uint32_t now) {
+    r.begin(now);
+    const std::vector<std::string> first = due(r, now);
+    CHECK(first.size() == 1 && first[0] == "get");
+    sendTable(r, {kFm, kNavOwn}, now + 50);
+    CHECK(r.check() == AudioRoutes::kUsable);
+}
+
+// A session that declared the sinks, the table it read then.
+void session(AudioRoutes& r, uint32_t now, std::initializer_list<uint16_t> connections) {
+    const char* why = "x";
+    CHECK(r.sessionAsks(now, why) && !why);
+    const std::vector<std::string> read = due(r, now);
+    CHECK(read.size() == 1 && read[0] == "get");
+    sendTable(r, connections, now + 10);
+}
+
+// The music asked: the table read, then 0x315 built; returns its request.
+std::string askMedia(AudioRoutes& r, std::initializer_list<uint16_t> before, uint32_t now) {
+    r.mediaStarted(now);
+    const std::vector<std::string> snapshot = due(r, now);
+    CHECK(snapshot.size() == 1 && snapshot[0] == "get");
+    sendTable(r, before, now + 30);
+    const std::vector<std::string> build = due(r, now + 30);
+    CHECK(build.size() == 1 && starts(build[0], "build 315 "));
+    return build[0];
+}
+
+// The music's route granted at now, then listed in the table.
+void granted(AudioRoutes& r, uint16_t handle, uint32_t now, std::initializer_list<uint16_t> after) {
+    answer(r, A::kBuildFkt, A::kOpResultAck, handle, now);
+    CHECK(r.mediaHeld());
+    const std::vector<std::string> read = due(r, now);
+    CHECK(read.size() == 1 && read[0] == "get");
+    sendTable(r, after, now + 20);
+}
+
+// A route given back: its answer, then the table read; returns what follows that table.
+std::vector<std::string> givenBack(AudioRoutes& r, const std::string& request, uint32_t op, uint32_t now,
+                                   std::initializer_list<uint16_t> after) {
+    answer(r, starts(request, "build") ? A::kBuildFkt : A::kRemoveFkt, op, handleOf(request), now);
+    const std::vector<std::string> read = due(r, now);
+    CHECK(read.size() == 1 && read[0] == "get");
+    sendTable(r, after, now + 20);
+    return due(r, now + 20);
+}
+
+void checkStart() {
+    {
+        AudioRoutes r;
+        const char* why = nullptr;
+        CHECK(r.check() == AudioRoutes::kChecking && due(r, 0).empty());  // nothing before begin()
+        CHECK(!r.sessionAsks(0, why) && !why);                            // the car's answer awaited: no reason
+        usable(r, 1000);
+        CHECK(r.idle() && !r.mediaHeld() && !r.guidanceHeld());
+        // A session reads the table again; an iPhone that came since holds CarPlay's routes: this session keeps
+        // Bluetooth, the next one may not.
+        CHECK(r.sessionAsks(2000, why) && !why);
+        CHECK(due(r, 2000).size() == 1);
+        sendTable(r, {kFm, A::kMediaConnection}, 2010);
+        CHECK(!r.sessionAsks(3000, why) && why && !strcmp(why, "CarPlay's sound routes are in use"));
+        CHECK(r.check() == AudioRoutes::kUsable);
+        r.mediaStarted(3000);  // a session that did not declare the sinks asks nothing
+        CHECK(due(r, 3000).size() == 1);
+        sendTable(r, {kFm}, 3010);
+        CHECK(r.sessionAsks(4000, why) && !why);
+    }
+    {
+        AudioRoutes r;  // an iPhone on CarPlay holds its media route
+        r.begin(0);
+        due(r, 0);
+        sendTable(r, {kFm, A::kMediaConnection}, 10);
+        CHECK(r.check() == AudioRoutes::kRefused && !strcmp(r.refusal(), "CarPlay's sound routes are in use"));
+        const char* why = nullptr;
+        CHECK(!r.sessionAsks(20, why));
+        r.mediaStarted(20);
+        r.guidanceStarted(20);
+        CHECK(due(r, 20).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // CarPlay's prompt route in use
+        r.begin(0);
+        due(r, 0);
+        sendTable(r, {A::kGuidanceConnection}, 10);
+        CHECK(r.check() == AudioRoutes::kRefused);
+    }
+    {
+        AudioRoutes r;  // no answer
+        r.begin(0);
+        due(r, 0);
+        CHECK(r.dueInMs(4000) > 0 && r.dueInMs(4000) <= 100);
+        due(r, A::kCheckMs - 1);
+        CHECK(r.check() == AudioRoutes::kChecking);
+        due(r, A::kCheckMs);
+        CHECK(r.check() == AudioRoutes::kRefused && !strcmp(r.refusal(), "the car's ConnectionMaster did not answer"));
+    }
+    {
+        AudioRoutes r;  // an error to the read
+        r.begin(0);
+        due(r, 0);
+        r.message(A::kTableFkt, A::kOpError, nullptr, 0, 10);
+        CHECK(r.check() == AudioRoutes::kRefused);
+    }
+    {
+        AudioRoutes r;  // a single record (PosX 1) is not the table
+        r.begin(0);
+        due(r, 0);
+        const uint8_t single[] = {1, 0, 0x00, 0x01, 1};
+        r.message(A::kTableFkt, A::kOpStatus, single, sizeof(single), 10);
+        CHECK(r.check() == AudioRoutes::kChecking);
+    }
+    std::vector<uint16_t> c;
+    const std::vector<uint8_t> t = table({0x315, 0x0C7});
+    CHECK(A::parseConnectionTable(t.data(), t.size(), c) && c.size() == 2 && c[0] == 0x315 && c[1] == 0x0C7);
+    const uint8_t empty[] = {0, 0};
+    CHECK(A::parseConnectionTable(empty, 2, c) && c.empty());
+    const uint8_t cut[] = {0, 0, 0x03, 0x15};
+    CHECK(!A::parseConnectionTable(cut, sizeof(cut), c) && !A::parseConnectionTable(nullptr, 0, c));
+    CHECK(A::isEntertainment(kFm) && A::isEntertainment(kBtAudio) && !A::isEntertainment(kNavOwn) &&
+          !A::isEntertainment(kOther) && !A::isEntertainment(A::kMediaConnection));
+    puts(
+        "PASS audio routes, start check: the table read once; in use, silent, refused or partial is no; a session "
+        "keeps Bluetooth while the last table shows CarPlay's routes held");
+}
+
+// Radio playing, the phone's music asked for, granted (more time while the car says it works on it), then given back
+// to the radio at the end of the session, and the table read to see 0x315 gone.
+void checkMediaRestored() {
+    AudioRoutes r;
+    usable(r, 0);
+    session(r, 500, {kFm, kNavOwn});
+    const std::string build = askMedia(r, {kFm, kNavOwn}, 1000);
+    const uint16_t h = handleOf(build);
+    answer(r, A::kBuildFkt, A::kOpProcessingAck, h, 14000);   // still working on it: more time
+    answer(r, A::kBuildFkt, A::kOpResultAck, 0xC301, 15000);  // CARPLAY's answer to its own request: not ours
+    answer(r, A::kBuildFkt, A::kOpResultAck, 0x0101, 15000);  // iDrive's
+    CHECK(due(r, 1030 + A::kMediaAnswerMs).empty() && r.check() == AudioRoutes::kUsable);
+    CHECK(!r.mediaHeld());
+    granted(r, h, 20000, {A::kMediaConnection, kNavOwn});  // FM left the table: 0x315 took its place
+    CHECK(r.previousSource() == kFm && r.mediaHeld() && !r.takeLost());
+    r.mediaStarted(21000);  // music paused and played again: the route is kept, nothing asked
+    CHECK(due(r, 21000).empty());
+    r.sessionEnded(22000);
+    CHECK(!r.mediaHeld());
+    const std::vector<std::string> back = due(r, 22000);
+    CHECK(back.size() == 1 && starts(back[0], "build 1 "));  // FM built again, as iDrive picks a source
+    CHECK(!r.idle());
+    CHECK(givenBack(r, back[0], A::kOpResultAck, 22500, {kFm, kNavOwn}).empty());
+    CHECK(r.idle() && !r.takeLost() && r.check() == AudioRoutes::kUsable);
+    puts(
+        "PASS audio routes, media: 0x315 asked at the music, the radio it replaced built again at the end, its "
+        "going checked in the table");
+}
+
+// What is built again and what is removed: only an entertainment source the music replaced is built again; a rebuild
+// refused, or one that left 0x315 in the table, ends in its removal.
+void checkMediaRemoved() {
+    {
+        AudioRoutes r;  // Bluetooth audio replaced, its rebuild refused: 0x315 still there, removed
+        usable(r, 0);
+        session(r, 50, {kBtAudio});
+        const uint16_t h = handleOf(askMedia(r, {kBtAudio}, 100));
+        granted(r, h, 200, {A::kMediaConnection});
+        CHECK(r.previousSource() == kBtAudio);
+        r.sessionEnded(400);
+        const std::vector<std::string> back = due(r, 400);
+        CHECK(back.size() == 1 && starts(back[0], "build c7 "));
+        const std::vector<std::string> remove = givenBack(r, back[0], A::kOpErrorAck, 500, {A::kMediaConnection});
+        CHECK(remove.size() == 1 && starts(remove[0], "remove 315 "));
+        CHECK(givenBack(r, remove[0], A::kOpResultAck, 600, {}).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // the rebuild granted but 0x315 still listed: removed
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        granted(r, h, 200, {A::kMediaConnection});
+        r.sessionEnded(400);
+        const std::vector<std::string> back = due(r, 400);
+        CHECK(back.size() == 1 && starts(back[0], "build 1 "));
+        const std::vector<std::string> remove = givenBack(r, back[0], A::kOpResultAck, 500, {kFm, A::kMediaConnection});
+        CHECK(remove.size() == 1 && starts(remove[0], "remove 315 "));
+        CHECK(givenBack(r, remove[0], A::kOpResultAck, 600, {kFm}).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // FM and the navigation's own prompt left together: only FM is a source the music replaces
+        usable(r, 0);
+        session(r, 50, {kFm, kNavOwn, kOther});
+        const uint16_t h = handleOf(askMedia(r, {kFm, kNavOwn, kOther}, 100));
+        granted(r, h, 200, {A::kMediaConnection});
+        CHECK(r.previousSource() == kFm);
+    }
+    {
+        AudioRoutes r;  // FM and Bluetooth audio both gone: no guess, removed
+        usable(r, 0);
+        session(r, 50, {kFm, kBtAudio});
+        const uint16_t h = handleOf(askMedia(r, {kFm, kBtAudio}, 100));
+        granted(r, h, 200, {A::kMediaConnection});
+        CHECK(r.previousSource() == 0);
+        r.sessionEnded(400);
+        const std::vector<std::string> back = due(r, 400);
+        CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+    }
+    {
+        AudioRoutes r;  // nothing was playing: nothing to build again
+        usable(r, 0);
+        session(r, 50, {});
+        const uint16_t h = handleOf(askMedia(r, {}, 100));
+        granted(r, h, 200, {A::kMediaConnection});
+        due(r, 200 + A::kLearnMs);
+        r.sessionEnded(200 + A::kLearnMs);
+        const std::vector<std::string> back = routesDue(r, 200 + A::kLearnMs, {A::kMediaConnection});
+        CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+    }
+    {
+        AudioRoutes r;  // the table never answered before the request: what it replaced is unknown
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.mediaStarted(100);
+        CHECK(due(r, 100).size() == 1);
+        const std::vector<std::string> build = due(r, 100 + A::kTableAnswerMs);
+        CHECK(build.size() == 1 && starts(build[0], "build 315 "));
+        granted(r, handleOf(build[0]), 3000, {A::kMediaConnection});
+        CHECK(r.previousSource() == 0);
+        r.sessionEnded(4000);
+        const std::vector<std::string> back = due(r, 4000);
+        CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+    }
+    puts(
+        "PASS audio routes, media: only the entertainment source it replaced is built again; refused, unknown or "
+        "still listed, 0x315 is removed");
+}
+
+// Another source picked in iDrive while the phone's music plays: the driver's choice stays, the phone is told. A route
+// granted but not listed yet is not taken: the table is read again.
+void checkMediaTaken() {
+    {
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        answer(r, A::kBuildFkt, A::kOpResultAck, h, 200);
+        CHECK(due(r, 200).size() == 1);
+        sendTable(r, {kFm}, 250);  // the grant came before the table lists it
+        CHECK(r.mediaHeld() && !r.takeLost());
+        CHECK(due(r, 250 + A::kRereadMs - 1).empty());
+        const std::vector<std::string> again = due(r, 250 + A::kRereadMs);
+        CHECK(again.size() == 1 && again[0] == "get");
+        sendTable(r, {A::kMediaConnection}, 800);
+        CHECK(r.previousSource() == kFm && r.mediaHeld());
+        // Read every 3 s while held: the change notifications may never reach us.
+        CHECK(due(r, 750 + A::kHeldPollMs - 1).empty());  // read last at 750
+        CHECK(due(r, 750 + A::kHeldPollMs).size() == 1);
+        sendTable(r, {kBtAudio}, 5000);
+        CHECK(!r.mediaHeld() && r.takeLost() && !r.takeLost());
+        r.sessionEnded(6000);
+        CHECK(due(r, 6000).empty() && r.idle());
+        // The phone plays again in another session: asked again, with a new snapshot.
+        session(r, 7000, {kBtAudio});
+        const std::string next = askMedia(r, {kBtAudio}, 7100);
+        CHECK(handleOf(next) != h);
+    }
+    {
+        AudioRoutes r;  // granted, never listed: its taking could not be seen; given back, refused for what follows
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        answer(r, A::kBuildFkt, A::kOpResultAck, h, 200);
+        due(r, 200);
+        sendTable(r, {kFm}, 250);
+        CHECK(r.mediaHeld() && r.check() == AudioRoutes::kUsable);
+        const std::vector<std::string> back = due(r, 200 + A::kLearnMs);
+        CHECK(has(back, "remove 315 ") && r.takeLost() && !r.mediaHeld());
+        CHECK(r.check() == AudioRoutes::kRefused &&
+              !strcmp(r.refusal(), "the car's table never listed its media route"));
+    }
+    puts(
+        "PASS audio routes, media: taken by another source only once listed, nothing given back, the phone told "
+        "once; read every 3 s; never listed in 10 s, given back");
+}
+
+// Refused or unanswered: sound through Android Auto refused for what follows, a late grant removed; a late answer of
+// a session that ended does not pause the next one.
+void checkMediaRefused() {
+    {
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        answer(r, A::kBuildFkt, A::kOpErrorAck, h, 3000);
+        CHECK(r.check() == AudioRoutes::kRefused && !strcmp(r.refusal(), "the car refused its media route"));
+        CHECK(r.takeLost() && !r.mediaHeld() && r.idle());
+        r.mediaStarted(4000);
+        CHECK(due(r, 4000).empty());
+    }
+    {
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t build = handleOf(askMedia(r, {kFm}, 100));  // 0x315 asked at 130
+        CHECK(due(r, 130 + A::kMediaAnswerMs - 1).empty());
+        const std::vector<std::string> remove = due(r, 130 + A::kMediaAnswerMs);
+        CHECK(remove.size() == 1 && starts(remove[0], "remove 315 "));
+        CHECK(r.check() == AudioRoutes::kRefused && r.takeLost());
+        // Not built yet when the removal is answered: done for now, but its build may still be granted.
+        CHECK(givenBack(r, remove[0], A::kOpErrorAck, 16000, {kFm}).empty() && !r.idle());
+        answer(r, A::kBuildFkt, A::kOpResultAck, build, 17000);  // granted after its removal: removed again
+        const std::vector<std::string> again = due(r, 17000);
+        CHECK(again.size() == 1 && starts(again[0], "remove 315 "));
+        CHECK(givenBack(r, again[0], A::kOpResultAck, 17100, {kFm}).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // its build never answered at all: forgotten 30 s after its sending
+        usable(r, 0);
+        session(r, 50, {kFm});
+        askMedia(r, {kFm}, 100);
+        const std::vector<std::string> remove = due(r, 130 + A::kMediaAnswerMs);
+        CHECK(givenBack(r, remove[0], A::kOpErrorAck, 16000, {kFm}).empty() && !r.idle());
+        CHECK(due(r, 130 + A::kAnswerCapMs - 1).empty() && !r.idle());
+        CHECK(due(r, 130 + A::kAnswerCapMs).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // vmostd never takes the build: its time runs all the same, refused, the phone told
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.mediaStarted(100);
+        due(r, 100);
+        sendTable(r, {kFm}, 130);
+        RouteRequest q;
+        for (uint32_t t = 130; t < 130 + A::kMediaAnswerMs; t += A::kResendMs) {
+            if (r.nextRequest(t, q)) {
+                CHECK(q.fkt == A::kBuildFkt);
+                r.notSent(q, t);
+            }
+        }
+        CHECK(r.check() == AudioRoutes::kUsable);
+        CHECK(due(r, 130 + A::kMediaAnswerMs).empty());  // never sent: nothing to remove
+        CHECK(r.check() == AudioRoutes::kRefused && r.takeLost() && r.idle());
+    }
+    {
+        AudioRoutes r;  // the session ended while the table before 0x315 was read: nothing is asked
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.mediaStarted(100);
+        CHECK(due(r, 100).size() == 1);
+        r.sessionEnded(120);
+        sendTable(r, {kFm}, 150);
+        CHECK(due(r, 150).empty() && r.idle());
+        r.mediaStarted(200);  // a session that ended asks nothing
+        CHECK(due(r, 200 + A::kTableAnswerMs).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // ProcessingAcks give more time, 30 s at most from the sending
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        for (uint32_t t = 10000; t < 130 + A::kAnswerCapMs; t += 10000) {
+            answer(r, A::kBuildFkt, A::kOpProcessingAck, h, t);
+            CHECK(due(r, t).empty());
+        }
+        CHECK(due(r, 130 + A::kAnswerCapMs - 1).empty() && r.check() == AudioRoutes::kUsable);
+        CHECK(has(due(r, 130 + A::kAnswerCapMs), "remove 315 ") && r.check() == AudioRoutes::kRefused);
+    }
+    {
+        AudioRoutes r;  // an iPhone took CarPlay's media route since the session began: this music is not heard
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.mediaStarted(100);
+        due(r, 100);
+        sendTable(r, {A::kMediaConnection}, 150);
+        CHECK(r.check() == AudioRoutes::kUsable && r.takeLost() && due(r, 150).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // the session ended while the route was asked: given back once granted, the source learned
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        r.sessionEnded(200);
+        CHECK(due(r, 200).empty());
+        answer(r, A::kBuildFkt, A::kOpResultAck, h, 3000);
+        CHECK(!r.mediaHeld());
+        const std::vector<std::string> read = due(r, 3000);
+        CHECK(read.size() == 1 && read[0] == "get");
+        sendTable(r, {A::kMediaConnection}, 3050);
+        const std::vector<std::string> back = due(r, 3050);
+        CHECK(back.size() == 1 && starts(back[0], "build 1 "));
+    }
+    {
+        AudioRoutes r;  // the first session's request times out during the second: the second is not paused
+        usable(r, 0);
+        session(r, 50, {kFm});
+        askMedia(r, {kFm}, 100);
+        r.sessionEnded(200);
+        session(r, 1000, {kFm});
+        const std::vector<std::string> remove = due(r, 130 + A::kMediaAnswerMs);
+        CHECK(has(remove, "remove 315 ") && !r.takeLost());
+    }
+    puts(
+        "PASS audio routes, media: refused or silent car refuses what follows, a late grant is removed, "
+        "ProcessingAck gives up to 30 s, a timeout of a session that ended does not pause the next");
+}
+
+// Prompts: 0x31A at each one, kept 1.5 s after it and until its output played it, then given back.
+void checkGuidance() {
+    AudioRoutes r;
+    usable(r, 0);
+    session(r, 500, {kFm});
+    r.guidanceStarted(1000);
+    const std::vector<std::string> build = due(r, 1000);
+    CHECK(build.size() == 1 && starts(build[0], "build 31a "));
+    CHECK(!r.guidanceHeld());
+    answer(r, A::kBuildFkt, A::kOpProcessingAck, handleOf(build[0]), 4500);  // the first one may be slow
+    CHECK(due(r, 1000 + A::kGuidanceAnswerMs).size() <= 1 && r.check() == AudioRoutes::kUsable);
+    answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(build[0]), 6000);
+    CHECK(r.guidanceHeld());
+    due(r, 6000);
+    sendTable(r, {kFm, A::kGuidanceConnection}, 6050);
+    r.guidanceStopped(7000);
+    CHECK(routesDue(r, 7000 + A::kGuidanceTailMs - 1, {kFm, A::kGuidanceConnection}).empty() && r.guidanceHeld());
+    r.guidanceStarted(8000);  // the next prompt within the tail: kept
+    r.guidanceStopped(9000);
+    CHECK(routesDue(r, 8000 + A::kGuidanceTailMs, {kFm, A::kGuidanceConnection}).empty() && r.guidanceHeld());
+    r.guidanceDraining(true);  // its output still plays it: kept
+    CHECK(routesDue(r, 9000 + A::kGuidanceTailMs, {kFm, A::kGuidanceConnection}).empty() && r.guidanceHeld());
+    r.guidanceDraining(false);
+    const std::vector<std::string> back = routesDue(r, 9000 + A::kGuidanceTailMs + 100, {kFm, A::kGuidanceConnection});
+    CHECK(back.size() == 1 && starts(back[0], "remove 31a "));
+    CHECK(!r.guidanceHeld());
+    // A prompt starts and ends while the route is given back: built again afterwards, and given back after it.
+    r.guidanceStarted(10700);
+    r.guidanceStopped(10800);
+    const std::vector<std::string> rebuild = givenBack(r, back[0], A::kOpResultAck, 10900, {kFm});
+    CHECK(rebuild.size() == 1 && starts(rebuild[0], "build 31a "));
+    answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(rebuild[0]), 11000);
+    CHECK(r.guidanceHeld());
+    const std::vector<std::string> release = routesDue(r, 10800 + A::kGuidanceTailMs, {kFm, A::kGuidanceConnection});
+    CHECK(release.size() == 1 && starts(release[0], "remove 31a "));
+    CHECK(givenBack(r, release[0], A::kOpResultAck, 12500, {kFm}).empty() && r.idle());
+    // CarPlay's prompt route held by someone else in the last table: no build, this prompt is not heard.
+    due(r, 13000);
+    sendTable(r, {kFm, A::kGuidanceConnection}, 13000);
+    r.takeGuidanceDropped();
+    r.guidanceStarted(13100);
+    CHECK(routesDue(r, 13100, {kFm, A::kGuidanceConnection}).empty() && !r.guidanceHeld() && r.idle());
+    CHECK(r.takeGuidanceDropped() && !r.takeGuidanceDropped());  // what it left for the output goes
+    r.guidanceStopped(13200);
+    sendTable(r, {kFm}, 14000);
+    // Refused: refused for what follows; the media route of this session is not touched.
+    const uint16_t media = handleOf(askMedia(r, {kFm}, 15000));
+    granted(r, media, 15100, {A::kMediaConnection});
+    r.guidanceStarted(16000);
+    const std::vector<std::string> again = routesDue(r, 16000, {A::kMediaConnection});
+    CHECK(again.size() == 1 && starts(again[0], "build 31a "));
+    answer(r, A::kBuildFkt, A::kOpErrorAck, handleOf(again[0]), 16100);
+    CHECK(r.check() == AudioRoutes::kRefused && r.mediaHeld() && !r.guidanceHeld() && !r.takeLost());
+    puts(
+        "PASS audio routes, guidance: 0x31A per prompt, kept for the next and while it plays, given back 1.5 s after; "
+        "a prompt during the giving back is not stranded");
+}
+
+// A route given back that stays in the table, or whose answer never comes: removed again, 3 requests in all.
+void checkGiveBackChecked() {
+    AudioRoutes r;
+    usable(r, 0);
+    session(r, 50, {kFm});
+    r.guidanceStarted(100);
+    const std::vector<std::string> build = due(r, 100);
+    answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(build[0]), 200);
+    due(r, 200);
+    sendTable(r, {kFm, A::kGuidanceConnection}, 250);
+    r.guidanceStopped(300);
+    const std::vector<std::string> first = routesDue(r, 300 + A::kGuidanceTailMs, {kFm, A::kGuidanceConnection});
+    CHECK(first.size() == 1 && starts(first[0], "remove 31a "));
+    // No answer: the table is read, the route still there, removed again.
+    const uint32_t t1 = 300 + A::kGuidanceTailMs + A::kGiveBackAnswerMs;
+    const std::vector<std::string> read = due(r, t1);
+    CHECK(read.size() == 1 && read[0] == "get");
+    sendTable(r, {kFm, A::kGuidanceConnection}, t1 + 10);
+    const std::vector<std::string> second = due(r, t1 + 10);
+    CHECK(second.size() == 1 && starts(second[0], "remove 31a ") && handleOf(second[0]) != handleOf(first[0]));
+    // Answered, still listed: the third and last.
+    const std::vector<std::string> third =
+        givenBack(r, second[0], A::kOpResultAck, t1 + 100, {kFm, A::kGuidanceConnection});
+    CHECK(third.size() == 1 && starts(third[0], "remove 31a "));
+    // No table at all after it: given up, refused.
+    answer(r, A::kRemoveFkt, A::kOpResultAck, handleOf(third[0]), t1 + 200);
+    due(r, t1 + 200);
+    sendTable(r, {kFm, A::kGuidanceConnection}, t1 + 300);
+    CHECK(r.idle() && r.check() == AudioRoutes::kRefused && !strcmp(r.refusal(), "the car kept CarPlay's sound route"));
+    // No table at all after the last removal: given up, refused all the same.
+    AudioRoutes s;
+    usable(s, 0);
+    session(s, 50, {kFm});
+    s.guidanceStarted(100);
+    const std::vector<std::string> sb = due(s, 100);
+    answer(s, A::kBuildFkt, A::kOpResultAck, handleOf(sb[0]), 200);
+    due(s, 200);
+    sendTable(s, {kFm, A::kGuidanceConnection}, 250);
+    s.guidanceStopped(300);
+    uint32_t t = 300 + A::kGuidanceTailMs;
+    std::vector<std::string> back = routesDue(s, t, {kFm, A::kGuidanceConnection});
+    for (int tries = 0; tries < 3; ++tries) {
+        CHECK(back.size() == 1 && starts(back[0], "remove 31a "));
+        answer(s, A::kRemoveFkt, A::kOpResultAck, handleOf(back[0]), t + 10);
+        CHECK(due(s, t + 10).size() == 1);  // the table asked, never answered
+        t += 10 + 2 * A::kTableAnswerMs;
+        back = due(s, t);
+        if (tries < 2) {
+            CHECK(s.check() == AudioRoutes::kUsable);
+        }
+    }
+    CHECK(s.idle() && s.check() == AudioRoutes::kRefused &&
+          !strcmp(s.refusal(), "the car's ConnectionMaster stopped answering"));
+    puts("PASS audio routes, giving back: the table read after it; still there or unanswered, removed again, 3 tries");
+}
+
+// vmostd did not take a request: it is not done, and is sent again a moment later.
+void checkNotSent() {
+    AudioRoutes r;
+    usable(r, 0);
+    session(r, 50, {kFm});
+    r.guidanceStarted(100);
+    RouteRequest q;
+    CHECK(r.nextRequest(100, q) && q.fkt == A::kBuildFkt);
+    r.notSent(q, 100);
+    CHECK(r.dueInMs(100) > 0 && due(r, 100 + A::kResendMs - 1).empty());
+    const std::vector<std::string> again = due(r, 100 + A::kResendMs);
+    CHECK(again.size() == 1 && starts(again[0], "build 31a ") && handleOf(again[0]) == ((q.data[0] << 8) | q.data[1]));
+    answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(again[0]), 700);
+    CHECK(r.guidanceHeld());
+    // vmostd said no, but the car got it and answers while it waits to go again: it is not sent a second time.
+    AudioRoutes s;
+    usable(s, 0);
+    session(s, 50, {kFm});
+    s.guidanceStarted(100);
+    CHECK(s.nextRequest(100, q) && q.fkt == A::kBuildFkt);
+    s.notSent(q, 100);
+    answer(s, A::kBuildFkt, A::kOpResultAck, static_cast<uint16_t>((q.data[0] << 8) | q.data[1]), 200);
+    CHECK(s.guidanceHeld() && routesDue(s, 100 + A::kResendMs, {kFm, A::kGuidanceConnection}).empty());
+    puts("PASS audio routes, a request vmostd refused: sent again 500 ms later, never taken as done");
+}
+
+// One table read at a time: a read wanted while another is unanswered waits for it, or for its 2 s, without the
+// reader spinning meanwhile (due() checks that nothing is due once what was due is taken).
+void checkOneReadAtATime() {
+    AudioRoutes r;
+    usable(r, 0);
+    session(r, 50, {kFm});
+    r.mediaStarted(100);
+    const std::vector<std::string> snapshot = due(r, 100);  // left unanswered
+    CHECK(snapshot.size() == 1 && snapshot[0] == "get");
+    r.guidanceStarted(150);
+    const std::vector<std::string> build = due(r, 150);
+    CHECK(build.size() == 1 && starts(build[0], "build 31a "));
+    answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(build[0]), 200);  // a read wanted, the snapshot's outstanding
+    CHECK(due(r, 200).empty() && due(r, 100 + A::kTableAnswerMs - 1).empty());
+    const std::vector<std::string> later = due(r, 100 + A::kTableAnswerMs);
+    CHECK(later.size() == 2 && later[0] == "get" && starts(later[1], "build 315 "));  // asked without its snapshot
+    puts("PASS audio routes, one table read at a time, the next one 2 s after an unanswered one");
+}
+
+// The service stops: a route being asked is removed at once, a held one given back once its output is closed.
+void checkClosing() {
+    {
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        granted(r, h, 200, {A::kMediaConnection});
+        r.guidanceStarted(400);
+        const std::vector<std::string> g = due(r, 400);
+        answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(g[0]), 500);
+        CHECK(r.mediaHeld() && r.guidanceHeld());
+        r.outputsClosed(false, false);
+        r.closing(1000);
+        CHECK(!r.mediaHeld() && !r.guidanceHeld());
+        CHECK(routesDue(r, 1000, {A::kMediaConnection, A::kGuidanceConnection})
+                  .empty());  // the outputs still open: nothing given back yet
+        r.outputsClosed(true, true);
+        const std::vector<std::string> back = routesDue(r, 1000, {A::kMediaConnection, A::kGuidanceConnection});
+        CHECK(back.size() == 2 && starts(back[0], "build 1 ") && starts(back[1], "remove 31a "));
+        r.mediaStarted(1100);
+        r.guidanceStarted(1100);
+        CHECK(routesDue(r, 1100, {A::kMediaConnection, A::kGuidanceConnection}).empty());
+        CHECK(givenBack(r, back[0], A::kOpResultAck, 1200, {kFm, A::kGuidanceConnection}).empty() && !r.idle());
+        CHECK(givenBack(r, back[1], A::kOpResultAck, 1300, {kFm}).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // stopped while 0x315 is asked: its removal sent at once, behind the build
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        r.closing(500);
+        const std::vector<std::string> remove = due(r, 500);
+        CHECK(remove.size() == 1 && starts(remove[0], "remove 315 ") && handleOf(remove[0]) != h);
+        answer(r, A::kBuildFkt, A::kOpResultAck, h, 3000);  // the build's late grant: the removal follows it
+        CHECK(!r.mediaHeld());
+        CHECK(givenBack(r, remove[0], A::kOpResultAck, 3100, {kFm}).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // the same, answered out of order: the removal first, then the build's grant
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        r.closing(500);
+        const std::vector<std::string> remove = due(r, 500);
+        CHECK(givenBack(r, remove[0], A::kOpErrorAck, 600, {kFm}).empty() && !r.idle());  // not idle: h may come
+        answer(r, A::kBuildFkt, A::kOpResultAck, h, 3000);
+        const std::vector<std::string> again = due(r, 3000);
+        CHECK(again.size() == 1 && starts(again[0], "remove 315 "));
+        CHECK(givenBack(r, again[0], A::kOpResultAck, 3100, {kFm}).empty() && r.idle());
+    }
+    puts(
+        "PASS audio routes, closing: the outputs closed first, both routes given back, a route being asked removed "
+        "at once, nothing asked after");
+}
+
+// The vMOST link lost with the music held: the phone told, refused, nothing more asked (nothing could be sent).
+void checkLinkLost() {
+    AudioRoutes r;
+    usable(r, 0);
+    session(r, 50, {kFm});
+    const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+    granted(r, h, 200, {A::kMediaConnection});
+    r.linkLost(300);
+    CHECK(r.takeLost() && !r.mediaHeld() && r.check() == AudioRoutes::kRefused &&
+          !strcmp(r.refusal(), "the vMOST link to the car was lost"));
+    const char* why = nullptr;
+    CHECK(!r.sessionAsks(400, why));
+    puts("PASS audio routes, link lost: the phone told for its music, refused for what follows");
+}
+
+// The notes for the service's log (maintenance profile): each step of a grant and its giving back, the tables at the
+// start, at the session and when they change while held; with reporting off, none.
+void checkNotes() {
+    for (int on = 0; on < 2; ++on) {
+        AudioRoutes r;
+        r.setReporting(on != 0);
+        usable(r, 0);
+        session(r, 50, {kFm, kNavOwn});
+        const uint16_t h = handleOf(askMedia(r, {kFm, kNavOwn}, 100));
+        answer(r, A::kBuildFkt, A::kOpProcessingAck, h, 1000);
+        granted(r, h, 2000, {A::kMediaConnection, kNavOwn});
+        sendTable(r, {A::kMediaConnection, kNavOwn}, 2500);  // the same table: not noted again
+        sendTable(r, {A::kMediaConnection}, 3000);
+        r.sessionEnded(4000);
+        const std::vector<std::string> back = due(r, 4000);
+        CHECK(givenBack(r, back[0], A::kOpResultAck, 4500, {kFm}).empty() && r.idle());
+        std::vector<std::string> notes;
+        r.takeEvents(notes);
+        if (!on) {
+            CHECK(notes.empty());
+            continue;
+        }
+        const std::vector<std::string> want = {
+            "table at start: 001 058",
+            "table at session start: 001 058",
+            "asks 0x315 (handle 0xea00)",
+            "build of 0x315 granted after 1870 ms, 1 ProcessingAck",
+            "table changed: 315 058",
+            "0x315 took the place of 0x001",
+            "table changed: 315",
+            "gives back 0x315: builds 0x001 again (handle 0xea01)",
+            "rebuild of 0x001 granted after 500 ms, 0 ProcessingAck",
+            "0x315 gone from the table",
+        };
+        for (size_t i = 0; i < notes.size() || i < want.size(); ++i) {
+            if (i >= notes.size() || i >= want.size() || notes[i] != want[i]) {
+                printf("note %u: got '%s', want '%s'\n", static_cast<unsigned>(i),
+                       i < notes.size() ? notes[i].c_str() : "-", i < want.size() ? want[i].c_str() : "-");
+            }
+        }
+        CHECK(notes == want);
+        r.takeEvents(notes);
+        CHECK(notes.empty());
+    }
+    puts("PASS audio routes, notes for the log: each step with reporting on, none with it off");
+}
+
+// The output that never opened: everything given back, refused, the phone told. A route goes back only once its
+// output is closed.
+void checkOutputFailed() {
+    AudioRoutes r;
+    usable(r, 0);
+    session(r, 50, {kFm});
+    const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+    granted(r, h, 200, {A::kMediaConnection});
+    r.outputsClosed(false, true);
+    r.outputFailed(20000);
+    CHECK(r.check() == AudioRoutes::kRefused && !strcmp(r.refusal(), "the car's sound output did not open"));
+    CHECK(r.takeLost() && !r.mediaHeld());
+    CHECK(routesDue(r, 20000, {A::kMediaConnection}).empty());
+    r.outputsClosed(true, true);
+    const std::vector<std::string> back = routesDue(r, 20100, {A::kMediaConnection});
+    CHECK(back.size() == 1 && starts(back[0], "build 1 "));
+    puts("PASS audio routes, output failed: given back once closed, refused for what follows, the phone told");
+}
+
+}  // namespace
+
+int main() {
+    checkStart();
+    checkMediaRestored();
+    checkMediaRemoved();
+    checkMediaTaken();
+    checkMediaRefused();
+    checkGuidance();
+    checkGiveBackChecked();
+    checkNotSent();
+    checkOneReadAtATime();
+    checkClosing();
+    checkLinkLost();
+    checkOutputFailed();
+    checkNotes();
+    return 0;
+}

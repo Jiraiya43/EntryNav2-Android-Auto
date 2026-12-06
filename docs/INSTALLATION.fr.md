@@ -143,6 +143,11 @@ Si la position bouge toute seule dans Android Auto quand la voiture est arrêté
 le téléphone garde alors son propre GPS au lieu de celui de la voiture. C'est aussi le bon choix pour une voiture sans
 navigation BMW d'usine, qui peut ne pas avoir d'antenne GPS.
 
+La case *Son par Android Auto (expérimental)*, décochée par défaut, fait jouer par la voiture la musique et le guidage
+du téléphone, comme ceux de CarPlay, au lieu du Bluetooth. Le son passe alors sans compression par le même Wi-Fi que
+l'image (environ 1,5 Mbit/s) : la laisser décochée si l'image sans fil rame déjà. Elle n'a pas encore été essayée en
+voiture : voir la [maintenance](MAINTENANCE.md#android-auto-sound-experimental) (en anglais) avant de la cocher.
+
 ## Mettre à jour
 
 ### Par clé USB, sans PC

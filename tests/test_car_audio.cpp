@@ -1,0 +1,768 @@
+// Copyright (c) 2026 Jiraiya43
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Sound through Android Auto on the PC: an output (platform/evo_audio_out.cpp) on tests/fake_libasound.c, then the
+// whole of platform/car_audio.cpp with a fake vMOST port standing for the car's ConnectionMaster and a fake /proc. What
+// is checked: nothing opens before the route is the car's answer, the music plays once it is, it stops at once when
+// another source takes the route, the phone is told, a route goes back only once its output is closed, everything is
+// given back, a lost or refusing link, and the refusal lines.
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+#include "car_audio.hpp"
+#include "evo_audio_out.hpp"
+#include "evo_log.hpp"
+
+#define CHECK(c)                                                 \
+    do {                                                         \
+        if (!(c)) {                                              \
+            fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); \
+            _exit(1);                                            \
+        }                                                        \
+    } while (0)
+
+namespace {
+
+namespace A = evo::audio;
+
+void (*refuseOpens)(const char*, int);
+void (*closeDelay)(int);
+void (*xrunOnce)();
+long long (*count)(const char*, int);
+const int kWritten = 0, kOpens = 1, kOpenNow = 2, kRate = 3, kChannels = 4;
+
+// Polls `what` for up to ms milliseconds.
+template <typename F>
+bool within(unsigned ms, F what) {
+    for (unsigned i = 0; i < ms / 10; ++i) {
+        if (what()) {
+            return true;
+        }
+        usleep(10000);
+    }
+    return what();
+}
+
+std::vector<uint8_t> pcm(unsigned ms, unsigned rate, unsigned channels) {
+    return std::vector<uint8_t>(static_cast<size_t>(rate) * channels * 2 * ms / 1000, 0x11);
+}
+
+void checkOutput() {
+    {
+        evo::EvoAudioOut out("test-media", 1000);
+        CHECK(out.start());
+        out.format(48000, 2);
+        const std::vector<uint8_t> second = pcm(1000, 48000, 2);
+        out.push(second.data(), second.size());
+        out.push(second.data(), second.size());  // 2 s before the route: only the last second waits
+        usleep(150000);
+        CHECK(count("test-media", kOpens) == 0 && count("test-media", kWritten) == 0 && !out.isOpen());
+        CHECK(out.busy(evo::monoMs()));
+        out.allow(true);
+        CHECK(within(2000, [] { return count("test-media", kWritten) == 192000; }));
+        CHECK(count("test-media", kOpenNow) == 1 && count("test-media", kRate) == 48000 && out.isOpen());
+        CHECK(count("test-media", kChannels) == 2);
+        // Played through an underrun the output recovers from.
+        xrunOnce();
+        out.push(second.data(), second.size());
+        CHECK(within(2000, [] { return count("test-media", kWritten) == 2 * 192000; }));
+        CHECK(out.played() == 2 * 192000ULL);
+        // The route goes: closed at once, what waited dropped, nothing opened while it is not ours.
+        out.allow(false);
+        CHECK(within(500, [] { return count("test-media", kOpenNow) == 0; }));
+        CHECK(!out.isOpen());
+        out.push(second.data(), second.size());
+        usleep(200000);
+        CHECK(count("test-media", kOpens) == 1);
+        // A new format closes and opens again at it.
+        out.allow(true);
+        CHECK(within(1000, [] { return count("test-media", kOpenNow) == 1; }));
+        out.format(16000, 1);
+        const std::vector<uint8_t> prompt = pcm(500, 16000, 1);
+        out.push(prompt.data(), prompt.size());
+        CHECK(within(2000, [] { return count("test-media", kRate) == 16000 && count("test-media", kChannels) == 1; }));
+        out.stop();
+        CHECK(count("test-media", kOpenNow) == 0);
+    }
+    {
+        // The music keeps ALSA's start: a short first sound waits for a buffer's worth (200 ms) before playing.
+        evo::EvoAudioOut out("test-music-tail", 1000);
+        CHECK(out.start());
+        out.allow(true);
+        const std::vector<uint8_t> tail = pcm(100, 48000, 2);
+        out.push(tail.data(), tail.size());
+        CHECK(within(1000, [] { return count("test-music-tail", kOpenNow) == 1; }));
+        usleep(300000);
+        CHECK(count("test-music-tail", kWritten) == 0);
+        out.push(tail.data(), tail.size());
+        CHECK(within(1000, [] { return count("test-music-tail", kWritten) == 2 * 19200; }));
+    }
+    {
+        // A prompt that waited more than 1.5 s for its route is not played when the output opens; one that comes
+        // then is.
+        evo::EvoAudioOut out("test-late", 4000, true);
+        CHECK(out.start());
+        out.format(16000, 1);
+        const std::vector<uint8_t> prompt = pcm(300, 16000, 1);
+        out.push(prompt.data(), prompt.size());
+        CHECK(out.busy(evo::monoMs()));
+        usleep((evo::EvoAudioOut::kPromptMaxAgeMs + 200) * 1000);
+        CHECK(!out.busy(evo::monoMs()));  // too old to keep its route
+        out.allow(true);
+        CHECK(within(1000, [] { return count("test-late", kOpenNow) == 1; }));
+        usleep(300000);
+        CHECK(count("test-late", kWritten) == 0);
+        out.push(prompt.data(), prompt.size());
+        CHECK(within(1000, [] { return count("test-late", kWritten) == 9600; }));
+    }
+    {
+        // A prompt's end shorter than ALSA's start threshold plays (started when the output runs dry), then the output
+        // given nothing for 1.5 s closes, and opens again for the next sound.
+        evo::EvoAudioOut out("test-tail", 1000, true);
+        CHECK(out.start());
+        out.allow(true);
+        const std::vector<uint8_t> tail = pcm(100, 48000, 2);
+        out.push(tail.data(), tail.size());
+        CHECK(within(1000, [] { return count("test-tail", kWritten) == 19200; }));
+        CHECK(out.isOpen() && out.busy(evo::monoMs()));
+        CHECK(within(evo::EvoAudioOut::kIdleCloseMs + 600, [] { return count("test-tail", kOpenNow) == 0; }));
+        CHECK(!out.isOpen() && !out.busy(evo::monoMs()));
+        out.push(tail.data(), tail.size());
+        CHECK(within(1000, [] { return count("test-tail", kWritten) == 2 * 19200; }));
+        CHECK(count("test-tail", kOpens) == 2);
+    }
+    {
+        // Held by another player (dshare refuses): tried again every 500 ms, played once free.
+        refuseOpens("test-busy", 3);
+        evo::EvoAudioOut out("test-busy", 1000);
+        CHECK(out.start());
+        out.allow(true);
+        const std::vector<uint8_t> music = pcm(300, 48000, 2);
+        out.push(music.data(), music.size());
+        CHECK(within(3000, [] { return count("test-busy", kWritten) == 57600; }));
+        CHECK(!out.failing(evo::monoMs() + evo::EvoAudioOut::kOpenFailMs + 1));
+    }
+    {
+        // Never free: failing once allowed that long with sound waiting, and not before.
+        refuseOpens("test-never", -1);
+        evo::EvoAudioOut out("test-never", 1000);
+        CHECK(out.start());
+        out.allow(true);
+        const std::vector<uint8_t> music = pcm(300, 48000, 2);
+        out.push(music.data(), music.size());
+        usleep(200000);
+        CHECK(!out.failing(evo::monoMs()));
+        CHECK(out.failing(evo::monoMs() + evo::EvoAudioOut::kOpenFailMs));
+        CHECK(count("test-never", kOpenNow) == 0 && count("test-never", kWritten) == 0);
+    }
+    puts(
+        "PASS car audio, output: opens only with the route, plays what waited and a short tail, closes at once "
+        "without it and after 1.5 s without sound");
+}
+
+// The car's ConnectionMaster, as far as the requests go: what is sent is recorded with the outputs open at that
+// moment; tables come when the test says, or, once the service closes, in pump() with the answers, from a model of
+// the car's table (a build of an entertainment connection takes the place of the one playing).
+class FakePort : public evo::VmostPort {
+public:
+    explicit FakePort(evo::CarAudio& car)
+        : refuseShadow(false),
+          failSends(false),
+          failNext(0),
+          pumps(0),
+          car_(car),
+          shadowOn_(false),
+          shadows_(0),
+          answerInPump_(false),
+          answered_(0) {}
+    int send(evo::VmostMsgOut& m) override {
+        CHECK(m.fblock == A::kConnectionMasterFblock && m.inst == A::kConnectionMasterInstance && m.addr == 0xFFFF);
+        if (failSends || failNext > 0) {
+            failNext -= failNext > 0 ? 1 : 0;
+            return -1;
+        }
+        Sent s;
+        s.fkt = m.fkt;
+        s.op = m.op;
+        s.data.assign(m.data, m.data + m.len);
+        s.mediaOpen = count(evo::kMediaPcm, kOpenNow) != 0;
+        s.guidanceOpen = count(evo::kGuidancePcm, kOpenNow) != 0;
+        sent.push_back(s);
+        return 0;
+    }
+    int shadow(uint8_t fblock, uint8_t inst, bool on) override {
+        CHECK(fblock == A::kConnectionMasterFblock && inst == A::kConnectionMasterInstance);
+        ++shadows_;
+        if (on && refuseShadow) {
+            return -1;
+        }
+        shadowOn_ = on;
+        return 0;
+    }
+    bool linked() override { return !failSends; }  // failSends: vmostd is gone; failNext: it refused, still there
+    void pump(int ms) override {
+        ++pumps;
+        while (answerInPump_ && answered_ < sent.size()) {
+            const Sent s = sent[answered_++];
+            if (s.fkt == A::kTableFkt) {
+                deliverTable();
+                continue;
+            }
+            const uint16_t target = static_cast<uint16_t>((s.data[2] << 8) | s.data[3]);
+            if (s.fkt == A::kBuildFkt) {
+                if (target != A::kGuidanceConnection) {
+                    car.erase(
+                        std::remove_if(car.begin(), car.end(),
+                                       [](uint16_t c) { return c == A::kMediaConnection || A::isEntertainment(c); }),
+                        car.end());
+                }
+                car.push_back(target);
+            } else {
+                car.erase(std::remove(car.begin(), car.end(), target), car.end());
+            }
+            deliver(s.fkt, A::kOpResultAck, std::vector<uint8_t>(s.data.begin(), s.data.begin() + 2));
+        }
+        usleep(static_cast<useconds_t>(ms) * 100);
+    }
+    void deliver(uint16_t fkt, uint32_t op, const std::vector<uint8_t>& data) {
+        evo::VmostMsgView v;
+        v.addr = 0x100;
+        v.fblock = A::kConnectionMasterFblock;
+        v.inst = A::kConnectionMasterInstance;
+        v.fkt = fkt;
+        v.op = op;
+        v.len = static_cast<uint16_t>(data.size());
+        v.data = data.data();
+        CHECK(car_.wants(v));
+        car_.onMessage(v);
+    }
+    void deliverTable() {
+        std::vector<uint8_t> t(2, 0);
+        for (uint16_t c : car) {
+            t.push_back(static_cast<uint8_t>(c >> 8));
+            t.push_back(static_cast<uint8_t>(c));
+            t.push_back(1);
+        }
+        deliver(A::kTableFkt, A::kOpStatus, t);
+    }
+    // The car's table is now this one, and the service is told.
+    void table(std::initializer_list<uint16_t> connections) {
+        car.assign(connections.begin(), connections.end());
+        deliverTable();
+    }
+    // The last request sent, and its connection.
+    uint16_t lastConnection() const { return static_cast<uint16_t>((sent.back().data[2] << 8) | sent.back().data[3]); }
+    void grantLast() {
+        deliver(sent.back().fkt, A::kOpResultAck,
+                std::vector<uint8_t>(sent.back().data.begin(), sent.back().data.begin() + 2));
+    }
+    void refuseLast() {
+        std::vector<uint8_t> e(sent.back().data.begin(), sent.back().data.begin() + 2);
+        e.push_back(0x41);
+        deliver(sent.back().fkt, A::kOpErrorAck, e);
+    }
+    bool lastIsGet() const { return !sent.empty() && sent.back().fkt == A::kTableFkt; }
+
+    struct Sent {
+        uint16_t fkt;
+        uint32_t op;
+        std::vector<uint8_t> data;
+        bool mediaOpen, guidanceOpen;  // the outputs when it was sent
+    };
+    std::vector<Sent> sent;
+    std::vector<uint16_t> car;
+    bool refuseShadow;
+    bool failSends;
+    int failNext;  // that many sends refused by vmostd
+    int pumps;
+    bool shadowOn() const { return shadowOn_; }
+    int shadows() const { return shadows_; }
+    void answerInPump() {
+        answerInPump_ = true;
+        answered_ = sent.size();
+    }
+
+private:
+    evo::CarAudio& car_;
+    bool shadowOn_;
+    int shadows_;
+    bool answerInPump_;
+    size_t answered_;
+};
+
+unsigned g_losses;
+void onLoss(void*) {
+    ++g_losses;
+}
+
+void tick(evo::CarAudio& car, FakePort& port) {
+    car.tick(evo::monoMs(), port);
+}
+
+// CARPLAY.service's condition file, present or not.
+std::string wlanFlag(bool present) {
+    char path[] = "/tmp/entry-car-audio-wlan-XXXXXX";
+    const int fd = mkstemp(path);
+    CHECK(fd >= 0 && close(fd) == 0);
+    if (!present) {
+        CHECK(unlink(path) == 0);
+    }
+    return path;
+}
+
+// A /proc with one process, named as given.
+std::string fakeProc(const char* name) {
+    char dir[] = "/tmp/entry-car-audio-proc-XXXXXX";
+    CHECK(mkdtemp(dir));
+    const std::string pid = std::string(dir) + "/1234";
+    CHECK(mkdir(pid.c_str(), 0700) == 0);
+    FILE* f = fopen((pid + "/comm").c_str(), "w");
+    CHECK(f && fprintf(f, "%s\n", name) > 0 && fclose(f) == 0);
+    return dir;
+}
+
+// A started service whose start check passed, a session that declared the sinks, and the phone's music held on 0x315
+// with FM before it.
+void musicHeld(evo::CarAudio& car, FakePort& port) {
+    CHECK(car.start(onLoss, nullptr));
+    tick(car, port);
+    CHECK(port.lastIsGet());
+    port.table({0x001});
+    CHECK(evo::CarAudio::pathQuery(&car));
+    tick(car, port);
+    port.table({0x001});
+    evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+    const std::vector<uint8_t> music = pcm(300, 48000, 2);
+    evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+    tick(car, port);
+    CHECK(port.lastIsGet());
+    port.table({0x001});
+    tick(car, port);
+    CHECK(port.sent.back().fkt == A::kBuildFkt && port.lastConnection() == A::kMediaConnection);
+    port.grantLast();
+    tick(car, port);
+    port.table({A::kMediaConnection});
+    tick(car, port);
+}
+
+void checkCarAudio() {
+    const std::string noCarPlay = fakeProc("btmbt"), carPlay = fakeProc("CARPLAY"), wifi = wlanFlag(true);
+    // A car without Wi-Fi, so without CarPlay: refused at the start, said once for every session that asks.
+    {
+        evo::CarAudio::setCarForTest(carPlay.c_str(), wlanFlag(false).c_str());
+        evo::CarAudio car;
+        CHECK(!car.start(onLoss, nullptr));
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        CHECK(!evo::CarAudio::pathQuery(&car));
+    }
+    // CARPLAY not running when a session asks: Bluetooth for that session, said once; the next one looks again. A
+    // refusal of the car later is said too.
+    {
+        evo::CarAudio::setCarForTest(noCarPlay.c_str(), wifi.c_str());
+        evo::CarAudio car;
+        FakePort port(car);
+        CHECK(car.start(onLoss, nullptr));
+        tick(car, port);
+        port.table({0x001});
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        evo::CarAudio::setCarForTest(carPlay.c_str(), wifi.c_str());
+        CHECK(evo::CarAudio::pathQuery(&car));
+        tick(car, port);
+        port.table({0x001});
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        const std::vector<uint8_t> music = pcm(100, 48000, 2);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+        tick(car, port);
+        port.table({0x001});
+        tick(car, port);
+        CHECK(port.lastConnection() == A::kMediaConnection);
+        g_losses = 0;
+        port.refuseLast();
+        tick(car, port);
+        CHECK(g_losses == 1 && !evo::CarAudio::pathQuery(&car));
+        car.finish(port);
+    }
+    // The ConnectionMaster never answers: refused after kCheckMs, said why; nothing was built.
+    {
+        evo::CarAudio car;
+        FakePort port(car);
+        CHECK(car.start(onLoss, nullptr));
+        const uint32_t now = evo::monoMs();
+        car.tick(now, port);
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        car.tick(now + A::kCheckMs, port);
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        port.table({0x001});  // too late: refused for the service's life
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        car.finish(port);
+        CHECK(port.sent.size() == 1 && port.sent[0].fkt == A::kTableFkt && !port.shadowOn());
+    }
+    // vmostd refuses the copy of the ConnectionMaster's messages: refused, and never deregistered.
+    {
+        evo::CarAudio car;
+        FakePort port(car);
+        port.refuseShadow = true;
+        CHECK(car.start(onLoss, nullptr));
+        tick(car, port);
+        CHECK(!evo::CarAudio::pathQuery(&car) && port.sent.empty());
+        car.finish(port);
+        CHECK(port.shadows() == 1);
+    }
+    // vmostd refuses a request once: it is not taken as sent, and goes again 500 ms later.
+    {
+        evo::CarAudio car;
+        FakePort port(car);
+        CHECK(car.start(onLoss, nullptr));
+        tick(car, port);
+        port.table({0x001});
+        CHECK(evo::CarAudio::pathQuery(&car));
+        tick(car, port);
+        port.table({0x001});
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        const std::vector<uint8_t> music = pcm(100, 48000, 2);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+        tick(car, port);
+        port.table({0x001});
+        port.failNext = 1;
+        tick(car, port);
+        CHECK(port.lastIsGet());  // the build vmostd did not take
+        const uint32_t refusedAt = evo::monoMs();
+        CHECK(within(1500, [&] {
+            tick(car, port);
+            return port.sent.back().fkt == A::kBuildFkt;
+        }));
+        CHECK(evo::monoMs() - refusedAt >= A::kResendMs - 20 && port.lastConnection() == A::kMediaConnection);
+        port.car.assign(1, A::kMediaConnection);
+        port.grantLast();  // answered: nothing left that the service would wait for at its end
+        port.answerInPump();
+        car.finish(port);
+        CHECK(port.car.empty());
+    }
+    evo::CarAudio car;
+    FakePort port(car);
+    CHECK(car.start(onLoss, nullptr));
+    CHECK(!evo::CarAudio::pathQuery(&car));  // the table not read yet: Bluetooth for this session, nothing said
+    tick(car, port);
+    CHECK(port.shadowOn() && port.sent.size() == 1 && port.sent[0].fkt == A::kTableFkt);
+    port.table({0x001});  // the radio plays
+    CHECK(evo::CarAudio::pathQuery(&car));
+    tick(car, port);
+    CHECK(port.lastIsGet());  // the session's fresh table
+    port.table({0x001});
+    // The phone's music: its stream starts, its first sound asks for the route; nothing plays before the car's yes.
+    evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+    const std::vector<uint8_t> music = pcm(300, 48000, 2);
+    evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+    tick(car, port);
+    CHECK(port.lastIsGet());
+    port.table({0x001});
+    tick(car, port);
+    CHECK(port.sent.back().fkt == A::kBuildFkt && port.lastConnection() == A::kMediaConnection);
+    usleep(200000);
+    CHECK(count(evo::kMediaPcm, kOpens) == 0);
+    port.grantLast();
+    tick(car, port);
+    CHECK(within(2000, [] { return count(evo::kMediaPcm, kWritten) == 57600; }));
+    CHECK(count(evo::kMediaPcm, kRate) == 48000 && count(evo::kMediaPcm, kChannels) == 2);
+    port.table({0x315});  // the radio left: it is the one to build again
+    tick(car, port);
+    // A prompt (configuration 0: 16 kHz mono) over it: its own route and output.
+    evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+    const std::vector<uint8_t> prompt = pcm(400, 16000, 1);
+    evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, prompt.data(), prompt.size(), &car);
+    tick(car, port);
+    CHECK(port.sent.back().fkt == A::kBuildFkt && port.lastConnection() == A::kGuidanceConnection);
+    port.grantLast();
+    tick(car, port);
+    CHECK(within(2000, [] { return count(evo::kGuidancePcm, kWritten) == 12800; }));
+    CHECK(count(evo::kGuidancePcm, kRate) == 16000 && count(evo::kGuidancePcm, kChannels) == 1);
+    // Another source picked in iDrive: the music's output closes, the phone is told once.
+    g_losses = 0;
+    port.table({0x0C7, 0x31A});
+    tick(car, port);
+    CHECK(g_losses == 1);
+    CHECK(within(500, [] { return count(evo::kMediaPcm, kOpenNow) == 0; }));
+    tick(car, port);
+    CHECK(g_losses == 1);
+    // The phone plays again: the route asked again; then the service stops with it and the prompt route held: the
+    // outputs closed first, then both given back, Bluetooth audio (which it replaced this time) built again, the table
+    // read to see them gone, the copy deregistered.
+    evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+    evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+    tick(car, port);
+    port.table({0x0C7, 0x31A});
+    tick(car, port);
+    CHECK(port.lastConnection() == A::kMediaConnection);
+    port.grantLast();
+    tick(car, port);
+    port.table({0x315, 0x31A});
+    tick(car, port);
+    CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
+    const size_t before = port.sent.size();
+    port.answerInPump();
+    car.finish(port);
+    CHECK(port.sent.size() >= before + 3);
+    const FakePort::Sent& rebuild = port.sent[before];
+    const FakePort::Sent& remove = port.sent[before + 1];
+    CHECK(rebuild.fkt == A::kBuildFkt && rebuild.data[2] == 0x00 && rebuild.data[3] == 0xC7);
+    CHECK(remove.fkt == A::kRemoveFkt && remove.data[3] == 0x1A);
+    CHECK(!rebuild.mediaOpen && !rebuild.guidanceOpen && !remove.guidanceOpen);  // closed before they went back
+    CHECK(port.sent.back().fkt == A::kTableFkt);
+    CHECK(port.car == std::vector<uint16_t>(1, 0x0C7));
+    CHECK(!port.shadowOn() && port.shadows() == 2);
+    car.stop();
+    CHECK(count(evo::kMediaPcm, kOpenNow) == 0 && count(evo::kGuidancePcm, kOpenNow) == 0);
+    // A session that ends: its music route goes back only once its output is closed.
+    {
+        evo::CarAudio held;
+        FakePort heldPort(held);
+        musicHeld(held, heldPort);
+        CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
+        held.sessionEnded();
+        CHECK(within(1000, [&] {
+            tick(held, heldPort);
+            return heldPort.sent.back().fkt == A::kBuildFkt;
+        }));
+        CHECK(!heldPort.sent.back().mediaOpen && heldPort.lastConnection() == 0x001);
+        heldPort.car.assign(1, 0x001);  // FM built again in its place
+        heldPort.grantLast();
+        heldPort.answerInPump();
+        held.finish(heldPort);
+        CHECK(heldPort.car == std::vector<uint16_t>(1, 0x001));
+        held.stop();
+    }
+    // The vMOST link lost with the music playing: the output closes at once, the next sessions keep Bluetooth.
+    {
+        evo::CarAudio lost;
+        FakePort lostPort(lost);
+        musicHeld(lost, lostPort);
+        CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
+        g_losses = 0;
+        lost.connectionLost();
+        CHECK(g_losses == 1);  // the phone pauses its music
+        CHECK(within(500, [] { return count(evo::kMediaPcm, kOpenNow) == 0; }));
+        CHECK(!evo::CarAudio::pathQuery(&lost));
+        lost.stop();
+    }
+    // vmostd is gone while the service closes: it does not wait for answers that cannot come, nor on the connection.
+    {
+        evo::CarAudio refusing;
+        FakePort refusingPort(refusing);
+        musicHeld(refusing, refusingPort);
+        CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
+        refusingPort.failSends = true;
+        refusingPort.pumps = 0;
+        closeDelay(100);  // the output's closing takes a moment: the service waits for it, not on the connection
+        const uint32_t start = evo::monoMs();
+        refusing.finish(refusingPort);
+        closeDelay(0);
+        CHECK(evo::monoMs() - start < evo::kCloseWaitMs + 500 && refusingPort.pumps == 0);
+        refusing.stop();
+    }
+    // vmostd refuses a send once while the service closes, the connection still there: tried again, given back.
+    {
+        evo::CarAudio again;
+        FakePort againPort(again);
+        musicHeld(again, againPort);
+        againPort.answerInPump();
+        againPort.failNext = 1;
+        const uint32_t start = evo::monoMs();
+        again.finish(againPort);
+        CHECK(evo::monoMs() - start >= A::kResendMs && againPort.car == std::vector<uint16_t>(1, 0x001));
+        again.stop();
+    }
+    // A new prompt's start drops what the last one left waiting for its route.
+    {
+        evo::CarAudio prompts;
+        FakePort promptsPort(prompts);
+        CHECK(prompts.start(onLoss, nullptr));
+        tick(prompts, promptsPort);
+        promptsPort.table({0x001});
+        CHECK(evo::CarAudio::pathQuery(&prompts));
+        tick(prompts, promptsPort);
+        promptsPort.table({0x001});
+        const long long before = count(evo::kGuidancePcm, kWritten);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &prompts);
+        const std::vector<uint8_t> first = pcm(400, 16000, 1), second = pcm(100, 16000, 1);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, first.data(), first.size(), &prompts);
+        tick(prompts, promptsPort);
+        CHECK(promptsPort.lastConnection() == A::kGuidanceConnection);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStop, 0, nullptr, 0, &prompts);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &prompts);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, second.data(), second.size(), &prompts);
+        promptsPort.grantLast();
+        tick(prompts, promptsPort);
+        CHECK(within(1000, [&] { return count(evo::kGuidancePcm, kWritten) == before + 3200; }));
+        usleep(300000);
+        CHECK(count(evo::kGuidancePcm, kWritten) == before + 3200);
+        promptsPort.answerInPump();
+        prompts.finish(promptsPort);
+        prompts.stop();
+    }
+    // The controller reader has not started 5 s after the service: Bluetooth for that session, said once; the next
+    // session asks again.
+    {
+        evo::CarAudio late;
+        FakePort latePort(late);
+        CHECK(late.start(onLoss, nullptr));
+        CHECK(!evo::CarAudio::pathQuery(&late));
+        usleep((A::kCheckMs + 100) * 1000);
+        CHECK(!evo::CarAudio::pathQuery(&late) && !evo::CarAudio::pathQuery(&late));
+        tick(late, latePort);
+        latePort.table({0x001});
+        CHECK(evo::CarAudio::pathQuery(&late));
+        latePort.answerInPump();
+        late.finish(latePort);
+    }
+}
+
+// The refusal lines: one per service run for the run, one for a reason of a session; nothing while the car's answer
+// is awaited, nothing when it is a yes.
+void checkLines(const char* logPath) {
+    FILE* f = fopen(logPath, "r");
+    CHECK(f);
+    char line[512];
+    unsigned lines = 0;
+    const char* const reasons[] = {
+        "the car has no Wi-Fi, so no BMW CarPlay to take the sound",
+        "BMW's CarPlay program is not running",
+        "the car refused its media route",
+        "the car's ConnectionMaster did not answer",
+        "vmostd refused a copy of the ConnectionMaster's messages",
+        "the vMOST link to the car was lost",
+        "the controller reader's vMOST connection has not started",
+    };
+    unsigned seen[sizeof(reasons) / sizeof(reasons[0])] = {0};
+    while (fgets(line, sizeof(line), f)) {
+        if (strstr(line, "sound through Android Auto refused:")) {
+            ++lines;
+            for (size_t i = 0; i < sizeof(reasons) / sizeof(reasons[0]); ++i) {
+                seen[i] += strstr(line, reasons[i]) ? 1 : 0;
+            }
+        }
+    }
+    fclose(f);
+    for (size_t i = 0; i < sizeof(reasons) / sizeof(reasons[0]); ++i) {
+        if (seen[i] != 1) {
+            fprintf(stderr, "reason seen %u times: %s\n", seen[i], reasons[i]);
+        }
+        CHECK(seen[i] == 1);
+    }
+    CHECK(lines == sizeof(reasons) / sizeof(reasons[0]));
+    puts("PASS car audio: one line says why, once per service and once for a session's reason");
+}
+
+}  // namespace
+
+// The steps logged in the maintenance profile, for a grant and its giving back; without it, not one line.
+void checkDetails() {
+    for (int on = 0; on < 2; ++on) {
+        char path[] = "/tmp/entry-car-audio-details-XXXXXX";
+        const int fd = mkstemp(path);
+        CHECK(fd >= 0);
+        fflush(stdout);
+        const int console = dup(1);
+        CHECK(console >= 0 && dup2(fd, 1) >= 0);
+        {
+            evo::CarAudio car;
+            FakePort port(car);
+            car.keepLogs(on != 0);
+            musicHeld(car, port);
+            CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
+            tick(car, port);
+            car.sessionEnded();
+            CHECK(within(1000, [&] {
+                tick(car, port);
+                return port.sent.back().fkt == A::kBuildFkt;
+            }));
+            port.car.assign(1, 0x001);
+            port.grantLast();
+            port.answerInPump();
+            car.finish(port);
+            car.stop();
+        }
+        fflush(stdout);
+        dup2(console, 1);
+        close(console);
+        FILE* f = fopen(path, "r");
+        CHECK(f);
+        std::string all;
+        char line[512];
+        unsigned lines = 0;
+        while (fgets(line, sizeof(line), f)) {
+            if (strstr(line, "[CarAudio]")) {
+                ++lines;
+                all += line;
+            }
+        }
+        fclose(f);
+        unlink(path);
+        if (!on) {
+            CHECK(lines == 0);
+            continue;
+        }
+        const char* const steps[] = {
+            "table at start: 001",
+            "table at session start: 001",
+            "asks 0x315 (handle 0x",
+            "build of 0x315 granted after ",
+            "0x315 took the place of 0x001",
+            "music output entertainment opened (48000 Hz, 2 ch)",
+            "music output entertainment closed",
+            "gives back 0x315: builds 0x001 again",
+            "rebuild of 0x001 granted after ",
+            "0x315 gone from the table",
+        };
+        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
+            if (all.find(steps[i]) == std::string::npos) {
+                fprintf(stderr, "missing: %s\n--- logged ---\n%s", steps[i], all.c_str());
+            }
+            CHECK(all.find(steps[i]) != std::string::npos);
+        }
+        CHECK(all.find("refused") == std::string::npos && lines < 20);
+    }
+    puts("PASS car audio, maintenance profile: each step of the exchange logged; without it, nothing");
+}
+
+int main(int argc, char** argv) {
+    if (argc != 2) {
+        fprintf(stderr, "usage: test-car-audio <fake-libasound.so>\n");
+        return 2;
+    }
+    void* fake = dlopen(argv[1], RTLD_NOW | RTLD_GLOBAL);
+    CHECK(fake);
+    *reinterpret_cast<void**>(&refuseOpens) = dlsym(fake, "fake_play_refuse");
+    *reinterpret_cast<void**>(&xrunOnce) = dlsym(fake, "fake_play_xrun_once");
+    *reinterpret_cast<void**>(&closeDelay) = dlsym(fake, "fake_play_close_delay");
+    *reinterpret_cast<void**>(&count) = dlsym(fake, "fake_play_count");
+    CHECK(refuseOpens && xrunOnce && count && closeDelay);
+    checkOutput();
+    // The service's lines go to a file for the time of the car's checks.
+    char logPath[] = "/tmp/entry-car-audio-log-XXXXXX";
+    const int logFd = mkstemp(logPath);
+    CHECK(logFd >= 0);
+    fflush(stdout);
+    const int console = dup(1);
+    CHECK(console >= 0 && dup2(logFd, 1) >= 0);
+    checkCarAudio();
+    fflush(stdout);
+    dup2(console, 1);
+    puts(
+        "PASS car audio: Bluetooth until the table is read, music once the car grants 0x315, a prompt on 0x31A, "
+        "stopped and the phone told when another source takes over, outputs closed before the routes go back, all "
+        "given back and checked at the end, a lost or refusing link");
+    checkLines(logPath);
+    unlink(logPath);
+    checkDetails();
+    return 0;
+}

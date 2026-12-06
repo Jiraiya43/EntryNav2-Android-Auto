@@ -475,10 +475,15 @@ void ServiceApp::navStatus(uint16_t msgId, const uint8_t* body, size_t len, void
     evo::kombi::MostHud::onNavStatus(msgId, body, len, &a->kombiMost);  // F-series cluster over MOST
 }
 
+void ServiceApp::audioLoss(void* user) {
+    static_cast<ServiceApp*>(user)->session.postAudioLoss();
+}
+
 void ServiceApp::ended(void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     // No stop()/join here: this callback runs on the AA session thread.
     a->mic.request(false);
+    a->carAudio.sessionEnded();  // what the car gave the phone's sound is given back
     a->kombi.onSessionEnded();
     a->kombiMost.onSessionEnded();
     const bool goodbye = a->session.phoneSaidGoodbye();

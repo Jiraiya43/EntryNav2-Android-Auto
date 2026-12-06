@@ -70,12 +70,14 @@ void setDiscoveryTrim(DiscoveryTrim trim);
 // and the canvas chosen for it; the reference car's when not given. make: the car's and the head unit's maker as
 // iDrive is coded ("MINI"); null keeps "BMW". codedSide: the driver's side as the car is coded, used unless the
 // vehicle file says "side=". codedModel: the car's series as iDrive is coded ("G20"), used unless the vehicle file
-// says "model="; null or invalid keeps "iDrive".
+// says "model="; null or invalid keeps "iDrive". audioOverAa: sound through Android Auto, the car plays the phone's
+// media and guidance itself: the template's media sink (channel 9) and its guidance sink (channel 8) stay as they are,
+// instead of removeMediaChannel and retypeGuidanceSink; false, the default, is the description of every car so far.
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,
                                               const char* softwareVersion, const DisplayPlan& display = DisplayPlan(),
                                               const char* make = nullptr,
                                               DriverPosition codedSide = DriverPosition::kLeft,
-                                              const char* codedModel = nullptr);
+                                              const char* codedModel = nullptr, bool audioOverAa = false);
 
 }  // namespace aa
 

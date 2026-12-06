@@ -218,10 +218,11 @@ void showSettings(bmw::PluginApp* app) {
     app->updateModel(kAutostartModel, autostartOn());
     app->updateModel(kUsbCableModel, usbCableOn());
     app->updateModel(kPhoneGpsModel, phoneGpsOn());
+    app->updateModel(kPhoneAudioModel, phoneAudioOn());
     app->updateModel(kKeepLogsModel, keepLogsOn());
     g_settingsShown = true;
 }
-PendingRestart g_restart;  // a checkbox the service reads at its start (USB cable, phone's GPS) changed while it ran
+PendingRestart g_restart;  // a checkbox the service reads at its start (USB cable, GPS, sound) changed while it ran
 // "Update from USB stick" (hmiapp/update_flow.hpp): a press checks the stick; a second one installs.
 UpdateFlow g_update;
 
@@ -397,6 +398,26 @@ bool onPhoneGpsToggle(void*, const bmw::Parcel&) {
         throw;  // a thread being cancelled
     } catch (...) {
         alog("exception in onPhoneGpsToggle");
+    }
+    return true;
+}
+
+// The phone's sound over the car's Bluetooth, or played by the car as CarPlay's is (experimental,
+// platform/car_audio.hpp). The service decides what it declares to the phone at its start.
+bool onPhoneAudioToggle(void*, const bmw::Parcel&) {
+    try {
+        if (!g_runApp) {
+            return true;
+        }
+        if (!guardedByOverlay("Android Auto sound")) {
+            togglePhoneAudio();
+            restartForSetting("sound");
+        }
+        showSettings(g_runApp);
+    } catch (abi::__forced_unwind&) {
+        throw;  // a thread being cancelled
+    } catch (...) {
+        alog("exception in onPhoneAudioToggle");
     }
     return true;
 }
@@ -669,6 +690,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addAction(self, kActAutostart, &onAutostartToggle);
         addAction(self, kActUsbCable, &onUsbCableToggle);
         addAction(self, kActPhoneGps, &onPhoneGpsToggle);
+        addAction(self, kActPhoneAudio, &onPhoneAudioToggle);
         addAction(self, kActKeepLogs, &onKeepLogsToggle);
         addAction(self, kActCopyLogs, &onCopyLogs);
         addAction(self, kActUpdate, &onUpdate);
@@ -681,9 +703,11 @@ bool appOnInit(bmw::PluginApp* self) {
         writeIdriveCoding();   // the car's keys, brand and driver's side, for the service
         readDriveModePopup();  // only logged here: read again at each driving mode change
         g_touch.set(findTouchSwitch());
-        alog("onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s",
-             static_cast<int>(ok), autostartOn() ? "on" : "off", usbCableOn() ? "on" : "off",
-             phoneGpsOn() ? "on" : "off");
+        alog(
+            "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
+            "Android Auto sound %s",
+            static_cast<int>(ok), autostartOn() ? "on" : "off", usbCableOn() ? "on" : "off",
+            phoneGpsOn() ? "on" : "off", phoneAudioOn() ? "on" : "off");
         g_runApp = self;
         makeRunnable(g_subRunnable, &subscribeRun);
         postRunnable(self, g_subRunnable, 1500);

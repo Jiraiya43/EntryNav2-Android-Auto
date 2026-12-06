@@ -195,7 +195,8 @@ it on one car ([#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues
 <summary><b>Where does the sound go?</b></summary>
 
 Through the car's Bluetooth audio, like any paired phone: pick the phone's Bluetooth source in iDrive if it does not
-come by itself. Sound over Wi-Fi is not done yet ([roadmap](ROADMAP.md)).
+come by itself. An experimental box of the menu, off by default and not yet tried in a car, has the car play it over
+Wi-Fi instead, as CarPlay's ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)).
 
 </details>
 

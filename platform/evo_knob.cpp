@@ -116,7 +116,7 @@ EvoKnob::EvoKnob()
       owned_(false),
       connected_(false),
       fd_(-1),
-      peer_(nullptr),
+      nPeers_(0),
       gets_(0),
       nRegistered_(0),
       nVolRegistered_(0),
@@ -317,9 +317,11 @@ void EvoKnob::observeMedia(const VmostMsgView& m) {
 
 void EvoKnob::onMessage(const VmostMsgView& m) {
     ++messages_;
-    if (peer_ && peer_->wants(m)) {
-        peer_->onMessage(m);
-        return;
+    for (int i = 0; i < nPeers_; ++i) {
+        if (peers_[i]->wants(m)) {
+            peers_[i]->onMessage(m);
+            return;
+        }
     }
     if (m.fblock == kAudioMasterFblock) {  // volume level (copy of what the AudioMaster tells HmiMain3D)
         VolumeLevel level;
@@ -624,8 +626,8 @@ void EvoKnob::run() {
             p.events = POLLIN;
             p.revents = 0;
             int wait = 100;
-            if (peer_) {
-                const int due = peer_->dueInMs(monoMs());
+            for (int i = 0; i < nPeers_; ++i) {
+                const int due = peers_[i]->dueInMs(monoMs());
                 wait = due < wait ? due : wait;
             }
             int r = poll(&p, 1, wait);
@@ -652,15 +654,19 @@ void EvoKnob::run() {
             if (protocol_.olderDue(monoMs())) {
                 readOlderProtocol();
             }
-            if (peer_) {
-                peer_->tick(monoMs(), *this);
+            for (int i = 0; i < nPeers_; ++i) {
+                peers_[i]->tick(monoMs(), *this);
             }
         }
-        if (!linkLost && dropped()) {
-            linkLost = true;
-        }
-        if (peer_ && !linkLost) {
-            peer_->finish(*this);
+        for (int i = 0; i < nPeers_; ++i) {
+            if (!linkLost && dropped()) {  // before the loop, or in a peer's last calls
+                linkLost = true;
+            }
+            if (linkLost) {
+                peers_[i]->connectionLost();
+            } else {
+                peers_[i]->finish(*this);
+            }
         }
         fd_ = -1;
     }

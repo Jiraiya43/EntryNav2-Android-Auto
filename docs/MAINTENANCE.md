@@ -18,6 +18,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's address and the fields the BMW navigation uses on it, learned during guidance ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is learned again at the next BMW guidance; damaged, it is ignored then written again |
 | `kombi-single-maneuver` | Present at start: graph limited to the next maneuver, for a cluster that refuses the full route (see below). Without this file: historical graph |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box) |
+| `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
 | `update-pending` | Present during the few seconds when an update from a USB stick puts its files in place, or after a power cut at that moment: the next update reads it to finish. Do not touch it, except after a reinstallation over SSH, which makes it useless |
@@ -62,6 +63,107 @@ the picture. A request older than two seconds or coming from another process is 
 The service log, in the maintenance profile, writes `double MEDIA: guarded iDrive recall request written`;
 the app writes `double MEDIA` in its log when it handles the request. The gesture was tried in a car on
 the reference G20, an X3 G01, an F20 with the older controller and an F22. NAV and the native CarLife button are not part of this shortcut.
+
+## Android Auto sound (experimental)
+
+Off by default, **tested on PC only**: never tried in a car yet. Ticked, the phone sends its music and its guidance
+prompts over the Android Auto link instead of Bluetooth audio, and the service plays them through the car the way BMW's
+CarPlay plays its own: it asks the car's ConnectionMaster (MOST block `0x03`) for CarPlay's routes, `0x315` for the
+music and `0x31A` for each prompt, then writes the sound to the ALSA outputs CarPlay writes to (`entertainment` and
+`carplay_alt`, `/etc/asound.conf`). Calls stay on Bluetooth. The service reads the box when it starts: changed while
+Android Auto runs, it stops Android Auto and starts it again.
+
+The sound travels over the same 2.4 GHz Wi-Fi link as the picture, uncompressed: about 1.5 Mbit/s for the music
+(48 kHz stereo) and up to 0.8 Mbit/s more during a prompt. That is little for a good link, but it may make a link that
+already lags (see [Wi-Fi quality](#wi-fi-quality)) lag more: with a slow wireless picture, leave the box unticked.
+
+Bluetooth stays the fallback. The phone is offered its sound over Android Auto only when the car has Wi-Fi (BMW's
+CarPlay runs only there), the car's sound library loads, the controller reader runs, the ConnectionMaster has given its
+table at the start of the service without CarPlay's routes in use (an iPhone on CarPlay), the last table read shows
+them still free, and BMW's `CARPLAY` program runs when the session starts; otherwise the session is described as
+without the box. One line of the service log says why, once per start of the service:
+`[CarAudio] sound through Android Auto refused: <reason>; media and guidance over Bluetooth`. A reason that holds for
+one session only (`CARPLAY` not running yet, CarPlay's routes held, the controller reader not started 5 s after the
+service) is said once too, in the same line, without taking the place of the first. For each session, the `[SDR]` line says `dropped channel 9 (media over Bluetooth)` or
+`kept channel 9 (media over Android Auto)`.
+
+With *Keep logs* ticked as well (the `maintenance` file), the service log follows the exchange with the car, one
+`[CarAudio]` line per step; without it, nothing more than the line above. Connection numbers are in hexadecimal.
+
+| Line | When |
+|---|---|
+| `table at start: 001 058`, `table at session start: 001 058` | The ConnectionMaster's table, at the service's start and at each session |
+| `table changed: 315 058` | While a route is held, when the table read every 3 s has changed (not every 3 s) |
+| `asks 0x315 (handle 0xea00)` | A route asked: `0x315` music, `0x31a` prompt |
+| `build of 0x315 granted after 5230 ms, 3 ProcessingAck`, `build of 0x315 refused after 40 ms: ErrorAck 41` | The car's answer, its delay, its `ProcessingAck`s or the bytes of its error |
+| `0x315: no answer 15000 ms after the request, 2 ProcessingAck`, `0x315: vmostd never took the request` | No answer in time |
+| `0x315 took the place of 0x001`, `0x315: what it took the place of is not known (2 entertainment sources left)` | The source the music replaced |
+| `0x315 left the table: another source took it` | Another source picked in iDrive |
+| `gives back 0x315: builds 0x001 again (handle 0xea01)`, `gives back 0x315: removes it (handle 0xea02, try 1 of 3)` | A route given back |
+| `rebuild of 0x001 granted after 480 ms, 0 ProcessingAck`, `removal of 0x315 refused after 30 ms: ErrorAck 41` | Its answer |
+| `0x315 gone from the table`, `0x315 still listed after giving it back`, `0x315: no table after giving it back` | The check that follows |
+| `build of 0x315 given up (handle 0xea00): granted all the same, removed again` | A build answered after it was given up |
+| `vmostd did not take the request (build): again in 500 ms` | A request `vmostd` refused to send |
+| `vMOST link lost: nothing more can be asked` | The link gone |
+| `music output entertainment opened (48000 Hz, 2 ch)`, `music output entertainment closed`, `prompt output carplay_alt opened (16000 Hz, 1 ch)`, `prompt output carplay_alt closed` | An output opened or closed |
+
+During a session the sound never ends or delays Android Auto:
+
+- While a route is held, the ConnectionMaster's table is read every 3 s. Another source picked in iDrive (radio,
+  Bluetooth audio, USB) takes the music's route: once the route has been seen in the table, its leaving it closes the
+  output at once and tells the phone it lost the sound, so it pauses. Playing again on the phone asks for the route
+  again. A music route granted but never listed within 10 s is given back, as below.
+- A route refused or not answered (15 s for the music, 4 s for a prompt; each `ProcessingAck` gives the car that time
+  again, 30 s at most; a request `vmostd` keeps refusing counts from its first try), or an output that does not open
+  within 10 s: what was asked is given back and the session goes on. The music stops and the phone is told it lost the
+  sound; a prompt refused is not heard, nor are the next prompts of the session (the phone is not told: Android Auto
+  has no loss for its prompts alone). The next sessions use Bluetooth until Android Auto is started again. Which
+  `ErrorAck` codes would mean a passing refusal (during a call, an announcement) is not known on this car: every
+  refusal counts.
+- The vMOST link lost: nothing can be sent to the car any more. The outputs close, the phone is told it lost the sound,
+  and the next sessions use Bluetooth; a route the car holds stays built until the driver picks a source in iDrive.
+- A prompt is played at once or not at all: what waited more than 1.5 s for its route (a slow `ProcessingAck`) is
+  dropped when its output opens, and a new prompt drops what the last one left.
+- An output closes as soon as its route goes, and after 1.5 s without sound (music paused), so that the Bluetooth or USB
+  player can open it. A route is given back only once its output is closed.
+- At the end of the session or when Android Auto stops, the entertainment source the music's route took the place of
+  (read from the ConnectionMaster's table; a navigation prompt or an announcement leaving the table meanwhile does not
+  count) is connected again; if it is not known, `0x315` is removed. A prompt's route is given back 1.5 s after the
+  prompt, once its output has played it. A route being asked when Android Auto stops is removed at once, and its
+  build remembered until 30 s after it was sent: granted after its removal (the car answering out of order), it is
+  removed again; Android Auto's stop waits for it, 6 s at most. After each giving back the table is read: a route still
+  listed, or one whose answer never came, is removed again, three requests in all; still listed, or never a table,
+  after the third, sound through Android Auto is refused for what follows.
+
+What it sends on the car's network, all over MOST through `vmostd`, on the controller reader's connection; nothing else,
+and no BMW file is changed:
+
+| Message | When |
+|---|---|
+| Shadow registration of block `0x03` instance `0` (a copy of its messages) | When the service starts; removed when it stops |
+| `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
+| `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts |
+| `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
+| `03.00.053` StartResultAck `[handle][previous connection]` | End: the entertainment source `0x315` took the place of, connected again |
+| `03.00.054` StartResultAck `[handle][03 15]` or `[handle][03 1A]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt; again (3 requests at most) while the table still lists it; again when a build given up is granted late |
+
+The handles are `0xEA00` to `0xEAFF` (CarPlay's are `0xC3nn`). A request `vmostd` does not take is sent again 500 ms
+later, while the connection holds. The sound itself goes to the ALSA outputs, and the phone gets an unsolicited audio focus loss over Android Auto
+when the car takes the sound back.
+
+To be checked in a car first, in this order, car parked:
+
+1. Music: `0x315` granted (`ProcessingAck` then `ResultAck`), its delay, the sound heard, the volume knob acting on it.
+2. Stop Android Auto: the source from before (radio, Bluetooth audio, USB) comes back by itself.
+3. A guidance prompt over the radio, then over the phone's music: its delay, whether the music is lowered under it.
+4. A call during the music: on Bluetooth as before, the music back after it.
+5. Radio picked in iDrive while the phone's music plays: the phone pauses.
+6. Car switched off with the music playing, then started without the phone: the source iDrive takes back.
+7. An iPhone on CarPlay in the same car: CarPlay unchanged.
+8. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
+   empty screen and the cluster may show no source.
+
+To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` then stop and start Android Auto.
 
 ## Logs
 

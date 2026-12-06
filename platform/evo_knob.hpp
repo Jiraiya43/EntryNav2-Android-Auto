@@ -19,8 +19,9 @@
 // stayed filtered out. When CCS35up stays silent, the same plain read is sent for C10 and C20 on E5.01
 // (aa::CcsProtocol, evo_ccs.hpp); a car that answers on CCS35up is sent nothing more.
 //
-// The connection is lent to one other user, the F-series cluster's guidance fields (kombi_most.hpp, VmostPeer): its
-// messages go to it, it ticks on this thread, and it says when it has a call to send, so the wait may be shorter.
+// The connection is lent to other users (VmostPeer), in the order added: the F-series cluster's guidance fields
+// (kombi_most.hpp), and with sound through Android Auto the car's audio routes (car_audio.hpp). Their messages go to
+// them, they tick on this thread, and they say when they have a call to send, so the wait may be shorter.
 #ifndef ENTRY_AAD_PLATFORM_EVO_KNOB_HPP
 #define ENTRY_AAD_PLATFORM_EVO_KNOB_HPP
 
@@ -89,8 +90,15 @@ public:
     bool start(InputMode mode, Callback cb, void* user);
     // The car's coding, read by the iDrive app (controller_layout.hpp): which key each button is. Before start().
     void setCoding(const aa::ControllerCoding& coding);
-    // The other user of the connection (the cluster's MOST guidance fields). Before start().
-    void setPeer(VmostPeer* peer) { peer_ = peer; }
+    // Another user of the connection (VmostPeer), kMaxPeers at most; false beyond. Before start().
+    static const int kMaxPeers = 2;
+    bool addPeer(VmostPeer* peer) {
+        if (!peer || nPeers_ >= kMaxPeers) {
+            return false;
+        }
+        peers_[nPeers_++] = peer;
+        return true;
+    }
     void setOwned(bool owned);  // keys are forwarded only while the Android Auto picture shows
     using VolumeCallback = void (*)(unsigned int, void*);
     void setVolumeCallback(VolumeCallback cb, void* user) {
@@ -152,6 +160,7 @@ private:
     int send(VmostMsgOut& m) override;
     int shadow(uint8_t fblock, uint8_t inst, bool on) override;
     void pump(int ms) override;
+    bool linked() override { return vmost_.linked(); }
 
     static void* threadMain(void* self);
     void run();
@@ -168,7 +177,8 @@ private:
     VmostClient vmost_;
     bool connected_;
     int fd_;
-    VmostPeer* peer_;
+    VmostPeer* peers_[kMaxPeers];
+    int nPeers_;
     unsigned gets_;
     uint8_t registered_[4];
     int nRegistered_;

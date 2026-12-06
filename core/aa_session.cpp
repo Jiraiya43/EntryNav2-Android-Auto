@@ -81,12 +81,14 @@ AASession::AASession()
       carMake_(nullptr),
       codedSide_(DriverPosition::kLeft),
       codedModel_(nullptr),
+      audioPath_(nullptr),
       longestSilenceMs_(0),
       goodbye_(false),
       lastReceivedMs_(0),
       connectedMs_(0),
       givenUp_(false),
       videoReady_(false),
+      audioOverAa_(false),
       projected_(false),
       unreadableInARow_(0),
       sendBroken_(false),
@@ -150,6 +152,16 @@ uint64_t AASession::nowUs() const {
 
 uint64_t AASession::nowMs() const {
     return clock_.fn ? clock_.fn(clock_.user) / 1000 : locationClockMs();
+}
+
+void AASession::setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data) {
+    audioPath_ = query;
+    audio_.fn = cb;
+    audio_.user = user_data;
+}
+
+void AASession::postAudioLoss() {
+    inbox_.postAudioLoss();
 }
 
 void AASession::postTouchEvent(const TouchEventOut& ev) {
@@ -263,6 +275,7 @@ bool AASession::start(int client_fd) {
     tls_.reset();
     inbox_.reset();
     videoReady_ = false;
+    audioOverAa_ = false;
     projected_ = false;
     keyframe_.reset();
     unreadableInARow_ = 0;
@@ -726,6 +739,9 @@ void AASession::sendCarInput() {
     }
     if (batch.keyframe) {
         askKeyframe();
+    }
+    if (batch.audioLoss && audioOverAa_) {
+        sendSealed(channel::kControl, message::audioFocusLoss());  // a failed send ends the session (sendExactly)
     }
     for (size_t i = 0; i < batch.keys.size(); ++i) {
         const CarKey& key = batch.keys[i];

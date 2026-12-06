@@ -34,6 +34,8 @@ Message pingResponse(const Message& request);
 // The head unit's own ping, carrying its clock; the phone answers with a ping response.
 Message pingRequest(uint64_t timestampUs);
 Message audioFocusResponse(uint32_t state);
+// The car takes the sound back by itself (another source chosen in iDrive): LOSS, unsolicited.
+Message audioFocusLoss();
 Message navigationFocusResponse();
 Message byeByeResponse();
 

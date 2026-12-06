@@ -1,0 +1,410 @@
+// Copyright (c) 2026 Jiraiya43
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// One car sound output for sound through Android Auto, on a thread of its own (see evo_audio_out.hpp).
+#include "evo_audio_out.hpp"
+
+#include <dlfcn.h>
+#include <errno.h>
+#include <time.h>
+
+#include <cstring>
+#include <vector>
+
+#include "evo_log.hpp"
+
+namespace evo {
+
+namespace {
+const int kStreamPlayback = 0;          // SND_PCM_STREAM_PLAYBACK
+const int kOpenNonBlocking = 1;         // SND_PCM_NONBLOCK: a write never waits for room that may not come
+const int kFormatS16LE = 2;             // SND_PCM_FORMAT_S16_LE
+const int kAccessRwInterleaved = 3;     // SND_PCM_ACCESS_RW_INTERLEAVED
+const unsigned kLatencyUs = 200000;     // what the car's ALSA keeps ahead of the DSP
+const int kWaitSliceMs = 100;           // the longest a write waits for room: how soon allow(false) or stop() is seen
+const unsigned kGatherMs = 100;         // gathered before playing, and again after the output ran dry
+const unsigned kChunkMs = 20;           // written at a time
+const uint32_t kReopenPauseMs = 500;    // after an open that failed
+const uint32_t kRecoverPauseMs = 1000;  // after a write the output could not recover from
+
+struct timespec monotonicIn(unsigned ms) {
+    struct timespec at;
+    clock_gettime(CLOCK_MONOTONIC, &at);
+    at.tv_sec += ms / 1000;
+    at.tv_nsec += static_cast<long>(ms % 1000) * 1000000L;
+    if (at.tv_nsec >= 1000000000L) {
+        at.tv_sec += 1;
+        at.tv_nsec -= 1000000000L;
+    }
+    return at;
+}
+
+template <typename T>
+bool loadSymbol(void* lib, const char* name, T& out) {
+    void* p = dlsym(lib, name);
+    memcpy(&out, &p, sizeof(p));
+    return p != nullptr;
+}
+}  // namespace
+
+EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts)
+    : name_(pcm),
+      maxMs_(maxMs),
+      prompts_(prompts),
+      lib_(nullptr),
+      started_(false),
+      quit_(false),
+      rate_(48000),
+      channels_(2),
+      allowed_(false),
+      formatChanged_(false),
+      failingSince_(0),
+      played_(0),
+      opened_(false),
+      lastWriteMs_(0),
+      pcm_(nullptr),
+      gathering_(true),
+      gatherFrom_(0),
+      retryAt_(0),
+      open_(nullptr),
+      setParams_(nullptr),
+      writei_(nullptr),
+      wait_(nullptr),
+      recover_(nullptr),
+      close_(nullptr),
+      start_(nullptr) {
+    pthread_mutex_init(&mu_, nullptr);
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);  // the unit's wall clock can jump by hours
+    pthread_cond_init(&cv_, &attr);
+    pthread_condattr_destroy(&attr);
+}
+
+EvoAudioOut::~EvoAudioOut() {
+    stop();
+    if (lib_) {
+        dlclose(lib_);
+    }
+    pthread_cond_destroy(&cv_);
+    pthread_mutex_destroy(&mu_);
+}
+
+bool EvoAudioOut::load() {
+    lib_ = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
+    if (!lib_) {
+        return false;
+    }
+    const bool ok = loadSymbol(lib_, "snd_pcm_open", open_) && loadSymbol(lib_, "snd_pcm_set_params", setParams_) &&
+                    loadSymbol(lib_, "snd_pcm_writei", writei_) && loadSymbol(lib_, "snd_pcm_wait", wait_) &&
+                    loadSymbol(lib_, "snd_pcm_recover", recover_) && loadSymbol(lib_, "snd_pcm_close", close_);
+    if (!ok) {
+        dlclose(lib_);
+        lib_ = nullptr;
+    } else {
+        loadSymbol(lib_, "snd_pcm_start", start_);  // without it, a short tail waits for the next sound
+    }
+    return ok;
+}
+
+bool EvoAudioOut::start() {
+    if (started_) {
+        return true;
+    }
+    if (!lib_ && !load()) {
+        return false;
+    }
+    quit_ = false;
+    if (pthread_create(&thread_, nullptr, threadStub, this) != 0) {
+        return false;
+    }
+    started_ = true;
+    return true;
+}
+
+void EvoAudioOut::stop() {
+    if (!started_) {
+        return;
+    }
+    pthread_mutex_lock(&mu_);
+    quit_ = true;
+    pthread_cond_signal(&cv_);
+    pthread_mutex_unlock(&mu_);
+    pthread_join(thread_, nullptr);
+    started_ = false;
+}
+
+void EvoAudioOut::format(unsigned rate, unsigned channels) {
+    if (!rate || !channels) {
+        return;
+    }
+    pthread_mutex_lock(&mu_);
+    if (rate != rate_ || channels != channels_) {
+        rate_ = rate;
+        channels_ = channels;
+        formatChanged_ = true;
+        queue_.clear();  // sound of the old format would play at the wrong speed
+        arrivals_.clear();
+        pthread_cond_signal(&cv_);
+    }
+    pthread_mutex_unlock(&mu_);
+}
+
+size_t EvoAudioOut::limitBytes() const {
+    return static_cast<size_t>(rate_) * channels_ * 2 * maxMs_ / 1000;
+}
+
+size_t EvoAudioOut::gatherBytes() const {
+    return static_cast<size_t>(rate_) * channels_ * 2 * kGatherMs / 1000;
+}
+
+void EvoAudioOut::push(const uint8_t* pcm, size_t len) {
+    if (!pcm || !len) {
+        return;
+    }
+    const uint32_t now = monoMs();
+    pthread_mutex_lock(&mu_);
+    const size_t frame = channels_ * 2;
+    len -= len % frame;  // whole frames only: a cut one would swap the channels of what follows
+    queue_.insert(queue_.end(), pcm, pcm + len);
+    arrivals_.push_back(std::make_pair(len, now));
+    const size_t limit = limitBytes();
+    if (queue_.size() > limit) {
+        size_t drop = queue_.size() - limit;
+        drop += (frame - drop % frame) % frame;
+        dropFront(drop > queue_.size() ? queue_.size() : drop);
+    }
+    pthread_cond_signal(&cv_);
+    pthread_mutex_unlock(&mu_);
+}
+
+void EvoAudioOut::clear() {
+    pthread_mutex_lock(&mu_);
+    queue_.clear();
+    arrivals_.clear();
+    pthread_mutex_unlock(&mu_);
+}
+
+void EvoAudioOut::dropFront(size_t bytes) {
+    queue_.erase(queue_.begin(), queue_.begin() + static_cast<long>(bytes));
+    while (bytes && !arrivals_.empty()) {
+        const size_t part = arrivals_.front().first < bytes ? arrivals_.front().first : bytes;
+        arrivals_.front().first -= part;
+        bytes -= part;
+        if (!arrivals_.front().first) {
+            arrivals_.pop_front();
+        }
+    }
+}
+
+void EvoAudioOut::dropOld(uint32_t nowMs) {
+    while (!arrivals_.empty() && nowMs - arrivals_.front().second > kPromptMaxAgeMs) {
+        dropFront(arrivals_.front().first);
+    }
+}
+
+void EvoAudioOut::allow(bool on) {
+    pthread_mutex_lock(&mu_);
+    if (allowed_ != on) {
+        allowed_ = on;
+        failingSince_ = 0;
+        if (!on) {
+            queue_.clear();  // the route went: what waited is no longer the sound of now
+            arrivals_.clear();
+        }
+        pthread_cond_signal(&cv_);
+    }
+    pthread_mutex_unlock(&mu_);
+}
+
+bool EvoAudioOut::failing(uint32_t nowMs) {
+    pthread_mutex_lock(&mu_);
+    const bool failed = allowed_ && failingSince_ && nowMs - failingSince_ >= kOpenFailMs;
+    pthread_mutex_unlock(&mu_);
+    return failed;
+}
+
+bool EvoAudioOut::isOpen() {
+    pthread_mutex_lock(&mu_);
+    const bool open = opened_;
+    pthread_mutex_unlock(&mu_);
+    return open;
+}
+
+bool EvoAudioOut::busy(uint32_t nowMs) {
+    pthread_mutex_lock(&mu_);
+    bool waiting = !queue_.empty();
+    if (waiting && prompts_ && !arrivals_.empty()) {
+        waiting = nowMs - arrivals_.back().second <= kPromptMaxAgeMs;  // too old to be played: keeps nothing
+    }
+    const bool b = waiting || (opened_ && nowMs - lastWriteMs_ < kPlayingAfterWriteMs);
+    pthread_mutex_unlock(&mu_);
+    return b;
+}
+
+unsigned long long EvoAudioOut::played() {
+    pthread_mutex_lock(&mu_);
+    const unsigned long long n = played_;
+    pthread_mutex_unlock(&mu_);
+    return n;
+}
+
+void* EvoAudioOut::threadStub(void* arg) {
+    static_cast<EvoAudioOut*>(arg)->loop();
+    return nullptr;
+}
+
+void* EvoAudioOut::openOutput(unsigned rate, unsigned channels) {
+    void* pcm = nullptr;
+    int err = open_(&pcm, name_, kStreamPlayback, kOpenNonBlocking);
+    if (err >= 0) {
+        err = setParams_(pcm, kFormatS16LE, kAccessRwInterleaved, channels, rate, 1, kLatencyUs);
+    }
+    if (err < 0) {
+        if (pcm) {
+            close_(pcm);
+        }
+        return nullptr;
+    }
+    return pcm;
+}
+
+void EvoAudioOut::closeOutput() {
+    if (pcm_) {
+        close_(pcm_);  // non-blocking: what ALSA still holds is dropped, the output is free at once
+        pcm_ = nullptr;
+        pthread_mutex_lock(&mu_);
+        opened_ = false;
+        pthread_mutex_unlock(&mu_);
+    }
+}
+
+void EvoAudioOut::loop() {
+    std::vector<uint8_t> chunk;
+    size_t chunkAt = 0;  // what of chunk is written
+    unsigned frameBytes = 4;
+    for (;;) {
+        pthread_mutex_lock(&mu_);
+        // Something to do: quit, close an output that may no longer play or has been given nothing for a while, or
+        // play what waits.
+        bool idle = false;
+        for (;;) {
+            const bool play = allowed_ && (!queue_.empty() || chunkAt < chunk.size());
+            idle = pcm_ && !play && monoMs() - lastWriteMs_ >= kIdleCloseMs;
+            const bool close = pcm_ && (!allowed_ || formatChanged_ || idle);
+            if (quit_ || close || play) {
+                break;
+            }
+            const struct timespec until = monotonicIn(kWaitSliceMs);
+            pthread_cond_timedwait(&cv_, &mu_, &until);
+        }
+        if (quit_) {
+            pthread_mutex_unlock(&mu_);
+            closeOutput();
+            return;
+        }
+        if (pcm_ && (!allowed_ || formatChanged_ || idle)) {
+            pthread_mutex_unlock(&mu_);  // opened again, at the new format, if it may still play
+            closeOutput();
+            chunk.clear();
+            chunkAt = 0;
+            continue;
+        }
+        if (!pcm_) {
+            const uint32_t now = monoMs();
+            if (retryAt_ && static_cast<int32_t>(now - retryAt_) < 0) {
+                const struct timespec until = monotonicIn(kWaitSliceMs);
+                pthread_cond_timedwait(&cv_, &mu_, &until);
+                pthread_mutex_unlock(&mu_);
+                continue;
+            }
+            const unsigned rate = rate_, channels = channels_;
+            formatChanged_ = false;
+            pthread_mutex_unlock(&mu_);
+            void* pcm = openOutput(rate, channels);
+            pthread_mutex_lock(&mu_);
+            if (!pcm) {
+                retryAt_ = now + kReopenPauseMs;
+                if (!failingSince_) {
+                    failingSince_ = now ? now : 1;
+                }
+            } else {
+                retryAt_ = 0;
+                failingSince_ = 0;
+                opened_ = true;
+                lastWriteMs_ = monoMs();
+                pcm_ = pcm;
+                if (prompts_) {
+                    dropOld(lastWriteMs_);  // a prompt that waited too long for its route is not played late
+                }
+                gathering_ = true;
+                gatherFrom_ = 0;
+                frameBytes = channels * 2;
+                chunk.clear();
+                chunkAt = 0;
+            }
+            pthread_mutex_unlock(&mu_);
+            continue;
+        }
+        if (chunkAt >= chunk.size()) {
+            if (gathering_ && queue_.size() < gatherBytes()) {
+                // Gathered for kGatherMs at most: the end of a prompt plays even when less follows.
+                const uint32_t now = monoMs();
+                gatherFrom_ = gatherFrom_ ? gatherFrom_ : (now ? now : 1);
+                if (now - gatherFrom_ < kGatherMs) {
+                    const struct timespec until = monotonicIn(kChunkMs);
+                    pthread_cond_timedwait(&cv_, &mu_, &until);
+                    pthread_mutex_unlock(&mu_);
+                    continue;
+                }
+            }
+            gathering_ = false;
+            gatherFrom_ = 0;
+            if (queue_.empty()) {
+                gathering_ = true;  // ran dry: gather again before playing on
+                pthread_mutex_unlock(&mu_);
+                continue;
+            }
+            size_t take = static_cast<size_t>(rate_) * channels_ * 2 * kChunkMs / 1000;
+            take = take < queue_.size() ? take : queue_.size();
+            take -= take % frameBytes;
+            chunk.assign(queue_.begin(), queue_.begin() + static_cast<long>(take));
+            dropFront(take);
+            chunkAt = 0;
+        }
+        pthread_mutex_unlock(&mu_);
+        if (chunk.empty()) {
+            continue;
+        }
+        const unsigned long frames = (chunk.size() - chunkAt) / frameBytes;
+        long n = writei_(pcm_, &chunk[chunkAt], frames);
+        if (n > 0) {
+            chunkAt += static_cast<size_t>(n) * frameBytes;
+            pthread_mutex_lock(&mu_);
+            played_ += static_cast<unsigned long long>(n) * frameBytes;
+            lastWriteMs_ = monoMs();
+            const bool dry = chunkAt >= chunk.size() && queue_.empty();
+            pthread_mutex_unlock(&mu_);
+            if (dry && prompts_ && start_) {
+                start_(pcm_);  // a prompt's end: what ALSA holds plays even below its start threshold
+            }
+            continue;
+        }
+        if (n == 0 || n == -EAGAIN) {
+            const int ready = wait_(pcm_, kWaitSliceMs);
+            if (ready >= 0) {
+                continue;  // room, or the slice is over: look at allow() and stop() again
+            }
+            n = ready;  // an underrun or a suspend, reported by the wait
+        }
+        if (recover_(pcm_, static_cast<int>(n), 1) < 0) {
+            closeOutput();
+            chunk.clear();
+            chunkAt = 0;
+            pthread_mutex_lock(&mu_);
+            retryAt_ = monoMs() + kRecoverPauseMs;
+            pthread_mutex_unlock(&mu_);
+        }
+    }
+}
+
+}  // namespace evo

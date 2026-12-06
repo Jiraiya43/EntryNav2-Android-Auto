@@ -352,8 +352,13 @@ int main(int argc, char** argv) {
     evo::EvoKnob knob;
     evo::EvoControl control;
     const bool logsKept = access(evo::contract::kMaintenance, F_OK) == 0;
+    // The menu's "Sound through Android Auto (experimental)" box. Unticked: nothing of car_audio runs.
+    const bool phoneAudio = access(evo::contract::kPhoneAudio, F_OK) == 0;
+    const char* const media = phoneAudio
+                                  ? "media over Android Auto once the car allows it, else the BMW Bluetooth source"
+                                  : "media over the BMW Bluetooth source";
     if (usb) {
-        ELOG("Main", "USB cable: no Bluetooth change, no Wi-Fi, no TCP server; media over the BMW Bluetooth source");
+        ELOG("Main", "USB cable: no Bluetooth change, no Wi-Fi, no TCP server; %s", media);
     } else {
         std::string source;
         if (!evo::loadAccessPoint(app.ap, source)) {
@@ -364,8 +369,8 @@ int main(int argc, char** argv) {
         if (logsKept) {
             app.wifiLink.enable("wlan0");  // the Wi-Fi link's quality goes into them
         }
-        ELOG("Main", "access point read from %s; TCP %s:%u; media over the BMW Bluetooth source", source.c_str(),
-             app.ap.ip.c_str(), static_cast<unsigned>(kAaPort));
+        ELOG("Main", "access point read from %s; TCP %s:%u; %s", source.c_str(), app.ap.ip.c_str(),
+             static_cast<unsigned>(kAaPort), media);
     }
     app.server.setConnectionCallback(evo::ServiceApp::connected, &app);
     app.session.setDisconnectCallback(evo::ServiceApp::ended, &app);
@@ -375,6 +380,13 @@ int main(int argc, char** argv) {
     app.session.setMicRequestCallback(evo::ServiceApp::micRequest, &app);
     app.mic.start(evo::ServiceApp::micData, &app);  // optional: without it the Assistant just hears nothing
     app.session.setNavStatusCallback(evo::ServiceApp::navStatus, &app);
+    if (phoneAudio) {
+        // Each session asks whether the car takes the phone's sound; without the box, never: Bluetooth, as always.
+        app.session.setAudioPath(evo::CarAudio::pathQuery, evo::CarAudio::onAudio, &app.carAudio);
+        if (input == evo::INPUT_OFF) {
+            app.carAudio.refuseStart("the iDrive controller's vMOST reader does not run (--input off)");
+        }
+    }
     app.kombi.attachMost(&app.kombiMost);  // F-series: the cluster's MOST fields, through the controller reader
     app.kombiOffers.open();                // the KOMBI's port as it announces it; unreadable: the G20's 30502
     app.kombi.attachOffers(&app.kombiOffers);
@@ -468,7 +480,11 @@ int main(int argc, char** argv) {
                 fclose(f);
             }
         }
-        knob.setPeer(&app.kombiMost);
+        knob.addPeer(&app.kombiMost);
+        app.carAudio.keepLogs(logsKept);  // the maintenance profile: the exchange with the car step by step
+        if (phoneAudio && app.carAudio.start(evo::ServiceApp::audioLoss, &app)) {
+            knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
+        }
         if (!knob.start(input, evo::ServiceApp::knobEvent, &app)) {
             ELOG("Main", "controller unavailable for this run");
         }
@@ -550,6 +566,7 @@ int main(int argc, char** argv) {
     control.stop();     // state file removed: the iDrive app shows "Android Auto" again
     app.server.stop();  // join the accept thread before stopping its last session
     app.session.stop();
+    app.carAudio.stop();  // after the reader gave the car's routes back (knob.stop) and the session posting to it
     app.video.stop();
     app.kombi.stop();
     evo::kombi::closeBmwGuidance();

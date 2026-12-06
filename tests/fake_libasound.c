@@ -1,8 +1,11 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-/* PC-only stand-in for the HU's libasound.so.2 (tests/test_evo_mic.cpp): the calls platform/evo_mic.cpp makes, on a
- * microphone the test chooses with fake_mic_behave(), and counters it reads back. Built with the soname libasound.so.2:
- * once the test has loaded it, EvoMic's dlopen("libasound.so.2") gets this library, never the PC's own. */
+/* PC-only stand-in for the HU's libasound.so.2: the calls platform/evo_mic.cpp makes, on a microphone the test
+ * chooses with fake_mic_behave() (tests/test_evo_mic.cpp), and those of platform/evo_audio_out.cpp, on outputs that
+ * take every frame but play only once started, as ALSA after snd_pcm_set_params (a whole buffer, 200 ms, written or
+ * snd_pcm_start), refuse to open as many times as fake_play_refuse() says, or report one underrun
+ * (tests/test_car_audio.cpp); with counters each test reads back. Built with the soname libasound.so.2: once the test
+ * has loaded it, the dlopen("libasound.so.2") of the code under test gets this library, never the PC's own. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <pthread.h>
@@ -13,13 +16,30 @@
 
 enum { kSound = 0, kSilent = 1, kBroken = 2 };
 enum { kNonBlocking = 1, kFramesPerMs = 16, kPeriodFrames = 320 };
+enum { kPlayback = 0, kOutputs = 8 };
 
 struct fake_pcm {
     int mode;
     int started;
     long long startMs;
     long long consumed;
+    int output; /* playback: its slot in g_outputs, -1 for a capture */
+    unsigned channels;
+    unsigned rate;
+    int running;       /* playback: started, what is written plays */
+    long long waiting; /* playback: bytes written before the start */
 };
+
+/* Playback outputs by name: bytes played (written once started), opens, open now, the last format. */
+struct fake_output {
+    char name[32];
+    long long written;
+    int opens, openNow, refuse;
+    unsigned rate, channels;
+};
+static struct fake_output g_outputs[kOutputs];
+static int g_xrunOnce;
+static int g_closeDelayMs; /* an output's close takes that long */
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_behaviour = kSound;
@@ -74,15 +94,84 @@ int fake_mic_last_mode(void) {
     return n;
 }
 
-/* The libasound calls, with the PC's own signatures reduced to what EvoMic passes. */
+/* Under g_mu: the output of that name, made on first use; -1 when the table is full. */
+static int outputSlot(const char* name) {
+    for (int i = 0; i < kOutputs; ++i) {
+        if (!strcmp(g_outputs[i].name, name)) {
+            return i;
+        }
+    }
+    for (int i = 0; i < kOutputs; ++i) {
+        if (!g_outputs[i].name[0]) {
+            strncpy(g_outputs[i].name, name, sizeof(g_outputs[i].name) - 1);
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Controls and counters of the outputs: refuse that many opens (-1: every one). */
+void fake_play_refuse(const char* name, int opens) {
+    pthread_mutex_lock(&g_mu);
+    const int i = outputSlot(name);
+    if (i >= 0) {
+        g_outputs[i].refuse = opens;
+    }
+    pthread_mutex_unlock(&g_mu);
+}
+void fake_play_close_delay(int ms) {
+    pthread_mutex_lock(&g_mu);
+    g_closeDelayMs = ms;
+    pthread_mutex_unlock(&g_mu);
+}
+void fake_play_xrun_once(void) {
+    pthread_mutex_lock(&g_mu);
+    g_xrunOnce = 1;
+    pthread_mutex_unlock(&g_mu);
+}
+/* What: 0 bytes written, 1 opens, 2 open now, 3 last rate, 4 last channels. */
+long long fake_play_count(const char* name, int what) {
+    pthread_mutex_lock(&g_mu);
+    const int i = outputSlot(name);
+    long long n = 0;
+    if (i >= 0) {
+        const struct fake_output* o = &g_outputs[i];
+        const long long counts[5] = {o->written, o->opens, o->openNow, (long long)o->rate, (long long)o->channels};
+        n = what >= 0 && what < 5 ? counts[what] : 0;
+    }
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+
+/* The libasound calls, with the PC's own signatures reduced to what EvoMic and EvoAudioOut pass. */
 int snd_pcm_open(void** pcm, const char* name, int stream, int mode) {
-    (void)name;
-    (void)stream;
+    int output = -1;
+    if (stream == kPlayback) {
+        pthread_mutex_lock(&g_mu);
+        output = outputSlot(name);
+        const int refused = output < 0 || g_outputs[output].refuse != 0; /* < 0: every open */
+        if (output >= 0 && g_outputs[output].refuse > 0) {
+            --g_outputs[output].refuse;
+        }
+        pthread_mutex_unlock(&g_mu);
+        if (refused) {
+            return -EINVAL; /* as dshare answers for channels another process holds */
+        }
+    }
     struct fake_pcm* p = calloc(1, sizeof(*p));
     if (!p) {
         return -ENOMEM;
     }
     p->mode = mode;
+    p->output = output;
+    if (output >= 0) {
+        pthread_mutex_lock(&g_mu);
+        ++g_outputs[output].opens;
+        ++g_outputs[output].openNow;
+        pthread_mutex_unlock(&g_mu);
+        *pcm = p;
+        return 0;
+    }
     pthread_mutex_lock(&g_mu);
     ++g_opens;
     ++g_openNow;
@@ -93,14 +182,63 @@ int snd_pcm_open(void** pcm, const char* name, int stream, int mode) {
 }
 int snd_pcm_set_params(void* pcm, int format, int access, unsigned channels, unsigned rate, int resample,
                        unsigned latency) {
-    (void)pcm;
+    struct fake_pcm* p = pcm;
     (void)format;
     (void)access;
-    (void)channels;
-    (void)rate;
     (void)resample;
     (void)latency;
+    p->channels = channels;
+    p->rate = rate;
+    if (p->output >= 0) {
+        pthread_mutex_lock(&g_mu);
+        g_outputs[p->output].rate = rate;
+        g_outputs[p->output].channels = channels;
+        pthread_mutex_unlock(&g_mu);
+    }
     return 0;
+}
+/* Under g_mu: an output starts, what it was given plays. */
+static void startOutput(struct fake_pcm* p) {
+    p->running = 1;
+    g_outputs[p->output].written += p->waiting;
+    p->waiting = 0;
+}
+/* An output takes every frame at once and starts by itself once a buffer (200 ms) waits, as ALSA's start threshold;
+ * but reports one underrun when the test asked for it, which stops it. */
+long snd_pcm_writei(void* pcm, const void* buffer, unsigned long size) {
+    struct fake_pcm* p = pcm;
+    (void)buffer;
+    if (p->output < 0) {
+        return -EBADF;
+    }
+    pthread_mutex_lock(&g_mu);
+    const int xrun = g_xrunOnce;
+    g_xrunOnce = 0;
+    if (xrun) {
+        p->running = 0;
+    } else if (p->running) {
+        g_outputs[p->output].written += (long long)size * p->channels * 2;
+    } else {
+        p->waiting += (long long)size * p->channels * 2;
+        if (p->waiting >= (long long)p->rate * p->channels * 2 / 5) {
+            startOutput(p);
+        }
+    }
+    pthread_mutex_unlock(&g_mu);
+    return xrun ? -EPIPE : (long)size;
+}
+int snd_pcm_start(void* pcm) {
+    struct fake_pcm* p = pcm;
+    if (p->output < 0) {
+        return -EBADF;
+    }
+    pthread_mutex_lock(&g_mu);
+    const int running = p->running;
+    if (!running) {
+        startOutput(p);
+    }
+    pthread_mutex_unlock(&g_mu);
+    return running ? -EBADF : 0; /* -EBADFD in ALSA: not in the PREPARED state */
 }
 long snd_pcm_readi(void* pcm, void* buffer, unsigned long size) {
     struct fake_pcm* p = pcm;
@@ -136,6 +274,9 @@ long snd_pcm_readi(void* pcm, void* buffer, unsigned long size) {
 }
 int snd_pcm_wait(void* pcm, int timeout) {
     struct fake_pcm* p = pcm;
+    if (p->output >= 0) {
+        return 1; /* an output always has room */
+    }
     const long long until = nowMs() + timeout;
     /* Only a running capture with sound wakes the wait before its timeout. */
     while (nowMs() < until) {
@@ -147,15 +288,29 @@ int snd_pcm_wait(void* pcm, int timeout) {
     return 0;
 }
 int snd_pcm_recover(void* pcm, int err, int silent) {
-    (void)pcm;
+    struct fake_pcm* p = pcm;
     (void)silent;
+    if (p->output >= 0) {
+        return 0;
+    }
     return behaviour() == kBroken ? err : 0;
 }
 int snd_pcm_close(void* pcm) {
-    free(pcm);
+    struct fake_pcm* p = pcm;
     pthread_mutex_lock(&g_mu);
-    --g_openNow;
+    const int delay = p->output >= 0 ? g_closeDelayMs : 0;
     pthread_mutex_unlock(&g_mu);
+    if (delay > 0) {
+        sleepMs(delay);
+    }
+    pthread_mutex_lock(&g_mu);
+    if (p->output >= 0) {
+        --g_outputs[p->output].openNow;
+    } else {
+        --g_openNow;
+    }
+    pthread_mutex_unlock(&g_mu);
+    free(pcm);
     return 0;
 }
 const char* snd_strerror(int err) {

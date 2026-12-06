@@ -71,6 +71,9 @@ bool AASession::dispatch(uint8_t channel, const Message& message) {
             break;
         case Route::kAudioStop:
             printf("[AASession] >>> Received AV STOP_INDICATION on Channel %u.\n", channel);
+            if (audioOverAa_ && audio_.fn) {
+                audio_.fn(channel, AudioEvent::kStop, 0, nullptr, 0, audio_.user);
+            }
             break;
         case Route::kInputBinding:
             onInputBinding(channel);
@@ -188,12 +191,14 @@ bool AASession::onTlsHandshake(const Message& message) {
     return true;
 }
 
-// The description of this car: Google's Desktop Head Unit template, adapted by core/sdr_builder.cpp.
+// The description of this car: Google's Desktop Head Unit template, adapted by core/sdr_builder.cpp. Whether the car
+// takes the phone's sound is asked here, once: the phone keeps what it is told for the whole session.
 void AASession::onDiscovery() {
     printf("[AASession] >>> Received ServiceDiscoveryRequest from phone! Sending ServiceDiscoveryResponse...\n");
+    audioOverAa_ = audioPath_ && audioPath_(audio_.user);
     const Message response = message::discoveryResponse(
         buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicleFile_, softwareVersion_, display_,
-                                 carMake_, codedSide_, codedModel_));
+                                 carMake_, codedSide_, codedModel_, audioOverAa_));
     if (sendSealed(channel::kControl, response)) {
         printf("[AASession] >>> Sent ServiceDiscoveryResponse (%u bytes)\n", static_cast<unsigned>(response.size()));
     }
@@ -291,6 +296,10 @@ void AASession::onStart(uint8_t channel, const Message& message) {
     }
     printf("[AASession] >>> AV START_INDICATION on Channel %u (session %u)\n", channel,
            session == kNoField ? 0u : session);
+    if (audioOverAa_ && audio_.fn && channel::isAudioSink(channel)) {
+        const uint32_t config = bodyField(message, 2);  // the index of the configuration the phone took
+        audio_.fn(channel, AudioEvent::kStart, config == kNoField ? 0 : config, nullptr, 0, audio_.user);
+    }
 }
 
 // Media of any channel: counted, video handed to the callbacks, everything acked. The phone counts each media message
@@ -303,8 +312,13 @@ void AASession::onMedia(uint8_t channel, uint16_t id, const Message& message) {
                static_cast<unsigned>(message.size()));
     }
     if (channel::isAudioSink(channel) && id == msg::kMediaData) {
-        // Sound plays over the car's Bluetooth: phone audio is only counted (8-byte timestamp, then s16le PCM).
+        // 8-byte timestamp, then s16le PCM: counted, and played by the car when this session's discovery declared the
+        // sinks (sound through Android Auto); otherwise sound plays over the car's Bluetooth and it is only counted.
         if (message.size() > kTimestampedHeader) {
+            if (audioOverAa_ && audio_.fn) {
+                audio_.fn(channel, AudioEvent::kData, 0, &message[kTimestampedHeader],
+                          message.size() - kTimestampedHeader, audio_.user);
+            }
             uint32_t& count = audioMessages_[channel == channel::kMediaAudio ? 1 : 0];
             ++count;
             if (count <= kAudioLoggedFirst || count % kAudioLogEvery == 0) {

@@ -50,7 +50,7 @@ An item is ticked only with proof in a car: a test on PC is not enough.
 
 | Limit | Cause | Lead |
 |---|---|---|
-| Sound goes through the car's Bluetooth: limited quality, beginnings of voice prompts cut | no sound over Wi-Fi | sound over Wi-Fi |
+| Sound goes through the car's Bluetooth: limited quality, beginnings of voice prompts cut | no sound over Wi-Fi | the *Android Auto sound (experimental)* box, to be tried in a car |
 | Camera opened by its button without park assist: not yet checked that Android Auto leaves it the screen | park assist is followed (`sensors.PDCStatus`, since 0.13.0-rc.3), not the camera alone | number of the camera's screen, noted in `app.log` |
 | During a call, the controller also acts on iDrive's call screen | same as above | read the screen iDrive shows |
 | G-series head-up display: the arrow does not come back after a speed limit is shown, and stays hidden beyond 1.6 km | the cluster's behavior | to be studied |
@@ -64,7 +64,7 @@ An item is ticked only with proof in a car: a test on PC is not enough.
 
 | Topic | Status |
 |---|---|
-| Sound over Wi-Fi instead of Bluetooth | paused |
+| Sound over Wi-Fi instead of Bluetooth | experimental box, off by default, tested on PC only ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)) |
 | Screen shown by iDrive read directly (alerts, camera, calls) | screen numbers noted in `app.log` since 0.13.0-rc.3 |
 | Compass sent to the phone (map oriented when stopped) | idea |
 | Dashboard favorite button that opens Android Auto | idea |

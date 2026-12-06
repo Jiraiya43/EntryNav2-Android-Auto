@@ -198,7 +198,9 @@ téléphone l'a aussi empêché sur une voiture ([#137](https://github.com/Jirai
 <summary><b>Par où passe le son ?</b></summary>
 
 Par l'audio Bluetooth de la voiture, comme pour tout téléphone appairé : choisir la source Bluetooth du téléphone dans
-l'iDrive si elle ne vient pas toute seule. Le son par le Wi-Fi n'est pas encore fait ([feuille de route](ROADMAP.md)).
+l'iDrive si elle ne vient pas toute seule. Une case expérimentale du menu, décochée par défaut et pas encore essayée en
+voiture, le fait passer par le Wi-Fi, comme celui de CarPlay ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental),
+en anglais).
 
 </details>
 

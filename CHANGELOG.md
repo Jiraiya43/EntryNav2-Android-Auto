@@ -12,6 +12,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Added
+
+- Android Auto menu: an *Android Auto sound (experimental)* box, off by default. Ticked, the phone sends its music and guidance prompts over the Android Auto link, and the car plays them the way BMW's CarPlay plays its own: the service asks the car's ConnectionMaster (MOST) for CarPlay's routes, `0x315` for the music and `0x31A` for each prompt, and writes the sound to CarPlay's ALSA outputs. Bluetooth stays the fallback: without Wi-Fi and BMW's CarPlay program, the car's sound library, or a ConnectionMaster that answers with CarPlay's routes free, the session keeps the sound on Bluetooth and one log line says why. The sound never ends a session: a route the car refuses or takes back for another source mutes it and pauses the phone. At the end, the entertainment source the music replaced is connected again, and the table is read to check each route is gone. Calls stay on Bluetooth. The sound travels uncompressed over the same Wi-Fi as the picture (about 1.5 Mbit/s): best left unticked where the wireless picture already lags. What is sent on the car's network is listed in [maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental); with *Keep logs* ticked, the service log follows that exchange step by step (`[CarAudio]` lines). Tested on PC only, never tried in a car.
+
 ### Changed
 
 - The project is now in English: documentation, contribution guide, templates and commit titles. This changelog and the installation guide are the references; [README.fr.md](README.fr.md) and [docs/INSTALLATION.fr.md](docs/INSTALLATION.fr.md) are French translations, and [CHANGELOG.fr.md](CHANGELOG.fr.md) keeps the French changelog up to 0.13.0-rc.19. Pull requests no longer edit the changelog: the maintainer writes the entry.

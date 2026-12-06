@@ -130,13 +130,14 @@ void setVmostForTest(const char* socketPath, const char* library);
 // The controller reader's connection, lent to another user of the bus (the cluster's guidance fields,
 // platform/kombi_most.hpp): the service keeps a single vmostd connection, on the controller reader's thread.
 // Once the library has dropped the connection, send and shadow return VmostClient::kNotConnected without writing
-// anything, pump returns at once, and the reader stops before its next turn without calling finish.
+// anything, pump returns at once, and the reader stops before its next turn: connectionLost instead of finish.
 class VmostPort {
 public:
     virtual ~VmostPort() {}
     virtual int send(VmostMsgOut& m) = 0;  // 0: handed to vmostd
     virtual int shadow(uint8_t fblock, uint8_t inst, bool on) = 0;
-    virtual void pump(int ms) = 0;  // reads what arrives for that long; only when the reader is closing
+    virtual void pump(int ms) = 0;          // reads what arrives for that long; only when the reader is closing
+    virtual bool linked() { return true; }  // the connection still holds (a refused send may be tried again)
 };
 
 // That other user. All calls on the controller reader's thread.
@@ -148,6 +149,7 @@ public:
     virtual int dueInMs(uint32_t nowMs) const = 0;  // how soon tick() has work; the reader waits 100 ms at most
     virtual void tick(uint32_t nowMs, VmostPort& port) = 0;
     virtual void finish(VmostPort& port) = 0;  // the connection closes right after
+    virtual void connectionLost() {}           // instead of finish: the connection is gone, nothing can be sent
 };
 
 }  // namespace evo

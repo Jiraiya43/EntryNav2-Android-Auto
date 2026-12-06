@@ -37,6 +37,11 @@ using MicRequestCallback = void (*)(bool, void*);
 using NavStatusCallback = void (*)(uint16_t, const uint8_t*, size_t, void*);
 // A monotonic clock in microseconds, read on the session thread (setClock).
 using MonotonicClock = uint64_t (*)(void*);
+// Sound through Android Auto: what the phone does on one of its audio streams (AudioEvent, aa_protocol.hpp).
+using AudioCallback = void (*)(uint8_t channel, AudioEvent event, uint32_t config, const uint8_t* pcm, size_t len,
+                               void* user);
+// Asked once per session, at its service discovery: true when the car takes the phone's sound itself.
+using AudioPathQuery = bool (*)(void*);
 
 class AASession {
 public:
@@ -71,6 +76,10 @@ public:
     // (the phone's silence and our pings, the TLS deadline, keyframe requests, the car location's age, the timestamps
     // it sends). While it waits for the phone, the session then looks at it every lookMs instead of once a second.
     void setClock(MonotonicClock clock, void* user_data, int lookMs);
+    // Sound through Android Auto. Without a query, or when it says no, the discovery keeps media and guidance on the
+    // car's Bluetooth and the phone's audio streams only count; with its yes, the media and guidance sinks are
+    // declared and their streams go to the callback.
+    void setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data = nullptr);
     void setTouchForwarding(bool on) { inbox_.setTouchForwarding(on); }  // on by default; keys go either way
     // The file holding the car's model, year, side and fuel (SdrIdentity::loadVehicleFile), read at each service
     // discovery; kept as given, so it must outlive the session. None by default: the default car.
@@ -102,6 +111,9 @@ public:
     void postCarLocation(const CarLocation& location);
     // Car microphone PCM, 16 kHz mono S16LE: sent while the phone keeps the microphone open, dropped otherwise.
     void postMicData(const uint8_t* pcm, size_t len);
+    // Sound through Android Auto: the car took the sound back (another source chosen in iDrive), the phone is told it
+    // lost the audio focus and pauses its media. Any thread; nothing is sent in a session that kept Bluetooth.
+    void postAudioLoss();
 
 private:
     template <typename Fn>
@@ -181,11 +193,13 @@ private:
     Callback<NavStatusCallback> navigation_;
     Callback<MonotonicClock> clock_;
     int lookMs_;  // the longest wait on the phone's socket before the clock is read again
+    Callback<AudioCallback> audio_;
     const char* vehicleFile_;
     const char* softwareVersion_;
     const char* carMake_;
     DriverPosition codedSide_;
     const char* codedModel_;
+    AudioPathQuery audioPath_;
     DisplayPlan display_;
 
     CarInbox inbox_;
@@ -197,8 +211,9 @@ private:
     bool givenUp_;             // giveUp() was called
     TlsClient tls_;
     MessageAssembler assembler_;
-    bool videoReady_;  // the phone set the video channel up: a focus can go
-    bool projected_;   // the last video focus sent was FOCUSED
+    bool videoReady_;   // the phone set the video channel up: a focus can go
+    bool audioOverAa_;  // this session's discovery declared the media and guidance sinks (sound through Android Auto)
+    bool projected_;    // the last video focus sent was FOCUSED
     KeyframeRequest keyframe_;
     unsigned unreadableInARow_;    // encrypted frames that did not decrypt since the last one that did
     bool sendBroken_;              // a send failed: nothing more goes out, the session ends (sendExactly)

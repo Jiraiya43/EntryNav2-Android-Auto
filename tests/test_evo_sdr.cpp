@@ -462,6 +462,19 @@ int main() {
                                        aa::DriverPosition::kLeft, "G2;0") == unversioned);
     CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, nullptr) == unversioned);
+    // Sound through Android Auto (the menu's box, once the car allows it): the media channel kept and the prompts left
+    // as GUIDANCE, so that the phone sends both over the link; without it, channel 9 dropped and the prompts declared
+    // as system sound (both over the car's Bluetooth), the very bytes of before.
+    const std::vector<uint8_t> overAa = aa::buildCarServiceDiscovery(
+        kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr, aa::DriverPosition::kLeft, nullptr, true);
+    std::vector<uint8_t> mediaService, guidanceService, sink;
+    CHECK(service(overAa, 9, mediaService) && sub(mediaService, 3, sink) && value(sink, 2) == 3);
+    CHECK(service(overAa, 8, guidanceService) && sub(guidanceService, 3, sink) && value(sink, 2) == 1);
+    CHECK(!service(unversioned, 9, mediaService) && service(unversioned, 8, guidanceService) &&
+          sub(guidanceService, 3, sink) && value(sink, 2) == 2);
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+                                       aa::DriverPosition::kLeft, nullptr, false) == unversioned);
+    puts("PASS sound through Android Auto: channel 9 kept and the prompts as GUIDANCE only when the car takes them");
     puts(
         "PASS capteurs AA : modele DHU reduit a NIGHT_MODE + DRIVING_STATUS (le telephone garde son GPS), canal 9 "
         "toujours retire par le coeur, autres canaux identiques, fichier voiture (modele, annee, cote, carburant), "

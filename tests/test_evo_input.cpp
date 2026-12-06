@@ -100,7 +100,8 @@ static size_t countOf(const std::string& s, const char* part) {
 }
 
 // What the F-series cluster's guidance fields do on the reader's connection (kombi_most.cpp): three copies asked in a
-// row at its first tick (MostHud::shadowAll), given back at the end (MostHud::unshadow).
+// row at its first tick (MostHud::shadowAll), given back at the end (MostHud::unshadow). Told when the connection is
+// lost instead, as the car's sound routes are (car_audio.cpp): it says so on the child's output.
 class CopyingPeer : public evo::VmostPeer {
 public:
     CopyingPeer() : ticks_(0) {}
@@ -118,6 +119,10 @@ public:
         port.shadow(0x52, 0x00, false);
         port.shadow(0x82, 0x00, false);
         port.shadow(0x02, 0x00, false);
+    }
+    void connectionLost() override {
+        printf("peer: connection lost\n");
+        fflush(stdout);
     }
 
 private:
@@ -160,7 +165,7 @@ static int runReader(const LinkCase& c, const char* lib, const std::string& sock
         {
             evo::EvoKnob knob;
             if (c.peer) {
-                knob.setPeer(&peer);
+                knob.addPeer(&peer);
             }
             if (!knob.start(evo::INPUT_OBSERVE, &ignoreKey, nullptr)) {
                 code = 3;
@@ -217,6 +222,7 @@ static void vmostLinkLost(const char* lib) {
         const size_t left = l.find("vmostd leaves");
         const bool ok = WIFEXITED(status) && WEXITSTATUS(status) == 0 && left != std::string::npos &&
                         countOf(l.substr(0, left), "send ") == 8 && l.find(c.shows) != std::string::npos &&
+                        (!c.peer || countOf(readText(out), "peer: connection lost\n") == 1) &&
                         countOf(l, "disconnect\n") == 1 && countOf(l.substr(left), "deregister") == 0 &&
                         countOf(l.substr(left), "register 82.00") == 0;
         if (!ok) {

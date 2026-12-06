@@ -1779,6 +1779,180 @@ std::string deferredFocusOnSetup() {
     return std::string();
 }
 
+// Sound through Android Auto (platform/car_audio.cpp): the car's answer at the discovery decides what the phone is
+// told. With its yes, channel 9 is declared and the prompts stay GUIDANCE; the two streams reach the callback (START
+// with the configuration the phone took, the PCM without its timestamp, STOP), and a loss posted by the car reaches the
+// phone as an unsolicited AudioFocusNotification LOSS. With its no, or without the box (no query): the description of
+// before, nothing reaches the callback, a posted loss sends nothing. Kept out of the golden. An empty verdict: passed.
+bool g_carTakesSound;
+bool carTakesSound(void*) {
+    return g_carTakesSound;
+}
+void onSound(uint8_t channel, aa::AudioEvent ev, uint32_t config, const uint8_t* pcm, size_t len, void*) {
+    const char* what = ev == aa::AudioEvent::kStart ? "start" : ev == aa::AudioEvent::kStop ? "stop" : "data";
+    event(format("sound ch=%u %s config=%u ", channel, what, config) + (len ? hex(pcm, len) : std::string("-")));
+}
+
+// The channels a description declares, and the audio type of each one's media sink (0 without one).
+bool declared(const std::string& line, std::vector<unsigned>& channels, std::vector<unsigned>& audioTypes) {
+    const size_t at = line.find(" 0006 ");
+    if (line.compare(0, 14, "hu ch=0 fl=0b ") != 0 || at == std::string::npos) {
+        return false;
+    }
+    Bytes b;
+    for (size_t i = at + 6; i + 1 < line.size(); i += 2) {
+        b.push_back(static_cast<uint8_t>(strtoul(line.substr(i, 2).c_str(), nullptr, 16)));
+    }
+    // Varint and length-delimited fields only, as Google's template holds.
+    struct Reader {
+        const Bytes& b;
+        size_t i, end;
+        bool varint(uint64_t& v) {
+            v = 0;
+            for (int shift = 0; i < end && shift < 64; shift += 7) {
+                const uint8_t c = b[i++];
+                v |= static_cast<uint64_t>(c & 0x7f) << shift;
+                if (!(c & 0x80)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        // The next field: its number, and its value or its bytes [from, to).
+        bool next(unsigned& number, uint64_t& value, size_t& from, size_t& to) {
+            uint64_t key = 0;
+            if (i >= end || !varint(key) || ((key & 7) != 0 && (key & 7) != 2)) {
+                return false;
+            }
+            number = static_cast<unsigned>(key >> 3);
+            if ((key & 7) == 0) {
+                return varint(value);
+            }
+            uint64_t len = 0;
+            if (!varint(len) || len > end - i) {
+                return false;
+            }
+            from = i;
+            to = i + static_cast<size_t>(len);
+            i = to;
+            return true;
+        }
+    };
+    channels.clear();
+    audioTypes.clear();
+    Reader top = {b, 0, b.size()};
+    unsigned number = 0;
+    uint64_t value = 0;
+    size_t from = 0, to = 0;
+    while (top.next(number, value, from, to)) {
+        if (number != 1) {
+            continue;
+        }
+        Reader service = {b, from, to};
+        unsigned id = 0, type = 0;
+        while (service.next(number, value, from, to)) {
+            if (number == 1) {
+                id = static_cast<unsigned>(value);
+            } else if (number == 3) {
+                Reader sink = {b, from, to};
+                while (sink.next(number, value, from, to)) {
+                    type = number == 2 ? static_cast<unsigned>(value) : type;
+                }
+            }
+        }
+        channels.push_back(id);
+        audioTypes.push_back(type);
+    }
+    return !channels.empty();
+}
+
+unsigned audioTypeOf(const std::vector<unsigned>& channels, const std::vector<unsigned>& types, unsigned channel) {
+    for (size_t i = 0; i < channels.size(); ++i) {
+        if (channels[i] == channel) {
+            return types[i];
+        }
+    }
+    return ~0u;  // not declared
+}
+
+std::string phoneSound() {
+    std::string description[3];  // without the box, the car's no, its yes
+    std::vector<std::string> sounds[3];
+    bool lossSent[3] = {false, false, false};
+    for (int run = 0; run < 3; ++run) {
+        g_carTakesSound = run == 2;
+        std::vector<std::string> log;
+        Link link;
+        if (run > 0) {
+            link.session.setAudioPath(carTakesSound, onSound, nullptr);
+        }
+        Phone phone(link.phoneFd, log);
+        phone.handshake();
+        phone.discover();
+        for (size_t i = 0; i < log.size(); ++i) {
+            description[run] = log[i].find(" 0006 ") != std::string::npos ? log[i] : description[run];
+        }
+        takeEvents();
+        phone.send(8, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 0x08}));
+        phone.send(9, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 0x09}));
+        phone.send(8, kSealed, bytes({0x80, 0x00, 0x08, 0x01}));
+        phone.send(9, kSealed, bytes({0x80, 0x00, 0x08, 0x03}));
+        phone.send(8, kSealed, bytes({0x80, 0x01, 0x08, 0x07, 0x10, 0x01}));  // a prompt at configuration 1
+        phone.send(8, kSealed, bytes({0x00, 0x00, 0, 0, 0, 0, 0, 0, 0x30, 0x39, 0x11, 0x22, 0x33, 0x44}));
+        phone.send(8, kSealed, bytes({0x80, 0x02}));
+        phone.send(9, kSealed, bytes({0x80, 0x01, 0x08, 0x08}));  // the music, no configuration given
+        phone.send(9, kSealed, bytes({0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 1}) + counting(8, 0));
+        phone.send(9, kSealed, bytes({0x80, 0x02}));
+        phone.settle();
+        const std::vector<std::string> events = takeEvents();
+        for (size_t i = 0; i < events.size(); ++i) {
+            if (events[i].compare(0, 6, "sound ") == 0) {
+                sounds[run].push_back(events[i]);
+            }
+        }
+        const size_t from = log.size();
+        link.session.postAudioLoss();
+        phone.settle();
+        for (size_t i = from; i < log.size(); ++i) {
+            lossSent[run] = lossSent[run] || log[i] == "hu ch=0 fl=0b 0013 08031001";
+        }
+        phone.leave();
+        if (!waitEnded(link.session)) {
+            return format("run %d: the session did not end", run);
+        }
+    }
+    std::vector<unsigned> channels, types;
+    if (description[0].empty() || description[1] != description[0]) {
+        return "the car's no changed the description of a session without the box";
+    }
+    if (!declared(description[0], channels, types) || audioTypeOf(channels, types, 9) != ~0u ||
+        audioTypeOf(channels, types, 8) != 2) {
+        return "without the box: channel 9 declared or the prompts not system sound: " + description[0];
+    }
+    if (!declared(description[2], channels, types) || audioTypeOf(channels, types, 9) != 3 ||
+        audioTypeOf(channels, types, 8) != 1) {
+        return "with the car's yes: channel 9 missing or the prompts not GUIDANCE: " + description[2];
+    }
+    if (!sounds[0].empty() || !sounds[1].empty() || lossSent[0] || lossSent[1]) {
+        return "a session on Bluetooth reached the sound callback or told the phone of a loss";
+    }
+    const std::vector<std::string> want = {
+        "sound ch=8 start config=1 -", "sound ch=8 data config=0 11223344",         "sound ch=8 stop config=0 -",
+        "sound ch=9 start config=0 -", "sound ch=9 data config=0 0001020304050607", "sound ch=9 stop config=0 -",
+    };
+    if (sounds[2] != want) {
+        std::string got;
+        for (size_t i = 0; i < sounds[2].size(); ++i) {
+            got += (i ? " | " : "") + sounds[2][i];
+        }
+        return "with the car's yes, the callback got: " + got;
+    }
+    if (!lossSent[2]) {
+        return "with the car's yes, a posted loss did not reach the phone as AudioFocusNotification LOSS";
+    }
+    return std::string();
+}
+
 void timedOut(int) {
     static const char msg[] = "FAIL test-session-phone: no progress\n";
     ssize_t w = write(2, msg, sizeof(msg) - 1);
@@ -1867,6 +2041,8 @@ int main(int argc, char** argv) {
     const std::string plainLogged = writing ? std::string() : plainAfterTls();
     takeEvents();
     const std::string deferredFocus = writing ? std::string() : deferredFocusOnSetup();
+    takeEvents();
+    const std::string sound = writing ? std::string() : phoneSound();
     takeEvents();
     const bool oversized = writing || streamVideo(2);
     fflush(stdout);
@@ -1973,5 +2149,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     puts("PASS session, deferred video focus: flushed on video setup without needing a later wake");
+    if (!sound.empty()) {
+        printf("FAIL session, sound through Android Auto: %s\n", sound.c_str());
+        return 1;
+    }
+    puts("PASS session, sound through Android Auto: declared and played only with the car's yes, the loss told");
     return 0;
 }

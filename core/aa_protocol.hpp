@@ -20,7 +20,7 @@ const uint8_t kInputDisplay1 = 5;
 const uint8_t kVideo = 6;  // the main display, the only picture shown
 const uint8_t kInput = 7;  // touchscreen and keys of the main display
 const uint8_t kGuidanceAudio = 8;
-const uint8_t kMediaAudio = 9;  // removed from the discovery: media plays over the car's Bluetooth
+const uint8_t kMediaAudio = 9;  // removed from the discovery, unless the car plays the phone's sound itself
 const uint8_t kNavigation = 10;
 const uint8_t kMediaStatus = 12;
 const uint8_t kMicrophone = 14;
@@ -141,6 +141,11 @@ const uint32_t kAudioLoss = 3;
 // Navigation focus granted: the phone's guidance, this head unit runs none of its own.
 const uint32_t kNavigationProjected = 2;
 }  // namespace focus
+
+// Sound through Android Auto: what the phone does on one of its audio streams, channel 8 (guidance, speech) or 9
+// (media). kStart comes with the index of the configuration the phone chose among those the discovery offers, kData
+// with s16le PCM (its timestamp removed), kStop with nothing.
+enum class AudioEvent { kStart, kData, kStop };
 
 // Video message bodies: the codec configuration follows the id; data follows the id and an 8-byte timestamp.
 const size_t kMessageIdSize = 2;
