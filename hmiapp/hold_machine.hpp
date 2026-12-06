@@ -38,14 +38,18 @@
 //   event 52 every two polls without focus.
 // - Hard key (MENU, MEDIA, NAV, COM, MAP, OPTION): iDrive left the blank state. Confirmed on a second poll within 3 s,
 //   Android Auto steps aside ("hide"), the way MENU leaves native CarPlay; the Android Auto entry brings it back.
-// - iDrive's FM station page (screen 523) instead, with no key left to iDrive in the last 6 s (the service's file):
-//   iDrive raised it by itself, the tuner following the station to another frequency (#138, X1 F48 once moving, up to
-//   about 20 times a drive). Event 52 at the first poll, no step aside; at most 4 times in 10 s, past that the hard
-//   key step aside above. Only that screen, seen in a car's log: any other iDrive screen without a key (a warning,
-//   BMW navigation) still makes Android Auto step aside.
+// - iDrive's FM station page (screen 523) instead, or its AM (527), DAB (883) or Bluetooth audio (1013) page, with
+//   no key left to iDrive in the last 6 s (the service's file, also written for the steering wheel's MODE): iDrive
+//   raised it by itself while driving (#138, X1 F48 once moving; an F20 log; the cause is not established). Event 52
+//   at once when the blank state leaves (the page is reported just before), else at the next poll; no step aside;
+//   at most 4 times in 10 s, past that the hard key step aside above. Only those screens, seen
+//   in cars' logs: any other iDrive screen without a key (a warning, BMW navigation) still makes Android Auto step
+//   aside.
 // - NAV, MEDIA or COM opened an Android Auto app, or BACK / tilt left went to it (the service wrote its app key file
 //   within the last 2 s): iDrive switched to its own screen underneath, or went back to the one NAV / MEDIA / COM
-//   opened, event 52 at once so the knob does not act on that hidden screen.
+//   opened, event 52 at once so the knob does not act on that hidden screen. iDrive may raise that screen again a
+//   moment later (X1 F48: the Bluetooth audio page 0.25 s after MEDIA): within 3 s, with no key left to iDrive
+//   since, held again, twice at most.
 // - Android Auto steps aside by itself (exit icon, signal lost) over the blank state: event 50 (iDrive main menu), or
 //   event 51 when OPTION opened iDrive's option panel over it. Nothing in reverse or after a hard key.
 // - iDrive ignores that event 51 for as long as its option panel is open (seen on a MINI F54, the same software as the
@@ -88,9 +92,19 @@ const int kParkAssistOn = 1;     // sensors.PDCStatus
 const int kPdcUnknown = -1000;   // no sensors.PDCStatus value received yet
 const int kScreenUnknown = -1;   // hmi.graphicalContext: no screen since the blank state last showed
 // hmi.graphicalContext visibleContext of iDrive's FM station page (LT_Button_Ent_Radio_StationEntry), the one iDrive
-// raises by itself when the tuner follows the station (#138, X1 F48; the same number on NBT Evo). Its saved stations
-// page (1325 on NBT Evo) has not been seen on EntryNav2.
+// raises by itself while driving (#138, X1 F48; the same number on NBT Evo). Why is not established: the tuner
+// following the station to another frequency, or the audio source switched again after the phone connected (an F20
+// log raised 523 10 to 63 s after Android Auto came up, then its Bluetooth audio or DAB page). Its saved stations page
+// (1325 on NBT Evo) has not been seen on EntryNav2.
 const int kRadioStationScreen = 523;
+// The other audio source pages seen raised with no key in owners' logs (F20, X1 F48; the same numbers from 2021-06 to
+// 2024-02 builds): AM, DAB, and the Bluetooth audio page, the one that plays Android Auto's sound.
+const int kAmStationScreen = 527, kDabStationScreen = 883, kBluetoothAudioScreen = 1013;
+// A source page iDrive may raise by itself: won back when no key explains it (HoldMachine::winBackRadioPage).
+inline bool selfRaisedSourcePage(int screen) {
+    return screen == kRadioStationScreen || screen == kAmStationScreen || screen == kDabStationScreen ||
+           screen == kBluetoothAudioScreen;
+}
 
 // What the machine does and reads: the app (iDrive, the service's control port, files, app.log), a recorder in tests.
 class HoldIo {
@@ -127,6 +141,10 @@ public:
     static const int kHardKeyS = 6;          // a key left to iDrive this recently explains iDrive's radio page
     static const int kRadioBacksMax = 4;     // radio pages won back per window; past that, the hard key step aside
     static const int kRadioWindowS = 10;
+    // After an app key kept Android Auto on screen, iDrive raised its screen again 0.25 to 0.7 s later (X1 F48 rc.11:
+    // MEDIA, then the Bluetooth audio page twice): within this time, with no key left to iDrive since, held again.
+    static const int kAppKeyAgainS = 3;
+    static const int kAppKeyAgainMax = 2;
 
     explicit HoldMachine(HoldIo& io);
 
@@ -170,7 +188,12 @@ private:
     void dropOwnPopup();
     bool appKeyRecent();
     bool keepForAppKey(const char* why, long now);
+    // A key left to iDrive since `since` (its file written after it), on the seconds clock.
+    bool hardKeySince(long since, long now);
     bool winBackRadioPage(long now);
+    // The blank state just left for a self-raised source page while Android Auto is held: won back now, not at the
+    // next poll (the knob would act on that page meanwhile).
+    bool winBackNow(long now);
     void backFromOptionPanel();
     void flushGear(const char* why);
     void leaveParkAssist(const char* why);
@@ -226,6 +249,9 @@ private:
     int screen_;          // iDrive screen reported since the blank state last showed, kScreenUnknown: none
     int radioBacks_;      // radio pages won back since radioSince_
     long radioSince_;     // first radio page won back in the current window, 0: none
+    long appKeyHeldAt_;   // when an app key last kept Android Auto on screen, 0: none
+    int appKeyAgain_;     // times iDrive's screen was held again since
+    int appKeyScreen_;    // the screen the key brought up, kScreenUnknown: none reported
 
     // The service, as told about the car
     int servicePid_;

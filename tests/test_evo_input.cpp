@@ -753,6 +753,52 @@ int main(int argc, char** argv) {
         tv.data = t1;
         kk.onMessage(tv);
         CHECK(rec.n == beforeHidden);  // AA not on screen: iDrive's
+        tv.data = t0;
+        kk.onMessage(tv);
+        // #138: a key or the knob while Android Auto does not own the inputs is iDrive's, reported as a key left to
+        // iDrive: the source page it brings up is the driver's choice, not won back over.
+        {
+            const int n0 = rec.n, locals0 = rec.locals;
+            uint8_t kMedia[7] = {0, 0, 0, 0, 1, 0, 0};
+            pv.data = kMedia;
+            kk.onMessage(pv);
+            pv.data = k0;
+            kk.onMessage(pv);
+            CHECK(rec.n == n0 && rec.locals == locals0 + 1 && !strcmp(rec.localKey, "MEDIA"));
+            kk.setOwned(true);
+            pv.data = kMedia;  // owned again: Android Auto's, no key left to iDrive
+            kk.onMessage(pv);
+            pv.data = k0;
+            kk.onMessage(pv);
+            CHECK(rec.n == n0 + 2 && rec.locals == locals0 + 1);
+            rec.n = n0;
+        }
+        // The steering wheel's MODE (15.02.513): never a key to Android Auto, reported once per press as a key left to
+        // iDrive, owned or not; anything but 0 and 1 changes nothing.
+        {
+            const int n0 = rec.n, locals0 = rec.locals;
+            evo::VmostMsgView mv = tv;
+            mv.fkt = evo::kMflSpecialFkt;
+            uint8_t m1[1] = {1}, m0[1] = {0}, m2[1] = {2}, m3[1] = {3};
+            mv.data = m1;
+            kk.onMessage(mv);
+            kk.onMessage(mv);  // the same status again: still one press
+            CHECK(rec.locals == locals0 + 1 && !strcmp(rec.localKey, "MODE") && rec.n == n0);
+            mv.data = m0;
+            kk.onMessage(mv);
+            mv.data = m3;
+            kk.onMessage(mv);
+            mv.data = m2;
+            kk.onMessage(mv);
+            CHECK(rec.locals == locals0 + 1);
+            kk.setOwned(false);
+            mv.data = m1;
+            kk.onMessage(mv);
+            CHECK(rec.locals == locals0 + 2 && !strcmp(rec.localKey, "MODE") && rec.n == n0);
+            mv.data = m0;
+            kk.onMessage(mv);
+            CHECK(evo::isWheelButtonStatus(mv, evo::kMflSpecialFkt) && !evo::isWheelButtonStatus(mv, 0x400));
+        }
     }
     // Volume level, AudioMaster 20.00.C08 Status [PosX, PosY, value, min, max], and the Get that opens the filter.
     {

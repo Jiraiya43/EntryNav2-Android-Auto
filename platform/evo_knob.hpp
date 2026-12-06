@@ -58,6 +58,14 @@ void normalizePushButtons(const uint8_t* in, size_t n, uint8_t* prev, uint8_t* o
 // Status = 1 byte: 0 released, 1 pressed, 3 no information. Returns 1 / 0, or -1 otherwise.
 const uint16_t kMflTelephoneFkt = 0x400;
 int decodeTelephoneButton(const VmostMsgView& m);
+// The status of that steering wheel function, whatever its value.
+bool isWheelButtonStatus(const VmostMsgView& m, uint16_t fkt);
+// SpecialFunction 0x15.02 fkt 0x513, by FEM's wake-up reasons and the HMI's key table (KEY_MFL_SPECIAL_1 =
+// KEY_MFL_MODE) most probably the steering wheel's MODE: iDrive changes the audio source with it. Never sent to Android
+// Auto; a press (1, from anything else) is reported as a key left to iDrive ("MODE"), so that the source page iDrive
+// then shows is taken for the driver's choice, not won back over (hold_machine.hpp). Its status often reaches the
+// service with no read of its own: vmostd's filter bit 0x28 is the AudioMaster volume level's.
+const uint16_t kMflSpecialFkt = 0x513;
 
 // Volume buttons, as HmiMain3D's CDevVolumeControl reads them (libhmil6services):
 //   CECenterStack       MOST 0x15 instance 0x0C fkt 0xC01 AudioVolumeButtonCS, Status: AudioVolume(0..3), Steps
@@ -190,6 +198,7 @@ private:
     void* mediaUser_;
     std::atomic<bool> phoneToIdrive_;
     bool telDown_;
+    bool modeDown_;  // the steering wheel's MODE (kMflSpecialFkt) is held
     uint8_t pushPrev_[8];
     unsigned volumeSteps_;
     aa::CcsDecoder decoder_;
