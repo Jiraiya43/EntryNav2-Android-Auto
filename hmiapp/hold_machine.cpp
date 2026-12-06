@@ -50,6 +50,9 @@ HoldMachine::HoldMachine(HoldIo& io)
       screen_(kScreenUnknown),
       radioBacks_(0),
       radioSince_(0),
+      appKeyHeldAt_(0),
+      appKeyAgain_(0),
+      appKeyScreen_(kScreenUnknown),
       servicePid_(0) {
     memset(prevState_, 0, sizeof(prevState_));
     strcpy(prevState_, "idle");
@@ -130,7 +133,8 @@ void HoldMachine::driveModeChanged(long now) {
 }
 
 // Only kept for a departure from the blank state: forgotten each time it shows again, so a screen seen before Android
-// Auto was opened cannot pass for the one iDrive raises later.
+// Auto was opened cannot pass for the one iDrive raises later. Nothing is done from here (a CDS handler): the blank
+// state's visibility, which follows, or the next poll acts on it.
 void HoldMachine::screenChanged(int screen) {
     screen_ = screen;
 }
@@ -229,12 +233,12 @@ bool HoldMachine::appKeyRecent() {
     return io_.appKeyAge(&age) && age >= 0 && age <= kAppKeyS;
 }
 
-// iDrive left the blank state for its FM station page with no key left to iDrive just before: the tuner followed the
-// station to another frequency and iDrive raised that page by itself (#138). Back to the blank state at once, a
-// bounded number of times per window so a page raised over and over cannot start a fight. A key pressed just before
-// (the service's file) is the driver's choice: the hard key step aside.
+// iDrive left the blank state for one of its source pages (FM, AM, DAB, Bluetooth audio) with no key left to iDrive
+// just before: iDrive raised that page by itself (#138). Back to the blank state at once, a bounded number of times per
+// window so a page raised over and over cannot start a fight. A key pressed just before (the service's file) is the
+// driver's choice: the hard key step aside.
 bool HoldMachine::winBackRadioPage(long now) {
-    if (screen_ != kRadioStationScreen) {
+    if (!selfRaisedSourcePage(screen_)) {
         return false;
     }
     long age = 0;
@@ -266,15 +270,51 @@ bool HoldMachine::winBackRadioPage(long now) {
     return true;
 }
 
+bool HoldMachine::winBackNow(long now) {
+    if (!holding_ || !aaSeen_ || hideSent_ || waiting_ || unheld_ || popupOpen_ || underPopup_ || menuFocused_ ||
+        inCall_ || cameraWins() || !selfRaisedSourcePage(screen_)) {
+        return false;  // aaSeen_: not twice for one departure (event 52 already asked)
+    }
+    const ServiceState d = io_.readService();
+    if (!d.onScreen()) {
+        return false;
+    }
+    return winBackRadioPage(now);
+}
+
+bool HoldMachine::hardKeySince(long since, long now) {
+    long age = 0;
+    return io_.hardKeyAge(&age) && age >= 0 && age <= now - since;
+}
+
 bool HoldMachine::keepForAppKey(const char* why, long now) {
-    if (!appKeyRecent() || inCall_ || cameraWins()) {
+    if (inCall_ || cameraWins()) {
+        return false;
+    }
+    const bool recent = appKeyRecent();
+    // iDrive raising the screen the key opened again a moment later: held again, unless a key was left to iDrive since.
+    // Only the very screen the key brought up (reported, the same number): a warning or another page within those 3 s
+    // is not the key's, and keeps its step aside.
+    const bool again = !recent && appKeyHeldAt_ && now - appKeyHeldAt_ <= kAppKeyAgainS &&
+                       appKeyAgain_ < kAppKeyAgainMax && screen_ != kScreenUnknown && screen_ == appKeyScreen_ &&
+                       !hardKeySince(appKeyHeldAt_, now);
+    if (!recent && !again) {
         return false;
     }
     const ServiceState d = io_.readService();
     if (!d.onScreen()) {
         return false;
     }
-    io_.removeAppKey();
+    if (recent) {
+        io_.removeAppKey();
+        appKeyHeldAt_ = now;
+        appKeyAgain_ = 0;
+        appKeyScreen_ = screen_;
+    } else {
+        ++appKeyAgain_;
+        say("hold: iDrive raised its screen again %ld s after a key kept Android Auto on screen: held again (%d of %d)",
+            now - appKeyHeldAt_, appKeyAgain_, kAppKeyAgainMax);
+    }
     holdTries_ = 0;
     fireHold(why, now);
     return true;
@@ -353,6 +393,9 @@ void HoldMachine::aaVisible(bool visible, long now) {
     }
     say("hold: state %u visible -> %d", kAaState, static_cast<int>(visible));
     if (!visible && keepForAppKey("a key kept Android Auto on screen", now)) {
+        return;
+    }
+    if (!visible && winBackNow(now)) {
         return;
     }
     // iDrive came back to our blank state by itself while Android Auto is minimized (BACK walks its history): bring

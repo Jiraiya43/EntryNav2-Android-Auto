@@ -875,15 +875,13 @@ void appKeys() {
     }
 }
 
-// #138: on an X1 F48 once moving, iDrive raised its FM station page by itself whenever the tuner followed the station
-// to another frequency, and Android Auto stepped aside as for a hard key.
+// #138: on an X1 F48 once moving, iDrive raised its FM station page by itself (an F20 log too, then its Bluetooth audio
+// or DAB page), and Android Auto stepped aside as for a hard key.
 void radioPage() {
-    {  // no key: back to the blank state at the first poll, no step aside
+    {  // no key: back to the blank state at once, when it leaves (the page reported just before), no step aside
         Car c;
         heldOnBlank(c);
         c.radioPage();
-        CHECK_OUT(c, "");
-        c.poll();
         CHECK_OUT(c, "event 52");
         CHECK(c.logged("hold: iDrive raised its radio page (screen 523) without a key: back to state 13, 1 of 4"));
         c.blankShown();
@@ -891,17 +889,57 @@ void radioPage() {
         CHECK_OUT(c, "");
         CHECK(c.hold.holding());
     }
-    {  // a key left to iDrive 2 s before: the driver's choice, the hard key step aside
+    {  // iDrive does not come back at once: the usual route, our menu, at the next poll; never a step aside
+        Car c;
+        heldOnBlank(c);
+        c.radioPage();
+        CHECK_OUT(c, "event 52");
+        c.poll();
+        CHECK_OUT(c, "event 51");
+        c.menu(true);
+        CHECK_OUT(c, "event 52");
+        c.blankShown();
+        c.polls(3);
+        CHECK_OUT(c, "");
+    }
+    {  // the other source pages seen raised with no key: AM, DAB, Bluetooth audio (Android Auto's sound)
+        const int pages[] = {evo::app::kAmStationScreen, evo::app::kDabStationScreen, evo::app::kBluetoothAudioScreen};
+        for (size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); ++i) {
+            Car c;
+            heldOnBlank(c);
+            c.screen(pages[i]);
+            c.blankLeft();
+            CHECK_OUT(c, "event 52");
+            c.blankShown();
+            c.polls(3);
+            CHECK_OUT(c, "");
+        }
+        CHECK(evo::app::selfRaisedSourcePage(523) && evo::app::selfRaisedSourcePage(1013) &&
+              !evo::app::selfRaisedSourcePage(524) && !evo::app::selfRaisedSourcePage(550) &&
+              !evo::app::selfRaisedSourcePage(797) && !evo::app::selfRaisedSourcePage(-1));
+    }
+    {  // the page reported after the blank state left: won back at the first poll
+        Car c;
+        heldOnBlank(c);
+        c.blankLeft();
+        CHECK_OUT(c, "");
+        c.screen(evo::app::kRadioStationScreen);
+        CHECK_OUT(c, "");
+        c.poll();
+        CHECK_OUT(c, "event 52");
+    }
+    {  // a key left to iDrive 2 s before (MENU, OPTION, the steering wheel's MODE): the driver's choice, step aside
         Car c;
         heldOnBlank(c);
         c.io.hardKey = true;
         c.io.hardKeyAt = c.now - 2;
         c.radioPage();
+        CHECK_OUT(c, "");
         c.poll();
         CHECK_OUT(c, "");
         c.poll();
         CHECK_OUT(c, "hide");
-        CHECK(c.logged("radio page 3 s after a key left to iDrive"));
+        CHECK(c.logged("radio page 2 s after a key left to iDrive"));
     }
     {  // a key file older than 6 s does not explain it
         Car c;
@@ -909,7 +947,6 @@ void radioPage() {
         c.io.hardKey = true;
         c.io.hardKeyAt = c.now - 7;
         c.radioPage();
-        c.poll();
         CHECK_OUT(c, "event 52");
     }
     {  // another iDrive screen without a key (a warning, BMW navigation): still the step aside
@@ -951,15 +988,15 @@ void radioPage() {
         heldOnBlank(c);
         for (int i = 0; i < 4; ++i) {
             c.radioPage();
-            c.poll();
             CHECK_OUT(c, "event 52");
             c.blankShown();
             c.poll();
         }
-        c.radioPage();  // the 5th, 8 s after the first
-        c.poll();
+        c.radioPage();  // the 5th, 4 s after the first
         CHECK_OUT(c, "");
         CHECK(c.logged("radio page again, 4 times in 10 s: Android Auto steps aside this time"));
+        c.poll();
+        CHECK_OUT(c, "");
         c.poll();
         CHECK_OUT(c, "hide");
     }
@@ -968,14 +1005,13 @@ void radioPage() {
         heldOnBlank(c);
         for (int i = 0; i < 4; ++i) {
             c.radioPage();
-            c.poll();
             c.blankShown();
+            c.poll();
             c.poll();
         }
         CHECK_OUT(c, "event 52, event 52, event 52, event 52");
         c.now += 10;
         c.radioPage();
-        c.poll();
         CHECK_OUT(c, "event 52");
     }
     {  // during a call iDrive's screens are not fought
@@ -985,6 +1021,132 @@ void radioPage() {
         c.radioPage();
         c.polls(3);
         CHECK_OUT(c, "");
+    }
+    {  // in reverse or with park assist: not fought either
+        Car c;
+        heldOnBlank(c);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        c.take();
+        c.radioPage();
+        CHECK_OUT(c, "");
+    }
+    {  // one departure, one event 52: the page reported again while iDrive comes back asks nothing more
+        Car c;
+        heldOnBlank(c);
+        c.radioPage();
+        CHECK_OUT(c, "event 52");
+        c.screen(evo::app::kRadioStationScreen + 1);
+        c.screen(evo::app::kRadioStationScreen);
+        c.blankVisible(false);
+        CHECK_OUT(c, "");
+    }
+}
+
+// After NAV / MEDIA / COM kept Android Auto on screen, iDrive raised the screen the key opened again a moment later
+// (X1 F48 rc.11: MEDIA, the Bluetooth audio page twice, then Android Auto stepped aside).
+void appKeyAgain() {
+    {  // the same screen again: held again twice within 3 s, then the step aside (screen 20, the Media menu)
+        Car c;
+        heldOnBlank(c);
+        c.io.appKey = true;
+        c.io.appKeyAt = c.now;
+        c.screen(20);
+        c.blankLeft();
+        CHECK_OUT(c, "app key removed, event 52");
+        c.blankShown();
+        c.screen(20);
+        c.blankLeft();  // iDrive raises its page again, 0.25 s later
+        CHECK_OUT(c, "event 52");
+        CHECK(c.logged("after a key kept Android Auto on screen: held again (1 of 2)"));
+        c.blankShown();
+        c.now += 1;
+        c.screen(20);
+        c.blankLeft();
+        CHECK_OUT(c, "event 52");
+        c.blankShown();
+        c.screen(20);
+        c.blankLeft();  // a third time: the hard key step aside
+        CHECK_OUT(c, "");
+        c.poll();
+        CHECK_OUT(c, "");
+        c.poll();
+        CHECK_OUT(c, "hide");
+    }
+    {  // the Bluetooth audio page after MEDIA, the F48 case: held again
+        Car c;
+        heldOnBlank(c);
+        c.io.appKey = true;
+        c.io.appKeyAt = c.now;
+        c.screen(evo::app::kBluetoothAudioScreen);
+        c.blankLeft();
+        CHECK_OUT(c, "app key removed, event 52");
+        c.blankShown();
+        c.screen(evo::app::kBluetoothAudioScreen);
+        c.blankLeft();
+        CHECK_OUT(c, "event 52");
+    }
+    {  // another screen within the 3 s (a warning): not the key's, the step aside
+        Car c;
+        heldOnBlank(c);
+        c.io.appKey = true;
+        c.io.appKeyAt = c.now;
+        c.screen(20);
+        c.blankLeft();
+        CHECK_OUT(c, "app key removed, event 52");
+        c.blankShown();
+        c.screen(681);
+        c.blankLeft();
+        CHECK_OUT(c, "");
+        c.poll();
+        c.poll();
+        CHECK_OUT(c, "hide");
+    }
+    {  // no screen reported (a car that does not publish it): never held again
+        Car c;
+        heldOnBlank(c);
+        c.io.appKey = true;
+        c.io.appKeyAt = c.now;
+        c.blankLeft();
+        CHECK_OUT(c, "app key removed, event 52");
+        c.blankShown();
+        c.blankLeft();
+        CHECK_OUT(c, "");
+    }
+    {  // a key left to iDrive since (MENU): the driver leaves, not held again
+        Car c;
+        heldOnBlank(c);
+        c.io.appKey = true;
+        c.io.appKeyAt = c.now;
+        c.screen(20);
+        c.blankLeft();
+        CHECK_OUT(c, "app key removed, event 52");
+        c.blankShown();
+        c.now += 1;
+        c.io.hardKey = true;
+        c.io.hardKeyAt = c.now;
+        c.screen(20);
+        c.blankLeft();
+        CHECK_OUT(c, "");
+        c.poll();
+        c.poll();
+        CHECK_OUT(c, "hide");
+    }
+    {  // more than 3 s later: a departure of its own
+        Car c;
+        heldOnBlank(c);
+        c.io.appKey = true;
+        c.io.appKeyAt = c.now;
+        c.screen(20);
+        c.blankLeft();
+        CHECK_OUT(c, "app key removed, event 52");
+        c.blankShown();
+        c.now += 4;
+        c.screen(20);
+        c.blankLeft();
+        CHECK_OUT(c, "");
+        c.poll();
+        c.poll();
+        CHECK_OUT(c, "hide");
     }
 }
 
@@ -1443,7 +1605,6 @@ void clockAndDates() {
         c.io.hardKey = true;
         c.io.hardKeyAt = c.now + 3600;
         c.radioPage();
-        c.poll();
         CHECK_OUT(c, "event 52");
     }
     {  // the milliseconds past 2^31: BACK to our menu still asks for the blank state at once, at most every 300 ms
@@ -1509,6 +1670,7 @@ int main() {
     calls();
     appKeys();
     radioPage();
+    appKeyAgain();
     hardKeys();
     stepsAsideByItself();
     optionPanelThenBack();

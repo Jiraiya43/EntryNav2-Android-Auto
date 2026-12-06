@@ -81,9 +81,12 @@ void normalizePushButtons(const uint8_t* in, size_t n, uint8_t* prev, uint8_t* o
     }
 }
 
+bool isWheelButtonStatus(const VmostMsgView& m, uint16_t fkt) {
+    return m.fblock == kVolumeFblock && m.inst == kVolumeMflInstance && m.fkt == fkt && m.op == 0xC && m.data &&
+           m.len >= 1;
+}
 static int decodeMflButton(const VmostMsgView& m, uint16_t fkt) {
-    if (m.fblock != kVolumeFblock || m.inst != kVolumeMflInstance || m.fkt != fkt || m.op != 0xC || !m.data ||
-        m.len < 1) {
+    if (!isWheelButtonStatus(m, fkt)) {
         return -1;
     }
     return m.data[0] == 1 ? 1 : m.data[0] == 0 ? 0 : -1;
@@ -136,6 +139,7 @@ EvoKnob::EvoKnob()
       mediaUser_(nullptr),
       phoneToIdrive_(false),
       telDown_(false),
+      modeDown_(false),
       volumeSteps_(0),
       otherProtocolLogged_(false),
       messages_(0),
@@ -371,6 +375,16 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
             telDown_ = false;
         }
         // The steering wheel voice button stays with iDrive: it does not start Android Auto's Assistant.
+        if (isWheelButtonStatus(m, kMflSpecialFkt) && (m.data[0] == 0 || m.data[0] == 1)) {
+            const bool down = m.data[0] == 1;
+            if (down && !modeDown_) {
+                ELOG("Knob", "steering wheel MODE (0x%03x) pressed: left to iDrive, reported as a key", kMflSpecialFkt);
+                if (keyCb_) {
+                    keyCb_("MODE", keyUser_);
+                }
+            }
+            modeDown_ = down;
+        }
         return;
     }
     if (m.fblock != kControllerFblock) {
@@ -437,6 +451,12 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
                 }
             }
             continue;
+        }
+        // Android Auto does not own the inputs (picture aside, park assist): the key or the knob is iDrive's, so the
+        // page it brings up is the driver's choice and is not won back over (#138: no source page taken for
+        // self-raised).
+        if (!send && mode_ == INPUT_FORWARD && keyCb_ && (ev[i].kind == 2 || (ev[i].kind == 1 && ev[i].down))) {
+            keyCb_(ev[i].kind == 2 ? "ROTARY" : what, keyUser_);
         }
         if (ev[i].kind == 1 && keepsAndroidAuto(ev[i].keycode) && ev[i].down && send && appKeyCb_) {
             appKeyCb_(what, appKeyUser_);
