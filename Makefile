@@ -164,6 +164,9 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_input.cpp platform/evo_touch.cpp platform/evo_knob.cpp platform/vmost_client.cpp \
 	    -ldl -o tests/test-evo-input
 	./tests/test-evo-input $(CURDIR)/tests/fake-vmostclient.so
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_button_map.cpp platform/evo_knob.cpp platform/vmost_client.cpp -ldl \
+	    -o tests/test-button-map
+	./tests/test-button-map $(CURDIR)/tests/fake-vmostclient.so
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_control.cpp platform/evo_control.cpp -o tests/test-evo-control
 	./tests/test-evo-control
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_peek_timing.cpp platform/peek_timing.cpp -o tests/test-peek-timing
@@ -261,6 +264,9 @@ test-unit-sanitizers:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_input.cpp platform/evo_touch.cpp platform/evo_knob.cpp \
 	    platform/vmost_client.cpp -ldl -o tests/test-evo-input
 	./tests/test-evo-input $(CURDIR)/tests/fake-vmostclient.so
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_button_map.cpp platform/evo_knob.cpp platform/vmost_client.cpp -ldl \
+	    -o tests/test-button-map
+	./tests/test-button-map $(CURDIR)/tests/fake-vmostclient.so
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_control.cpp platform/evo_control.cpp -o tests/test-evo-control
 	./tests/test-evo-control
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_peek_timing.cpp platform/peek_timing.cpp -o tests/test-peek-timing
@@ -497,6 +503,8 @@ test-presentation-arm-build: tests/fake-vmostclient-arm.so
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_video_presentation.cpp platform/evo_video.cpp -o tests/test-video-presentation-arm $(LDSHLIB) -lpthread -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_evo_input.cpp platform/evo_touch.cpp platform/evo_knob.cpp platform/vmost_client.cpp \
 	    -o tests/test-evo-input-arm $(LDSHLIB) -lpthread -ldl -lrt
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_button_map.cpp platform/evo_knob.cpp platform/vmost_client.cpp \
+	    -o tests/test-button-map-arm $(LDSHLIB) -lpthread -ldl -lrt
 
 # service_app and wireless_loop are compiled here in sections: what the test never calls (the SPP refresh) drops out.
 test-wireless-lifecycle-arm-build: $(CORE_OBJ) $(LIFECYCLE_OBJ)

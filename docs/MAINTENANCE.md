@@ -18,6 +18,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's address and the fields the BMW navigation uses on it, learned during guidance ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is learned again at the next BMW guidance; damaged, it is ignored then written again |
 | `kombi-single-maneuver` | Present at start: graph limited to the next maneuver, for a cluster that refuses the full route (see below). Without this file: historical graph |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box) |
+| `buttons` | What the controller keys and the steering wheel buttons send to Android Auto, short press and long press (see [Buttons](#buttons-short-press-and-long-press)). Without this file: as before |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
 | `update-pending` | Present during the few seconds when an update from a USB stick puts its files in place, or after a power cut at that moment: the next update reads it to finish. Do not touch it, except after a reinstallation over SSH, which makes it useless |
@@ -28,6 +29,48 @@ Example, turn the guidance on the cluster off, then back on:
 touch /var/local/data/AA/kombi-off
 rm /var/local/data/AA/kombi-off
 ```
+
+### Buttons: short press and long press
+
+The `buttons` file, written by hand, changes what the buttons send to Android Auto. One setting per line, upper or
+lower case, `#` starts a comment:
+
+```sh
+cat > /var/local/data/AA/buttons <<'EOF'
+COM.long = assistant
+MEDIA.long = playpause
+BACK.long = home
+WHEEL_PHONE.long = assistant
+EOF
+```
+
+- `BUTTON = action` changes the short press, `BUTTON.long = action` adds a long press; `long-ms = 700` sets how long
+  a press must last to be long (300 to 3000 ms, 700 by default).
+- Buttons: `COM`, `MEDIA`, `NAV`, `MAP`, `BACK` (the controller keys that already go to Android Auto), `WHEEL_PHONE`
+  (the steering wheel phone button), `WHEEL_VOICE` (the steering wheel voice button). *MENU* and *OPTION* stay
+  iDrive's: they are how one leaves Android Auto.
+- Actions: `assistant` (Google Assistant), `playpause`, `next`, `previous`, `home` (Android Auto's home), `back`,
+  `nav`, `media`, `phone`, `default` (what the button does without the file).
+- A button with a long press no longer acts on its press: on its release if it was short, after `long-ms` if it is
+  held. The other buttons act on their press, as before. During a call, COM and the phone button stay iDrive's, long
+  press included.
+- The steering wheel voice button stays iDrive's unless the file names it: when it went to the Assistant, iDrive also
+  answered "function not available" ([known limits](../ROADMAP.md#known-limits)). Only its long press can be set
+  (`WHEEL_VOICE.long = assistant`), never its short press, which opens iDrive's own voice dialog: a `WHEEL_VOICE = …`
+  line is refused. Its long press waits at least 1200 ms, whatever `long-ms` says: iDrive takes a press as long after
+  1000 ms (`TIMESPAN_LONG_PRESS` in its HMI). The voice button is then read at the service's start, as the phone
+  button already is (a read request on the car's MOST bus, nothing written). The car may also start the phone's own
+  assistant on a long press (Bluetooth hands-free): check in the car before relying on it. The voice button also sends
+  2 (ignored) and 3 (the press cancelled: nothing is sent); a 3 from the phone button decides nothing, the length of
+  the press does.
+- *MODE* and the thumbwheel of an F-series steering wheel are not buttons here: iDrive changes the audio source and
+  drives the cluster's lists with them (with Bluetooth audio, the thumbwheel already skips Android Auto's tracks over
+  AVRCP); sent to Android Auto as well, both would act.
+- A line that is not understood is ignored and named in the service's log (`buttons: line N not understood`); the
+  `buttons from …` line of the log says what was read.
+
+The change applies at the next start of Android Auto (*Stop Android Auto*, then *Start Android Auto*). Removing the
+file gives the buttons their original role back.
 
 ### Graph limited to the next maneuver
 
