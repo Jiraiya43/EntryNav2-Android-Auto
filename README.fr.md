@@ -22,8 +22,8 @@ Sans boîtier, sans remplacer aucun fichier BMW, et mises à jour par clé USB.
 
 > [!WARNING]
 > Logiciel expérimental qui écrit sur le système de la voiture. Il est développé sur **une voiture** ; les
-> propriétaires d'une vingtaine d'autres disent ce qu'ils ont vu ([liste](docs/COMPATIBILITE.md)), et rien ne garantit
-> qu'il marche sur la vôtre. Lire d'abord l'[état du projet](#état-du-projet) et
+> propriétaires d'une vingtaine d'autres disent ce qu'ils ont vu ([liste](docs/COMPATIBILITY.md), en anglais), et
+> rien ne garantit qu'il marche sur la vôtre. Lire d'abord l'[état du projet](#état-du-projet) et
 > l'[avertissement](#licence-et-avertissement). Ni BMW ni Google ne sont liés à ce projet.
 
 ## Fonctions
@@ -52,7 +52,7 @@ reste à l'iDrive.
 
 **🧭 Guidage au compteur et sur la tête haute**<br>
 Flèche, distance, rue et sortie de rond-point sur les Série G ; les Série F sont à l'essai
-([compatibilité](docs/COMPATIBILITE.md#flèches-sur-le-compteur-des-série-f)). Le GPS de la voiture est transmis au
+([compatibilité](docs/COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Le GPS de la voiture est transmis au
 téléphone, avec retour au GPS du téléphone si besoin.
 
 </td>
@@ -117,15 +117,15 @@ Signalées fonctionnelles par leurs propriétaires, sans fil, par câble ou les 
 | **i et MINI** | i3 ; MINI Clubman F54, MINI F56 et F57 |
 
 Chaque voiture, avec son logiciel iDrive, son écran, sa liaison et la version essayée, est dans
-[docs/COMPATIBILITE.md](docs/COMPATIBILITE.md#voitures-essayées). La vôtre n'y est pas ? Le contrôle de l'étape 2 de
-l'installation ne modifie rien sur la voiture, et un
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#cars-tried) (en anglais). La vôtre n'y est pas ? Le contrôle de l'étape
+2 de l'installation ne modifie rien sur la voiture, et un
 [rapport de compatibilité](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) avec son résultat est
 ce qui aide le plus.
 
 ## Il faut
 
 - Une BMW ou une MINI avec une unité **EntryNav2** (appelée *EntryEVO* dans son système), avec un écran **1280×480**,
-  **800×480** ou **1440×540** ([écrans](docs/COMPATIBILITE.md#autres-tailles-décran)). Le sans-fil demande le
+  **800×480** ou **1440×540** ([écrans](docs/COMPATIBILITY.md#other-screen-sizes)). Le sans-fil demande le
   **Wi-Fi de CarPlay** de l'unité ; sans lui, le [câble USB](docs/USB.md) marche aussi.
   Les NBT Evo, ID7 et MGU tournent sur d'autres systèmes : ce projet ne peut pas s'y exécuter.
 - Pour la première installation, un PC avec un client SSH (Windows 10/11, Linux ou macOS) et un **câble ENET** (OBD

@@ -1,0 +1,249 @@
+# Compatibility
+
+## Cars concerned
+
+A BMW or a MINI with an **EntryNav2 head unit** (called EntryEVO inside its system). Wireless goes through the unit's
+**CarPlay Wi-Fi**; without it, the [USB cable](USB.md) works too. Screens tried in a car: **1280x480**,
+**800x480** and **1440x540** (see [below](#other-screen-sizes)).
+
+NBT Evo, ID7 and MGU units run other systems: this program cannot run on them. Installation also needs an SSH
+connection to the unit, with its root password.
+
+## Cars tried
+
+The **reference car** is the one the project is developed and tried on. The other rows come from their owners'
+reports: they say what the owners saw, with the version they had then.
+
+| Car | Software (`/etc/version`) | Screen | Link | Last version tried | What was seen |
+|---|---|---|---|---|---|
+| G20, 2019 (reference) | `202111011321` | 1280x480 | wireless, USB | 0.12.0-rc.12 | the features of the [README](../README.md#features), limits in the [roadmap](../ROADMAP.md#known-limits) |
+| G20, 2019 | `202207190806` | 1280x480 | wireless | 0.12.0-rc.6 | works; lag after a minute with a Galaxy Z Fold7, gone by blocking My BMW ([#44](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/44)) |
+| G21 320d, 2020 | `202402191339` | 1280x480 | wireless | 0.12.0 | works, guidance on the cluster with Waze; wireless lag with a Galaxy S26 Ultra, gone with an Android Auto update then back; camera and panorama view opened by their button stayed under Android Auto, being studied ([#26](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/26)) |
+| G30 | not given (HMI `ID5_2403`, software name `W2408C1R`) | not recorded | not given | not given | works; no sound over the USB cable: the sound goes through the car's Bluetooth, as always with this project |
+| X3 G01, 2020 | `202003311616` | 1280x480 | wireless, USB | 0.13.0-rc.1 | works, double MEDIA; arrows on the cluster with `kombi-single-maneuver`; wireless lag with a Galaxy S24+ ([#17](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/17)); the Bluetooth audio favorite button leaves Android Auto ([#87](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/87)) |
+| F20 118i LCI, 2017 | `201708081739` | not recorded (8.8-inch screen fitted afterwards) | USB (unit without Wi-Fi) | 0.13.0-rc.4 | works: touch, controller, Bluetooth audio; check blocked on `alps` (Bluetooth library of another build), no effect over USB; iDrive froze then restarted once at the first start with the app ([#106](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/106)) |
+| F20 118i LCI, 2018 | `202402191339` | 800x480 | USB; also wireless, without CarPlay enabled or a Wi-Fi antenna, phone near the console | 0.12.1-rc.4 | works, older controller; volume overlay seen after a restart; MEDIA, COM and double MEDIA ([#45](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/45), [#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)) |
+| F20 120i LCI, 2019 | `201811150004` | 1280x480 (8.8-inch screen fitted afterwards) | USB (unit without Wi-Fi) | 0.12.1-rc.4 | works; voice button has no effect ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)) |
+| F20, 07/2018 | `201907031456` | 800x480 | USB; slow wireless | 0.13.0-rc.10 | works; Google Maps guidance on the 6WA cluster over MOST, which came after turning the navigation setting in iDrive off and back on, gone for a few minutes at each route change ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101)) |
+| F21, 2018 | not given | not recorded | USB | 0.12.1-rc.3 | works; slow voice commands, with AAIdrive installed too ([#68](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/68)) |
+| F22 218d LCI, 2019 | `201811150004` | 800x480 (6.5 inches, no touch) | USB (unit without Wi-Fi), also through a wireless Android Auto adapter on the USB | 0.13.0-rc.13 | works with a Pixel 10: reverse gear and camera, keys, MEDIA and double MEDIA, MAP and NAV to the map, COM; Google Maps and Waze arrow and distance on the cluster over MOST, in place of the middle display (photo) ([discussion #268](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/268)) |
+| F30, 2017 | `202402191339` | 800x480, non-touch | USB (Wi-Fi not found) | 0.13.0-rc.17 | works through the armrest USB socket, without factory navigation, Bluetooth pairing kept ([#300](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/300)) |
+| F30 320i, 2018 | `202106151602` | 800x480 | USB (unit without Wi-Fi) | 0.12.0-rc.6 | works ([#202](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/202)) |
+| F30 330d LCI, 2018 | `202402191339` | 1280x480 | wireless | 0.12.0-rc.6 | works, older controller, volume overlay; MAP gave the screen back to iDrive, it opens Android Auto navigation since 0.13.0-rc.1, not tried yet ([#43](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/43)) |
+| F36 430i, 2018 | `202207190806` | 1280x480 (8.8-inch touchscreen fitted afterwards) | wireless (unit replaced by a version with Wi-Fi) | 0.13.0-rc.17 | works with a Galaxy S22 Ultra, factory navigation, Bluetooth pairing kept; steering wheel voice button left to iDrive ([#307](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/307)) |
+| F40 118i, 2019 | `202207190806` | not recorded | USB, wireless | 0.12.1-rc.4 | works over the cable; very slow wireless with a Galaxy S25 Ultra ([#71](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/71)) |
+| F40 116i, 2021 | `202111011321` | 1280x480 | wireless, USB | 0.13.0-rc.18 | works, without factory navigation; no arrows on the two-dial cluster: it is on the Ethernet but refuses port 30502 of the guidance service ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) |
+| F44 | `202402191339` | not recorded | not given | not given | works, menu in Polish tried ([#176](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/176)) |
+| F45 218i, 2017 | `201907031456` | 1280x480 | USB | 0.12.0 | works; no guidance on the cluster or the head-up display: on the F series, the cluster is not on the Ethernet ([#69](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/69), [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
+| F45 225xe | `202402191339` | 1280x480 | wireless, USB | 0.13.0-rc.1 | works; wireless slow after a few minutes, smooth over the cable; touch swipes being studied ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30)); 0.13.0-rc.10: `HUD_Terminal` cluster found, none of the six 6WA sizes answered, no arrows on the cluster yet ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
+| F45 218d, 2018 | `201910211433` | 1280x480 | wireless | not given | works after a second pairing (a phone paired while Android Auto was not running does not see it, [#72](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/72)); over the cable, nothing with a Motorola edge 40, works with a Galaxy S26 ([#134](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/134)) |
+| M2 F87, 2017 | `202207190806` | 1280x480 | wireless | not given | works with a Pixel 11 Pro, smooth picture, after several pairings; GPS position that drifted when stopped, removed by the phone's GPS (*Use the phone's GPS* box since 0.13.0-rc.17): without BMW factory navigation, the car probably has no GPS antenna ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)) |
+| X1 F48, 2018 | `202207190806` | 800x480 | wireless, USB | 0.13.0-rc.3 | works; no more volume overlay on touch in 0.13.0-rc.3; wireless start sometimes stuck ([#72](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/72)) |
+| X1 F48 | `201802230007` | 1280x480 | wireless, USB | 0.12.1-rc.4 | works; wireless drops now and then; no guidance on the head-up display: the BMW navigation of these cars goes through D-Bus ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
+| X1 F48, 2018 | not given | not recorded | wireless, without an added Wi-Fi antenna | not given | works, tried once with the map and music ([#175](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/175)) |
+| X1 F48 LCI, 2020 | `202306092158` | 1280x480 | wireless | 0.13.0-rc.3 | works with a OnePlus 13, touch and controller; iDrive restarted once too many just after the installation ([#103](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/103)) |
+| X2 F39 xDrive25e, 2021 | `202106151602` | 1280x480 | USB and wireless (factory CarPlay) | 0.13.0-rc.10 | works with a Pixel 8a, installed from a Mac over an ENET cable; a few small wireless slowdowns ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)) |
+| X2 F39 20i, 2019 | `202402191339` | 1280x480 | wireless (factory CarPlay) | 0.13.0-rc.11 | works with an Honor Magic V3, arrows on the head-up display; lag at times, at the start and when a BMW screen comes back in front ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)) |
+| X1 F49 | not given | not recorded | not given | `main` after 0.13.0-rc.10 | distance and street on the 6WA cluster over MOST (photo, [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
+| F52, 2022 | `202012141616` | 1440x540 | USB and wireless | 0.13.0-rc.10 with [#190](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/190) | picture over the cable (1920x1080 asked of the phone); wireless, the phone closed the session when asked for 1920x1080: at 1280x720 stretched to the screen since #190, picture on the whole screen and touch correct; no guidance on the head-up display, being studied ([#180](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/180)); arrows on the 6WA cluster over MOST once the navigation was coded in the unit (`main` after 0.13.0-rc.10, [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
+| i3 | `202012141616` | 800x480 | USB; wireless, and through an Android Auto adapter on the USB | 0.13.0-rc.6 | works, older controller ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)); wireless with a OnePlus 15 after a new pairing ([#133](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/133)) |
+| MINI Clubman F54, 2019 | `202111011321` | 1280x480 | wireless | 0.13.0-rc.2 | works; round screen: margins and touch correct in 0.13.0-rc.2 ([#78](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/78)) |
+| MINI Clubman F54, 2022 | `202111011321` | 1280x480 | wireless, USB | 0.13.0-rc.18 | works over USB and wireless with a Nothing Phone 3, an hour without lag in 0.13.0-rc.18; with a OnePlus 13 once AdGuard was turned off on the phone; black screen once in 0.13.0-rc.7, at the restart that finishes the installation, no longer in 0.13.0-rc.10 ([#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/137)) |
+| MINI Clubman F54, 2023 | `202402191339` | not recorded (8.8 inches) | USB | not given | works; the round screen hides the left column ([#64](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/64)) |
+| MINI F56 JCW, 2022 | not given | not recorded | not given | 0.13.0-rc.3 | works, touch and picture correct; no volume overlay during a call, fixed in 0.13.0-rc.4 ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)) |
+| MINI F57, 2018 | `201910092124` | 800x480 | wireless | 0.12.1-rc.4 | works; no more volume overlay on touch in 0.12.1-rc.4; the round screen hides the sides ([#56](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/56)) |
+
+A wireless Android Auto adapter plugged into the USB socket, in [USB mode](USB.md), also gives wireless: tried
+on the i3 and on another car with a Galaxy S24 ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)).
+
+Each new car is added here, with its compatibility report (["Compatibility report" issue](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose)).
+
+## What the check verifies
+
+The check is step 2 of the [installation](INSTALLATION.md#2-check-the-car). It changes nothing: the
+programs stay in `/tmp`, in memory.
+
+| Command | Point | If the point fails |
+|---|---|---|
+| `md5sum -c MD5SUMS` | Archive arrived intact | Copy the archive again |
+| `df -k /` | 16 MB free on the system | Blocking |
+| The unit's loader, in list mode | **Every library and function called exists on this car** | Blocking |
+| `aa-supervisor --compat`: `abi` | iDrive's interface for its apps, of the same size | Blocking |
+| `vmost` | Functions of the controller and keys, loaded at run time | Blocking |
+| `mic` | Microphone functions | Doubtful |
+| `video`, `order` | **Dry run:** screen size, position of the picture, stacking of the layers | Blocking |
+| `screen` | Screen of a size other than 1280x480, 800x480 and 1440x540: accepted, but never tried in a car | Doubtful |
+| `alps`, `uuid`, `spp` | **Dry run:** Bluetooth library of the same structure, profile recognised, state readable, on the slot Android Auto would take (detail of `alps`: `SPP 5`, or `SPP 0` where 5 is not available) | Blocking for wireless only; Bluetooth busy: doubtful. In USB mode: information |
+| `usb` | USB mode chosen: file `/var/local/data/AA/usb` present ([USB](USB.md)) | Information; file that holds anything other than a socket name: blocking |
+| `running` | Android Auto already running: the screen and Bluetooth are not checked | Information |
+| `hotspot`, `gps` | The car's Wi-Fi available, the car's GPS recognised. Recognised does not mean an antenna is connected: a car without BMW factory navigation may have none ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)); if the position drifts, tick *Use the phone's GPS* | Information |
+
+Two mechanisms do this work:
+
+- **The loader of the car's system, in list mode,** resolves every function without running anything. It gives no
+  false alarm on the reference car's system, and it detects a function or a library removed on purpose.
+- **`aa-supervisor --compat`** does the same reads as the real start, without registering anything. It changes nothing
+  in Bluetooth, does not switch the Wi-Fi on and shows nothing. Bluetooth is read in the memory of the BMW process,
+  without interrupting it.
+
+## Reading the result
+
+| Result | Meaning | Installation |
+|---|---|---|
+| No `@block` line, software `202111011321` | Same software as the reference car | Possible |
+| No `@block` line, other software or `@warn` lines | Same type of unit, but nothing proves that everything behaves the same | Possible, and reversible |
+| `@block` only on `alps`, `uuid` or `spp` | This car's Bluetooth is not supported: wireless cannot work | Possible in USB mode only |
+| At least one other `@block` line, or a missing function | Something is missing on this car | Do not install |
+
+"Possible, and reversible" will be the most frequent case on another car: every function called exists and
+the dry run passes, but the check cannot prove that Android Auto will work all the way.
+
+Bluetooth is only used for wireless: in USB mode, the service does not touch it. The detail of a `@block` on `alps`,
+`uuid` or `spp` says so (`wireless only`). With the file `/var/local/data/AA/usb` created before the check, these points
+come out as `@info`: the check then follows the USB mode.
+
+## Other screen sizes
+
+The service reads the screen size on the car and fits Android Auto's picture to it, with nothing to set.
+Android Auto can only draw three sizes: the service asks for the smallest one that contains the screen, tells the
+phone to keep its display within the visible area, and only shows that area.
+
+Over wireless, it never asks for more than 1280x720: on the car's 2.4 GHz Wi-Fi, a phone asked for
+1920x1080 closed the session as soon as the video was set up
+([#180](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/180)). On a screen wider than 1280 pixels, the top
+of this picture is then stretched to the whole screen, keeping the same proportions, and touch is brought back to the
+picture's pixels.
+
+| Screen | Picture asked of the phone | Area shown | Status |
+|---|---|---|---|
+| 1280x480 | 1280x720 | the top 480 lines | tried in a car (reference): nothing changes |
+| 800x480 | 800x480 | all of it | tried in a car over the cable on an i3 ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)) and an F20 ([#45](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/45)), also wireless on an X1 F48 ([#72](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/72)) and a MINI F57 ([#56](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/56)) |
+| wider than 1280, up to 1920x1080, over the cable | 1920x1080 | the screen's area, at the top left | tried at 1440x540 on an F52 ([#180](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/180)) |
+| wider than 1280, up to 1920x1080, wireless | 1280x720 | the top of the picture, stretched to the whole screen (1280x480 stretched to 1440x540) | tried at 1440x540 on an F52 ([#190](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/190)) |
+
+The check's `@ok|video|` line gives the size read. A screen larger than 1920x1080 is refused. At 800x480,
+the picture, the iDrive app's menu and the volume overlay were seen in a car.
+
+### The MINIs' round screen
+
+On a MINI, the brand is read from iDrive's coding and announced to the phone. The round frame of the screen hides
+its sides: the service asks the phone to keep its buttons 40 columns from the edges on a screen 1280 wide,
+25 on 800. Its display and its touch start after the left margin. Margins and touch seen correct in a car on an
+F54 ([#78](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/78)) and an F56
+([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)); 800 wide, not confirmed yet.
+
+## Another version of the Bluetooth library
+
+Android Auto borrows a slot of the BMW Bluetooth stack, then gives it back. The stack creates six, from 0 to 5, and BMW
+only sets up two: 0, the BMW Apps' one, where the My BMW app connects, and 1, CarPlay's. Android Auto takes
+5, and leaves 0 to My BMW. On a car where 5 is not started or carries another identifier, it takes 0, as
+before: My BMW then no longer finds the car while Android Auto runs. The supervisor's log says which one it took
+(`Android Auto takes SPP 5` or `takes SPP 0`). The check looks at the same slot, chosen the same way
+(`@ok|alps|SPP 5` or `SPP 0`): My BMW connected on 0 no longer makes it doubtful when Android Auto takes 5. A
+slot 5 that still carries Android Auto, or connected on another identifier, comes out as `@warn|alps|`: a
+start waits for it to be free. A device connected to 5 on its generic identifier (a phone that
+reconnected to it just after a stop, [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)) comes out as
+`@warn|alps|SPP 5 held by a device on its generic pair`: a start asks the Bluetooth stack to cut that link,
+then takes the slot.
+
+To check this slot, Android Auto reads the stack's tables in memory. On another car:
+
+1. The tables are found in that car's library, by their exported names.
+2. Their three sizes must be those of the reference car. Otherwise, wireless is refused and the report gives
+   these sizes; USB mode, which does not touch Bluetooth, remains possible.
+3. Each read cross-checks two copies of each identifier. At the slightest disagreement, nothing is changed.
+4. After borrowing the slot, Android Auto reads the table again to find its own identifier there. Otherwise, it stops
+   and gives the slot back.
+
+This acceptance by structure was only tried on a modified copy of the reference library. In the worst
+case, a restart of iDrive restores Bluetooth.
+
+## What protects when the check cannot know
+
+| If it differs | What happens |
+|---|---|
+| Unexpected screen or video layer | The video checks its target and refuses to start |
+| Format of the car's GPS | Back to the phone's GPS |
+| Cluster unreachable | No arrows, the rest works |
+| The app crashes iDrive | The app turns itself off at the third try |
+| Wi-Fi unavailable | The service stops with a message |
+
+These protections are tested on PC, never on a car other than the reference one.
+
+## Arrows on the G01 cluster / software 146
+
+Trial of 12 November 2026: the cluster accepts the first route template of the captured graph,
+but refuses the second (method `0x000E`, template `0x27000001`, answer `0x26`). The seventeen
+previous requests succeed; it is not a systematic refusal of the client or of the language.
+
+The file `/var/local/data/AA/kombi-single-maneuver`, read when the service starts, selects
+a closed graph for the next change of direction: one text, one route, the templates of
+maneuver 0, its list and the guidance state. It does not create the extra routes and texts
+of the recorded trip. The start has 14 requests without lanes; the next maneuver and
+its distance reuse the same templates and positions. Without this file, the historical graph
+stays selected.
+
+The user confirmed the arrows with Google Maps **and Yandex Maps** on their EntryNav2 G01
+002.146.002. The 14 requests and the removal of the guidance were acknowledged by the cluster.
+A long trip, successive maneuver changes and the lanes have not been validated yet
+while driving. The exact OEM meaning of `0x26` remains unknown. The car trial was on
+the 0.12.0-rc.2 base; the port to the current branch is checked separately on PC.
+
+To turn this mode on or go back to the historical graph: [maintenance](MAINTENANCE.md#graph-limited-to-the-next-maneuver).
+
+## Arrows on the F-series cluster
+
+On the F series (and the MINIs of the same period), the cluster is not on the Ethernet like the G series' one: it is
+a MOST device, whose guidance fields (`HUD_Terminal` block, `0x82`) are filled by the BMW navigation. Since
+0.13.0-rc.10, the service shows Android Auto's next maneuver there: a drawn arrow, the
+distance, its unit and the street. Tried by a tester on an F52 and an X1 F49 with the 6WA cluster ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)), with
+a version of `main` after 0.13.0-rc.10: MOST registry read, `HUD_Terminal` at 0x0101, the six sizes read (frame
+396x68, street 272x33, distance 80x28, unit 44x28, pictures 176x126), distance and street shown. The picture the
+tester saw was its own drawing (a view of the road): the project's arrow has not been seen in a car yet. On an F20 with
+the 6WA cluster, another tester sees Google Maps guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101)).
+
+- Only where no Ethernet cluster answers: a G series is not concerned.
+- Nothing is created on the cluster. If its fields do not exist or do not have the 6WA cluster's sizes, nothing is
+  drawn and the log gives the sizes read.
+- Not every cluster has the 6WA's fields: on a MINI F56
+  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)), none answered. The service then learns
+  those the BMW navigation uses, by listening to it during guidance (nothing is sent to the cluster meanwhile):
+  the two pictures it swaps, the frame it shows, and its texts sorted by their content (digits for
+  the distance, a unit, the rest for the street). A street name is never kept or written in the log. The size
+  of the pictures is the one the cluster gave the navigation, else the one it answers the service; without a size,
+  nothing is drawn. What is learned goes into the `kombi-most-layout` file ([maintenance](MAINTENANCE.md)): **a
+  single guidance by the BMW navigation is enough**, then Android Auto draws on these fields, the frame shown before
+  writing the texts, as the navigation does. The service must have found the cluster at least once
+  (5 s of Android Auto guidance): it then listens until it stops, then from each start. Tried once, on an F45 with
+  0.13.0-rc.11: no call from the BMW navigation was seen there, so nothing was learned
+  ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)).
+- The BMW navigation keeps priority: when it guides, or another program draws on these fields, Android Auto
+  leaves them to it without clearing them.
+- For a few minutes after a cold start of iDrive, the cluster answers every call, but 1 to 7.5 s
+  later. Each call therefore waits 10 s for its answer, and up to eight calls go out without waiting for the previous ones:
+  the first arrow takes a few seconds to come instead of several minutes. A field size is taken when
+  it arrives, and what is missing is asked again 30 s later (three times in all).
+- On a car with a head-up display, iDrive's setting moves the guidance from the cluster to the head-up display, whose
+  picture is smaller (126x77 instead of 176x126 on an F30): the cluster reports it, the size is read again and the arrow
+  drawn again at the new size. These two points come from another project's measurements on F20 and F30 cars.
+- The navigation must be coded in the unit: on the F52, delivered without navigation, the cluster had no
+  guidance field before its owner coded the navigation; then the six sizes answered ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)).
+- The `kombi-off` file also turns these arrows off.
+
+The service log's `[KombiMost]` lines say what happened: MOST registry, field sizes, first
+picture sent without a refused call, refusals. The service cannot know whether the picture shows: if the cluster accepts
+everything without showing anything, it is its navigation coding that must be looked at (see above). After a BMW guidance, a
+`the BMW navigation on the cluster` line sums up what the navigation did with each field (numbers, numbers
+of calls, kinds of texts, sizes) and what was learned or is missing. An answer from the cluster that
+matches nothing (a refused size read, for example) is written once, with its first bytes.
+
+## Double press on MEDIA
+
+Going back to a connected session uses the vMOST reader already active in the service, with the MEDIA states of
+CCS35up (E5.03/C47/C4F) and CCS (E5.01/C20). It does not change the MOST subscriptions or requests, adds no
+process and replaces no BMW resource. The iDrive app opens the picture through its *Open Android Auto* path, after
+checking the session, calls, reverse gear and the stop. A single press keeps its native effect.
+
+Detection, duplicates, holds, protection changes and single-use requests are tested
+on PC and under QEMU with the car's libraries. The gesture was tried in a car on the reference G20, an X3 G01,
+an F20 with the older controller and an F22. Usage: [maintenance](MAINTENANCE.md#back-to-android-auto-with-media).

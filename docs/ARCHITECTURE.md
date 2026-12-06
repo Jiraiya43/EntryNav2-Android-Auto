@@ -1,154 +1,154 @@
-| `tests/test_kombi_offer.cpp` | Annonces du compteur : offre de la G20 et ports d'une F44, fin d'offre, messages coupés ou abîmés ; copie réelle sur la boucle locale quand le test tourne en root |
-| `kombi_offer` | Port du service de guidage tel que le compteur l'annonce (découverte SOME/IP, port 30490), lu par une copie en lecture seule comme le toucher ; sans annonce, le 30502 de la G20 (testé sur PC) |
 # Architecture
 
-## Vue d'ensemble
+## Overview
 
-Trois programmes tournent sur l'unité, une seule machine ARMv7 sous Linux (noyau 3.12, glibc 2.15) :
+Three programs run on the head unit, a single ARMv7 machine running Linux (kernel 3.12, glibc 2.15):
 
-| Programme | Emplacement | Rôle |
+| Program | Location | Role |
 |---|---|---|
-| `libEntryAad.so` | `/opt/hmi/data/ro/Plugins/EntryAad` | Appli chargée par `HmiMain3D` : ligne du menu Media, menu, focus, garde-fou |
-| `aa-supervisor` | `/opt/aa` | Superviseur : prépare le Bluetooth et le Wi-Fi, lance le service, rend le Bluetooth à la fin. `--compat` répète le démarrage à blanc pour le contrôle de compatibilité |
-| `entry-aad` | `/opt/aa` | Service Android Auto |
+| `libEntryAad.so` | `/opt/hmi/data/ro/Plugins/EntryAad` | App loaded by `HmiMain3D`: row of the Media menu, menu, focus, crash guard |
+| `aa-supervisor` | `/opt/aa` | Supervisor: prepares Bluetooth and Wi-Fi, starts the service, gives Bluetooth back at the end. `--compat` rehearses the start as a dry run for the compatibility check |
+| `entry-aad` | `/opt/aa` | Android Auto service |
 
-Le dossier `/var/local` interdit l'exécution : les programmes doivent aller sur le système, en lecture seule le reste du
-temps. Les réglages restent dans `/var/local/data/AA`.
+The `/var/local` folder forbids execution: the programs must go on the system, read-only the rest of the
+time. The settings stay in `/var/local/data/AA`.
 
-## Une connexion
+## One connection
 
-1. L'appli iDrive démarre le superviseur, sur demande ou automatiquement.
-2. Le service annonce le profil Bluetooth d'Android Auto et transmet au téléphone les identifiants du Wi-Fi de la voiture.
-3. Le téléphone rejoint ce Wi-Fi et ouvre la connexion TCP. La session Android Auto est chiffrée en TLS.
-4. Le service décrit la voiture au téléphone, reçoit la vidéo H.264 et l'affiche dans une couche du LayerManager.
-5. Entrées, GPS, jour et nuit, micro et guidage circulent ensuite chacun sur son canal.
-6. Si le téléphone se tait 5 secondes, la session se ferme et le service attend une nouvelle connexion.
+1. The iDrive app starts the supervisor, on request or automatically.
+2. The service announces Android Auto's Bluetooth profile and sends the car's Wi-Fi credentials to the phone.
+3. The phone joins that Wi-Fi and opens the TCP connection. The Android Auto session is encrypted with TLS.
+4. The service describes the car to the phone, receives the H.264 video and shows it in a LayerManager layer.
+5. Input, GPS, day and night, microphone and guidance then each travel on their own channel.
+6. If the phone is silent for 5 seconds, the session closes and the service waits for a new connection.
 
-## `core/` : Android Auto
+## `core/`: Android Auto
 
-Le protocole Android Auto côté voiture, sans rien de propre à BMW.
+The car side of the Android Auto protocol, with nothing specific to BMW.
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `aa_session` | Session Android Auto : cycle de vie, fils, délais ; aiguille chaque message vers son canal |
-| `aa_channels.cpp` | Un gestionnaire par canal : vidéo, audio, entrées, capteurs, micro, navigation |
-| `aa_protocol.hpp` | Canaux, types de messages et drapeaux du protocole, nommés |
-| `aa_frame` | Découpage et réassemblage des trames, borné contre les longueurs hostiles |
-| `aa_messages` | Construction des messages envoyés au téléphone |
-| `aa_tls` | Chiffrement TLS de la session (OpenSSL), objets possédés en RAII |
-| `aa_input.hpp`, `car_inbox` | Événements tactiles et touches de la voiture, file d'attente vers la session |
-| `pb.hpp` | Écriture des messages protobuf, lecture bornée de ce que le téléphone envoie |
-| `tcp_server` | Attente de la connexion du téléphone sur le Wi-Fi de la voiture |
-| `wireless_setup` | Échange Bluetooth qui transmet le Wi-Fi au téléphone |
-| `sdr_builder` | Description de la voiture envoyée au téléphone (côté du conducteur et carburant compris) ; la plateforme lui donne le fichier `vehicle` et y retire les capteurs absents |
-| `car_location.hpp` | Position de la voiture vers le capteur Android Auto |
-| `crash_handler` | Trace d'un plantage, puis le nettoyage enregistré par la plateforme |
-| `display_plan.hpp` | Image demandée au téléphone selon la taille de l'écran, et zone montrée |
-| `keyframe_request.hpp` | Image vidéo perdue : quand redemander une image complète au téléphone (pas dans les 5 premières secondes, au plus une fois par 10 s) |
-| `include/` | Modèle de description de la voiture, certificat de l'unité |
+| `aa_session` | Android Auto session: life cycle, threads, timeouts; routes each message to its channel |
+| `aa_channels.cpp` | One handler per channel: video, audio, input, sensors, microphone, navigation |
+| `aa_protocol.hpp` | The protocol's channels, message types and flags, named |
+| `aa_frame` | Splitting and reassembly of frames, bounded against hostile lengths |
+| `aa_messages` | Building the messages sent to the phone |
+| `aa_tls` | TLS encryption of the session (OpenSSL), objects owned through RAII |
+| `aa_input.hpp`, `car_inbox` | The car's touch events and keys, queue towards the session |
+| `pb.hpp` | Writing protobuf messages, bounded reading of what the phone sends |
+| `tcp_server` | Waiting for the phone's connection on the car's Wi-Fi |
+| `wireless_setup` | Bluetooth exchange that gives the Wi-Fi to the phone |
+| `sdr_builder` | Description of the car sent to the phone (driver's side and fuel included); the platform gives it the `vehicle` file and removes the missing sensors from it |
+| `car_location.hpp` | The car's position to the Android Auto sensor |
+| `crash_handler` | Trace of a crash, then the cleanup registered by the platform |
+| `display_plan.hpp` | Picture asked of the phone according to the screen size, and area shown |
+| `keyframe_request.hpp` | Lost video picture: when to ask the phone again for a full picture (not in the first 5 seconds, at most once per 10 s) |
+| `include/` | Template of the car's description, the unit's certificate |
 
-## `platform/` : l'EntryNav2
+## `platform/`: the EntryNav2
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `main.cpp` | Ligne de commande du service et assemblage des modules |
-| `service_app` | Le service en marche : réactions à la session, à la vidéo, aux entrées et aux commandes de l'appli |
-| `peek_timing` | Quand effacer l'image d'Android Auto : volume, fenêtres de l'iDrive, mode de conduite, touches (testé sur PC) |
-| `wireless_loop` | Boucle d'attente du téléphone en Bluetooth, puis de sa connexion Wi-Fi ; fait couper par la pile Bluetooth le lien gardé par le téléphone après une séance perdue, pour qu'il revienne |
-| `usb_loop`, `usb_accessory` | Mode USB : repère un téléphone Android sur les prises, le passe en mode accessoire |
-| `usb_bridge`, `usb_devfs` | Mode USB : pont entre le téléphone (usbfs du noyau) et la session, par un socket local |
-| `service_contract.hpp` | Chemins et nom du canal de commande partagés par l'appli iDrive, le superviseur et le service |
-| `evo_video`, `evo_ilm`, `omap_dmabuf` | Décodage et affichage de la vidéo, gestion de sa couche |
-| `evo_pill`, `volume_pill.hpp` | Pastille du volume au-dessus d'Android Auto : client Wayland, dessin |
-| `volume_state.hpp` | Ce que montre la pastille, comme la barre de l'iDrive : niveau de l'écran avant, changement ou touche de volume, sourdine par le bouton audio |
-| `evo_knob`, `evo_touch`, `input_mode.hpp` | Entrées : molette, touches, tactile |
-| `ipv4_udp.hpp` | Datagrammes des copies en lecture seule (toucher, annonces du compteur) et interfaces Wi-Fi à écarter |
-| `media_recall.hpp` | Double appui sur MEDIA : geste, conditions, demande à usage unique lue par l'appli de l'iDrive |
-| `vmost_client` | Accès au bus vMOST de la voiture (molette, touches, Wi-Fi, redémarrage), chargé à l'exécution |
-| `evo_ccs.hpp`, `evo_touch_frame.hpp` | Messages de la molette BMW (deux générations de contrôleur) et trames du tactile |
-| `controller_layout.hpp` | Quelle touche est chaque bouton, selon le codage de la voiture, comme l'iDrive (contrôleur type G ou F) |
-| `car_brand.hpp` | Marque codée dans l'iDrive (BMW ou MINI) : marque annoncée au téléphone, bords de l'écran cachés par le rond des MINI |
-| `driver_side.hpp` | Côté du conducteur codé dans la voiture (volant à gauche ou à droite), annoncé au téléphone sauf ligne `side=` du fichier `vehicle` |
-| `car_series.hpp` | Série codée dans la voiture (G20, F56…), annoncée au téléphone comme modèle sauf ligne `model=` du fichier `vehicle` |
-| `evo_gps` | Lecture passive du GPS de la voiture |
-| `evo_mic` | Micro de la voiture pour l'Assistant, lu sans blocage ; réouvert au plus une fois par seconde après un échec |
-| `evo_wlan`, `evo_ap` | Wi-Fi de la voiture, allumé comme le fait CarPlay |
-| `kept_log.hpp` | Journal du service gardé sur la partition de données en profil maintenance, borné à 512 Ko plus l'ancien |
-| `log_copy` | Journaux copiés sur une clé USB depuis le menu de l'iDrive (`aa-supervisor --copy-logs`) ; clés USB montées par la voiture |
-| `update_package`, `update_key.hpp` | Archive de mise à jour lue sur la clé USB : lecteur tar borné, liste signée `UPDATE`, versions, empreintes et signature (libcrypto de la voiture), clés publiques du projet |
-| `update_install` | Mise à jour par clé USB (`aa-supervisor --update-check`, `--update-install`) : vérification sans rien écrire, fichiers `.new` relus puis renommés un à un, journal qui termine une mise à jour coupée, rapport ; sur une fausse voiture dans les tests |
-| `update_car.cpp` | La même sur la voiture : `/proc/mounts`, remontage du système comme à l'installation, chargeur de l'unité, redémarrage, verrous ; `aa-supervisor --reboot`. Seul fichier qui lance `/sbin/reboot`, jamais dans un test |
-| `evo_reboot` | Redémarrage de l'unité : demandé proprement au processeur de l'unité (Cortex-M4) par vMOST, comme un outil de diagnostic BMW, sinon le redémarrage d'avant (`/sbin/reboot`) ; décisions sur une fausse voiture dans les tests |
-| `ap_uapsd.hpp` | Point d'accès de la voiture sans U-APSD ni 802.11n pour le téléphone qui le rejoint (réglage en mémoire de hostapd, balise reconstruite une fois par démarrage du point d'accès, appareils déjà connectés compris, et de nouveau si un appareil est en 802.11n quand le téléphone se connecte) |
-| `wifi_link` | Qualité de la liaison Wi-Fi avec le téléphone, lue dans le noyau pour les journaux : entrée du téléphone (nl80211), redémarrages de la puce WL18xx comptés par son pilote (debugfs, lus sur un fil à part, jamais `fw_stats`), TCP, et l'état du lien Bluetooth des BMW Apps (testé sur PC) |
-| `alps_spp`, `evo_spp_snapshot` | Pile Bluetooth de la voiture : commandes, et lecture de son état en mémoire |
-| `phone_audio_recall.hpp` | Appels et son du téléphone en Bluetooth redemandés à la pile pendant une séance sans fil quand ils sont tombés d'eux-mêmes (15 s après, toutes les 30 s, toutes les 2 minutes après 5 minutes), ou au retour du téléphone dont le Bluetooth a été coupé ; rien hors séance, ni pour un seul des deux fermé par le téléphone ou une coupure voulue par la voiture (testé sur PC) |
-| `evo_elf.hpp` | Symboles exportés par une bibliothèque de la voiture, lus dans son fichier |
-| `evo_control`, `control_address.hpp` | Commandes de l'appli vers le service, par un socket Unix au nom abstrait (ni fichier ni port réseau) |
-| `kombi_nav` | Service de guidage vers le compteur et la tête haute : fils, réglage `kombi-off`, annulation d'urgence |
-| `kombi_phone` | Lecture des messages de navigation d'Android Auto |
-| `kombi_guide` | Machine de guidage : manœuvre, distance, voies, rue, approche |
-| `kombi_display`, `kombi_graph` | Codes et tables du compteur, dessin des manœuvres et des voies |
-| `kombi_client`, `kombi_someip` | Liaison SOME/IP avec le compteur (service `0xB006`) |
-| `kombi_most` | Prochaine manœuvre sur le compteur des Série F, par MOST (bloc `HUD_Terminal`, `0x82`), par la connexion vMOST du lecteur de molette ; seulement sans compteur Ethernet (testé sur PC) |
-| `kombi_most_layout` | Champs de ce compteur appris en écoutant la navigation BMW pendant un guidage (images, cadre, textes classés sans être gardés), et leur fichier `kombi-most-layout` (testé sur PC) |
-| `evo_bmw_guidance` | Détection de la navigation BMW en cours, qui garde la priorité |
+| `main.cpp` | The service's command line and assembly of the modules |
+| `service_app` | The running service: reactions to the session, the video, the input and the app's commands |
+| `peek_timing` | When to clear Android Auto's picture: volume, iDrive's popups, driving mode, keys (tested on PC) |
+| `wireless_loop` | Loop waiting for the phone over Bluetooth, then for its Wi-Fi connection; has the Bluetooth stack cut the link the phone keeps after a lost session, so that it comes back |
+| `usb_loop`, `usb_accessory` | USB mode: spots an Android phone on the sockets, switches it to accessory mode |
+| `usb_bridge`, `usb_devfs` | USB mode: bridge between the phone (the kernel's usbfs) and the session, through a local socket |
+| `service_contract.hpp` | Paths and name of the command channel shared by the iDrive app, the supervisor and the service |
+| `evo_video`, `evo_ilm`, `omap_dmabuf` | Decoding and display of the video, management of its layer |
+| `evo_pill`, `volume_pill.hpp` | Volume overlay above Android Auto: Wayland client, drawing |
+| `volume_state.hpp` | What the overlay shows, like iDrive's bar: level of the front screen, change or volume key, mute by the audio button |
+| `evo_knob`, `evo_touch`, `input_mode.hpp` | Input: controller, keys, touchscreen |
+| `ipv4_udp.hpp` | Datagrams of the read-only copies (touch, cluster announcements) and Wi-Fi interfaces to leave out |
+| `media_recall.hpp` | Double press on MEDIA: gesture, conditions, single-use request read by the iDrive app |
+| `vmost_client` | Access to the car's vMOST bus (controller, keys, Wi-Fi, restart), loaded at run time |
+| `evo_ccs.hpp`, `evo_touch_frame.hpp` | Messages of the BMW controller (two controller generations) and touchscreen frames |
+| `controller_layout.hpp` | Which key each button is, according to the car's coding, as iDrive does (G- or F-type controller) |
+| `car_brand.hpp` | Brand coded in iDrive (BMW or MINI): brand announced to the phone, edges of the screen hidden by the MINIs' round frame |
+| `driver_side.hpp` | Driver's side coded in the car (left- or right-hand drive), announced to the phone unless the `vehicle` file has a `side=` line |
+| `car_series.hpp` | Series coded in the car (G20, F56…), announced to the phone as the model unless the `vehicle` file has a `model=` line |
+| `evo_gps` | Passive reading of the car's GPS |
+| `evo_mic` | The car's microphone for the Assistant, read without blocking; reopened at most once per second after a failure |
+| `evo_wlan`, `evo_ap` | The car's Wi-Fi, switched on as CarPlay does |
+| `kept_log.hpp` | Service log kept on the data partition in the maintenance profile, bounded to 512 KB plus the old one |
+| `log_copy` | Logs copied to a USB stick from iDrive's menu (`aa-supervisor --copy-logs`); USB sticks mounted by the car |
+| `update_package`, `update_key.hpp` | Update archive read from the USB stick: bounded tar reader, signed `UPDATE` list, versions, checksums and signature (the car's libcrypto), the project's public keys |
+| `update_install` | Update from a USB stick (`aa-supervisor --update-check`, `--update-install`): check without writing anything, `.new` files read back then renamed one by one, journal that finishes a cut update, report; on a fake car in the tests |
+| `update_car.cpp` | The same on the car: `/proc/mounts`, remounting the system as at installation, the unit's loader, restart, locks; `aa-supervisor --reboot`. Only file that runs `/sbin/reboot`, never in a test |
+| `evo_reboot` | Restart of the unit: asked cleanly of the unit's processor (Cortex-M4) over vMOST, as a BMW diagnostic tool does, else the restart from before (`/sbin/reboot`); decisions on a fake car in the tests |
+| `ap_uapsd.hpp` | The car's hotspot without U-APSD or 802.11n for the phone that joins it (setting in hostapd's memory, beacon rebuilt once per start of the hotspot, devices already connected included, and again if a device is on 802.11n when the phone connects) |
+| `wifi_link` | Quality of the Wi-Fi link with the phone, read from the kernel for the logs: the phone's entry (nl80211), restarts of the WL18xx chip counted by its driver (debugfs, read on a thread of their own, never `fw_stats`), TCP, and the state of the BMW Apps' Bluetooth link (tested on PC) |
+| `alps_spp`, `evo_spp_snapshot` | The car's Bluetooth stack: commands, and reading of its state in memory |
+| `phone_audio_recall.hpp` | The phone's Bluetooth calls and audio asked again of the stack during a wireless session when they dropped on their own (15 s after, every 30 s, every 2 minutes after 5 minutes), or when the phone whose Bluetooth was turned off comes back; nothing outside a session, nor for only one of the two closed by the phone or a drop the car wanted (tested on PC) |
+| `evo_elf.hpp` | Symbols exported by a library of the car, read from its file |
+| `evo_control`, `control_address.hpp` | Commands from the app to the service, through a Unix socket with an abstract name (neither a file nor a network port) |
+| `kombi_nav` | Guidance service towards the cluster and the head-up display: threads, `kombi-off` setting, emergency cancel |
+| `kombi_phone` | Reading Android Auto's navigation messages |
+| `kombi_guide` | Guidance machine: maneuver, distance, lanes, street, approach |
+| `kombi_display`, `kombi_graph` | The cluster's codes and tables, drawing of maneuvers and lanes |
+| `kombi_client`, `kombi_someip` | SOME/IP link with the cluster (service `0xB006`) |
+| `kombi_most` | Next maneuver on the F-series cluster, over MOST (`HUD_Terminal` block, `0x82`), through the controller reader's vMOST connection; only without an Ethernet cluster (tested on PC) |
+| `kombi_most_layout` | Fields of that cluster learned by listening to the BMW navigation during guidance (pictures, frame, texts sorted without being kept), and their `kombi-most-layout` file (tested on PC) |
+| `kombi_offer` | Port of the guidance service as the cluster announces it (SOME/IP discovery, port 30490), read through a read-only copy as for touch; without an announcement, the G20's 30502 (tested on PC) |
+| `evo_bmw_guidance` | Detection of BMW navigation under way, which keeps priority |
 
-## `hmiapp/` : l'appli de l'iDrive
+## `hmiapp/`: the iDrive app
 
-`libEntryAad.so`, chargée par `HmiMain3D` : la ligne *Android Auto* du menu Media et son menu.
+`libEntryAad.so`, loaded by `HmiMain3D`: the *Android Auto* row of the Media menu and its menu.
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `entry_aa_app.cpp` | L'appli elle-même : création, menu, bouton d'entrée, relevé d'état chaque seconde |
-| `bmw_framework` | Déclarations de l'interface BMW des applis, accroches de la table virtuelle |
-| `hold_machine` | Quand demander la page vide de l'iDrive sous Android Auto (classe pure, testée sur PC) |
-| `pending_restart.hpp` | Redémarrage d'Android Auto quand la case du câble USB ou du GPS du téléphone change en marche (testé sur PC) |
-| `service_link` | Lancement du superviseur, commandes au service, arrêt, copie des journaux et mise à jour par clé USB |
-| `update_flow.hpp` | Ligne *Mettre à jour par clé USB* : vérification au premier appui, installation au second, arrêt d'Android Auto avant (et relance, une fois arrêté, si rien n'a été installé), textes affichés (classe pure, testée sur PC) |
-| `car_signals` | Marche arrière, appels, jour et nuit, mode de conduite, lus dans l'iDrive |
-| `idrive_coding` | Codage de la voiture lu dans l'iDrive au démarrage de l'appli et écrit pour le service : touches du contrôleur, marque (BMW ou MINI) ; réglage de la fenêtre du mode de conduite, lu pour l'appli ; interrupteur de l'écran tactile de l'iDrive (`CHmiInputManager`) et codage de sa limitation en roulant |
-| `idrive_touch` | Écran tactile coupé pour l'iDrive tant qu'Android Auto est à l'écran, avec sa page vide ou sans elle (l'iDrive l'a refusée sur un de ses écrans), sur les unités qui gardent le port du toucher pour elles (logiciel 202402191339) : l'iDrive caché ne réagit plus aux touchers ; jamais avec la limitation en roulant codée ; rallumé quand l'image part ou que l'appli se ferme (testé sur PC, `tests/test_idrive_touch.cpp`) |
-| `posted_task.hpp` | Tâches différées de l'appli marquées pendant qu'elles tournent : les lectures de l'iDrive (cache par fil de HmiMain3D) y sont refusées, elles arrêteraient son fil (testé sur PC, `tests/test_idrive_lookups.py` garde ces lectures dans `idrive_coding`) |
-| `app_guards` | Interrupteur, garde-fou contre les plantages, démarrage automatique, cases du menu |
-| `guard_file.hpp` | Fichiers des deux garde-fous : seuls comptent les évènements des 15 dernières minutes que la marche n'a pas suivis (ou du même démarrage de l'unité), fichier remplacé d'un coup (testé sur PC) |
-| `app_log`, `log_profile.hpp` | Journal de l'appli, profil maintenance |
-| `popup_peek.hpp`, `cds_parse.hpp` | Fenêtres de l'iDrive par-dessus Android Auto, lecture des données de l'iDrive |
-| `mono_clock.hpp` | Temps écoulé depuis le démarrage de l'unité, pour les délais |
-| `EntryAad.xml`, `EntryAad.manifest`, `res/`, `make_db.py` | Écrans, textes et images de l'appli |
+| `entry_aa_app.cpp` | The app itself: creation, menu, entry button, status poll every second |
+| `bmw_framework` | Declarations of BMW's app interface, virtual table hooks |
+| `hold_machine` | When to ask iDrive for the blank page under Android Auto (pure class, tested on PC) |
+| `pending_restart.hpp` | Restart of Android Auto when the USB cable box or the phone's GPS box changes while running (tested on PC) |
+| `service_link` | Starting the supervisor, commands to the service, stop, copying the logs and update from a USB stick |
+| `update_flow.hpp` | *Update from USB stick* row: check at the first press, installation at the second, Android Auto stopped before (and started again, once stopped, if nothing was installed), texts shown (pure class, tested on PC) |
+| `car_signals` | Reverse gear, calls, day and night, driving mode, read from iDrive |
+| `idrive_coding` | The car's coding read from iDrive when the app starts and written for the service: controller keys, brand (BMW or MINI), driver's side, series; the driving mode popup setting, read for the app; iDrive's touchscreen switch (`CHmiInputManager`) and the coding of its speed lock |
+| `idrive_touch` | Touchscreen switched off for iDrive while Android Auto is on screen, with its blank page or without it (iDrive refused it over one of its screens), on units that keep the touch port to themselves (software 202402191339): the hidden iDrive no longer reacts to touches; never with the speed lock coded; switched back on when the picture goes or the app closes (tested on PC, `tests/test_idrive_touch.cpp`) |
+| `posted_task.hpp` | The app's deferred tasks marked while they run: iDrive lookups (HmiMain3D's per-thread cache) are refused in them, they would stop its thread (tested on PC, `tests/test_idrive_lookups.py` keeps these lookups in `idrive_coding`) |
+| `app_guards` | On/off switch, crash guard, automatic start, menu boxes |
+| `guard_file.hpp` | Files of the two guards: only the events of the last 15 minutes not followed by running (or of the same start of the unit) count, file replaced at once (tested on PC) |
+| `app_log`, `log_profile.hpp` | The app's log, maintenance profile |
+| `popup_peek.hpp`, `cds_parse.hpp` | iDrive's popups over Android Auto, reading iDrive's data |
+| `mono_clock.hpp` | Time elapsed since the unit started, for timeouts |
+| `EntryAad.xml`, `EntryAad.manifest`, `res/`, `make_db.py` | The app's screens, texts and images |
 
-## `tools/` : supervision et outils
+## `tools/`: supervision and tools
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `aa_supervisor.cpp` | Le superviseur `aa-supervisor` ; `--compat` répète le démarrage à blanc pour le contrôle de compatibilité ; `--copy-logs` copie les journaux sur une clé USB ; `--update-check` et `--update-install` mettent à jour depuis une clé USB |
-| `package_release.py` | L'archive d'une version, à copier dans la voiture ([installation](INSTALLATION.md)), avec sa liste `UPDATE` signée par la clé du projet (`.secrets/`, jamais dans git) pour la mise à jour par clé USB |
-| `verify_*.py`, `format_sources.py` | Contrôles du dépôt, des programmes ARM et du style |
+| `aa_supervisor.cpp` | The `aa-supervisor` supervisor; `--compat` rehearses the start as a dry run for the compatibility check; `--copy-logs` copies the logs to a USB stick; `--update-check` and `--update-install` update from a USB stick |
+| `package_release.py` | A version's archive, to copy to the car ([installation](INSTALLATION.md)), with its `UPDATE` list signed by the project's key (`.secrets/`, never in git) for the update from a USB stick |
+| `verify_*.py`, `format_sources.py` | Checks of the repository, the ARM programs and the style |
 
 ## Tests
 
-| Test | Vérifie |
+| Test | Checks |
 |---|---|
-| `make test-host` | Logique, sur le PC |
-| `tests/run_qemu.py` | Programmes ARM avec les bibliothèques de la voiture, sous QEMU |
-| `tests/test_sdr_g20.cpp` | Octets de la description de la voiture envoyée au téléphone, figés |
-| `tests/test_session_phone.cpp` | Session complète face à un faux téléphone : chaque message envoyé, comparé à un relevé figé |
-| `tests/test_wireless_phone.cpp` | Échange Bluetooth du Wi-Fi, octet par octet, comparé à un relevé figé |
-| `tests/test_kombi_golden.cpp` | Chaque trame envoyée au compteur, octet par octet, comparée à un relevé figé |
-| `tests/test_kombi_most.cpp` | Compteur des Série F par MOST face à un faux vmostd : registre, tailles, dessin, réponses en retard, compteur muet, refus, autre client, sortie |
-| `tests/test_peek_timing.cpp`, `tests/test_wireless_lifecycle.cpp` | Effacement de l'image, cycle de vie Bluetooth puis Wi-Fi du service |
-| `tests/test_volume_state.cpp` | Pastille du volume : niveau d'une autre source ignoré, répétitions, touches, sourdine |
-| `tests/test_evo_mic.cpp` | Micro de la voiture sur une fausse libasound (`tests/fake_libasound.c`) : son transmis, arrêt immédiat avec un micro muet ou en panne, réouverture espacée |
-| `tests/test_wifi_link.cpp` | Qualité du Wi-Fi : messages du noyau, redémarrages de la puce et leur fil de lecture, ligne de journal, connexion rendue en fin de session |
-| `tests/test_pending_restart.cpp` | Redémarrage d'Android Auto quand la case du câble USB change en marche |
-| `tests/test_guard_file.cpp` | Garde-fous : démarrages d'autres jours ignorés, boucle de plantages, réveils de nuit d'une voiture garée, iDrive relancé dans un même démarrage, anciennes lignes, date qui recule, ligne coupée, fichier remplacé d'un coup |
-| `tests/test_phone_audio_recall.cpp` | Appels et son du téléphone redemandés, sur les chronologies de vrais journaux : téléphone dans la voiture, conducteur sorti 3 minutes, voiture qui les rebranche seule, Bluetooth du téléphone coupé puis rallumé, coupure choisie, hors séance, téléphone revenu à portée, horloge qui reboucle |
-| `tests/test_hold_machine.cpp` | Page vide de l'iDrive : ouverture, démarrage automatique, fenêtres, modes, appels, touches |
-| `tests/test_media_recall.cpp` | Double appui sur MEDIA : geste lu par le vrai décodeur, conditions, demande à usage unique |
-| `tests/test_aa_frame.cpp`, `tests/test_aa_messages.cpp`, `tests/test_tcp_server.cpp` | Trames hostiles, messages construits, écoute TCP |
-| `tests/test_no_inherit.cpp` | Connexions et tubes du service fermés pour les programmes qu'il lance : un programme lancé pendant l'écoute ne garde pas le port |
-| `tests/test_update_package.cpp`, `tests/test_update_release.py` | Archive de mise à jour : versions, archives tar hostiles, liste, signatures, clé du projet ; archive écrite par `package_release.py` relue par le code de la voiture |
-| `tests/test_update_install.cpp`, `tests/test_update_flow.cpp` | Mise à jour par clé USB sur une fausse voiture : vérification qui ne change rien, installation, refus sans changement, coupure de courant après chaque renommage terminée par le journal ; ligne du menu |
-| `tests/test_evo_reboot.cpp` | Redémarrage sur une fausse voiture et une fausse horloge : chaque réponse du processeur de l'unité (acceptée, en attente, refusée, erreur vMOST, aucune, d'un autre testeur) et le délai avant le redémarrage d'avant ; session vMOST sur une fausse bibliothèque ; journal en profil maintenance seulement |
-| `make verify_binary verify_wireless` | Programmes ARM : bibliothèques résolues sur la voiture, empreintes des programmes validés |
-| `tools/verify_repo.py`, `tools/verify_core.py` | Contenu de git : ni mot de passe, ni clé de signature, ni programme compilé, ni fichier BMW ; licence |
+| `make test-host` | Logic, on the PC |
+| `tests/run_qemu.py` | ARM programs with the car's libraries, under QEMU |
+| `tests/test_sdr_g20.cpp` | Bytes of the car's description sent to the phone, fixed |
+| `tests/test_session_phone.cpp` | Full session against a fake phone: every message sent, compared with a fixed capture |
+| `tests/test_wireless_phone.cpp` | Bluetooth exchange of the Wi-Fi, byte by byte, compared with a fixed capture |
+| `tests/test_kombi_golden.cpp` | Every frame sent to the cluster, byte by byte, compared with a fixed capture |
+| `tests/test_kombi_most.cpp` | F-series cluster over MOST against a fake vmostd: registry, sizes, drawing, late answers, silent cluster, refusals, other client, exit |
+| `tests/test_kombi_offer.cpp` | Cluster announcements: the G20's offer and an F44's ports, end of offer, cut or damaged messages; a real copy on the loopback when the test runs as root |
+| `tests/test_peek_timing.cpp`, `tests/test_wireless_lifecycle.cpp` | Clearing of the picture, the service's Bluetooth then Wi-Fi life cycle |
+| `tests/test_volume_state.cpp` | Volume overlay: another source's level ignored, repeats, keys, mute |
+| `tests/test_evo_mic.cpp` | The car's microphone on a fake libasound (`tests/fake_libasound.c`): sound passed on, immediate stop with a silent or failed microphone, spaced reopening |
+| `tests/test_wifi_link.cpp` | Wi-Fi quality: kernel messages, chip restarts and their reading thread, log line, connection given back at the end of the session |
+| `tests/test_pending_restart.cpp` | Restart of Android Auto when the USB cable box or the phone's GPS box changes while running |
+| `tests/test_guard_file.cpp` | Guards: starts of other days ignored, crash loop, night wake-ups of a parked car, iDrive restarted within one start, old lines, date moving back, cut line, file replaced at once |
+| `tests/test_phone_audio_recall.cpp` | The phone's calls and audio asked again, on the timelines of real logs: phone in the car, driver out for 3 minutes, car that connects them again by itself, phone's Bluetooth turned off then on, chosen drop, outside a session, phone back in range, clock that wraps around |
+| `tests/test_hold_machine.cpp` | iDrive's blank page: opening, automatic start, popups, modes, calls, keys |
+| `tests/test_media_recall.cpp` | Double press on MEDIA: gesture read by the real decoder, conditions, single-use request |
+| `tests/test_aa_frame.cpp`, `tests/test_aa_messages.cpp`, `tests/test_tcp_server.cpp` | Hostile frames, built messages, TCP listening |
+| `tests/test_no_inherit.cpp` | The service's connections and pipes closed for the programs it starts: a program started while listening does not keep the port |
+| `tests/test_update_package.cpp`, `tests/test_update_release.py` | Update archive: versions, hostile tar archives, list, signatures, the project's key; archive written by `package_release.py` read back by the car's code |
+| `tests/test_update_install.cpp`, `tests/test_update_flow.cpp` | Update from a USB stick on a fake car: check that changes nothing, installation, refusal without change, power cut after each rename finished by the journal; menu row |
+| `tests/test_evo_reboot.cpp` | Restart on a fake car and a fake clock: each answer of the unit's processor (accepted, pending, refused, vMOST error, none, from another tester) and the delay before the restart from before; vMOST session on a fake library; log in the maintenance profile only |
+| `make verify_binary verify_wireless` | ARM programs: libraries resolved on the car, checksums of the validated programs |
+| `tools/verify_repo.py`, `tools/verify_core.py` | Content of git: no password, no signing key, no compiled program, no BMW file; licence |

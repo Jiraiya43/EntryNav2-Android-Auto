@@ -21,7 +21,7 @@ English · [Français](README.fr.md)
 
 > [!WARNING]
 > This is experimental software that writes to your car's head unit. It is developed on **one car**; owners of about
-> twenty others report what they saw ([list](docs/COMPATIBILITE.md), in French), and nothing guarantees that it works on
+> twenty others report what they saw ([list](docs/COMPATIBILITY.md)), and nothing guarantees that it works on
 > yours. Read [Status](#status) and the [disclaimer](#licence-and-disclaimer) first. It is not affiliated with BMW or
 > Google.
 
@@ -34,7 +34,7 @@ English · [Français](README.fr.md)
 **📶 Wireless or USB**<br>
 The phone pairs over Bluetooth, then joins the car's own Wi-Fi, the one CarPlay uses. Phones without wireless Android
 Auto use a USB cable (experimental, off by default): a box in the menu picks the cable or wireless, nothing is
-guessed. [Setup and limits](docs/USB.md) (in French).
+guessed. [Setup and limits](docs/USB.md).
 
 </td>
 <td width="50%" valign="top">
@@ -51,7 +51,7 @@ wheel voice button stays with iDrive.
 
 **🧭 Guidance in the cluster and head-up display**<br>
 Arrow, distance, street name and roundabout exit on G-series cars; F-series cars are being tried
-([compatibility](docs/COMPATIBILITE.md#flèches-sur-le-compteur-des-série-f)). The car's GPS is sent to the phone, with
+([compatibility](docs/COMPATIBILITY.md#arrows-on-the-f-series-cluster)). The car's GPS is sent to the phone, with
 a fallback to the phone's own.
 
 </td>
@@ -116,7 +116,7 @@ Reported working by their owners, wireless, over USB or both:
 | **i and MINI** | i3; MINI Clubman F54, MINI F56 and F57 |
 
 Each car, with its iDrive software, screen, link and the version tried, is in
-[docs/COMPATIBILITE.md](docs/COMPATIBILITE.md#voitures-essayées) (in French). Not listed? The check of the
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#cars-tried). Not listed? The check of the
 installation's step 2 changes nothing on the car, and a
 [compatibility report](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) with its result helps
 the most.
@@ -124,7 +124,7 @@ the most.
 ## Requirements
 
 - A BMW or MINI with an **EntryNav2** head unit (called *EntryEVO* inside its system), with a **1280×480**, **800×480**
-  or **1440×540** screen ([screens](docs/COMPATIBILITE.md#autres-tailles-décran)). Wireless needs the unit's
+  or **1440×540** screen ([screens](docs/COMPATIBILITY.md#other-screen-sizes)). Wireless needs the unit's
   **CarPlay Wi-Fi**; without it, a [USB cable](docs/USB.md) works too.
   NBT Evo, ID7 and MGU units run other systems: this project cannot run on them.
 - For the first installation, a PC with an SSH client (Windows 10/11, Linux or macOS) and an **ENET cable** (OBD to
@@ -266,7 +266,7 @@ hmiapp/      the iDrive app loaded by HmiMain3D
 tools/       supervisor, release packaging and checks
 tests/       PC tests and ARM tests under QEMU
 toolchain/   Docker image of the cross compiler
-docs/        documentation (French; the installation guide also in English)
+docs/        documentation (the installation guide also in French)
 ```
 
 ## Contributing

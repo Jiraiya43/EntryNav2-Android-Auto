@@ -16,7 +16,7 @@ voiture.
 
 ## Il faut
 
-- Une unité **EntryNav2** compatible ([compatibilité](COMPATIBILITE.md)).
+- Une unité **EntryNav2** compatible ([compatibilité](COMPATIBILITY.md), en anglais).
 - Un PC avec un client SSH : Windows 10 ou 11 (client OpenSSH intégré), Linux ou macOS.
 - Un **câble ENET** entre la prise OBD de la voiture et le PC. La carte réseau du PC reste en adressage automatique.
 - Le **mot de passe root** de l'unité. Il n'est pas fourni avec ce projet.
@@ -74,7 +74,7 @@ LD_LIBRARY_PATH=$L XDG_RUNTIME_DIR=/run/system/0 WAYLAND_DISPLAY=wayland-0 HOME=
 
 - La boucle ne doit **rien** afficher : chaque ligne montre une fonction ou une bibliothèque absente de cette voiture.
 - `aa-supervisor --compat` répond une ligne par point : `@ok|…` réussi, `@warn|…` douteux, `@block|…` **bloquant**. Une seule
-  ligne `@block` : ne pas installer. Le sens de chaque point est dans [compatibilité](COMPATIBILITE.md).
+  ligne `@block` : ne pas installer. Le sens de chaque point est dans [compatibilité](COMPATIBILITY.md) (en anglais).
 - Exception : un `@block` sur `alps`, `uuid` ou `spp` (détail `wireless only`) n'empêche que le sans-fil. L'installation
   reste possible en mode [USB](USB.md), à choisir avant le premier *Démarrer*.
 

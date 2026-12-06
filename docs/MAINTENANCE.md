@@ -1,114 +1,114 @@
-# Maintenance et réglages
+# Maintenance and settings
 
-Tout se règle par de petits fichiers dans `/var/local/data/AA`, sur la partition de données : rien à remonter en écriture.
-Un changement vaut au prochain démarrage d'Android Auto (menu *Arrêter* puis *Démarrer*). Les commandes se tapent dans une
-session SSH sur l'unité ([installation](INSTALLATION.md#1-copier-larchive-dans-la-voiture)).
+Everything is set through small files in `/var/local/data/AA`, on the data partition: nothing to remount read-write.
+A change applies at the next start of Android Auto (menu *Stop Android Auto* then *Start Android Auto*). The commands
+are typed in an SSH session on the unit ([installation](INSTALLATION.md#1-copy-the-archive-to-the-car)).
 
-## Réglages
+## Settings
 
-Le service ne lit aucun réglage dans son environnement : ses valeurs sont fixes, dans le code.
+The service reads no setting from its environment: its values are fixed, in the code.
 
-| Fichier | Effet |
+| File | Effect |
 |---|---|
-| `vehicle` | La voiture annoncée au téléphone, une ligne par réglage : `model=…`, `year=…`, `side=left` ou `side=right` (côté du conducteur : Android Auto dispose son écran pour ce côté), `fuel=petrol` ou `fuel=diesel`. Sans ce fichier ou sans une ligne : la série codée dans la voiture (« G20 », « F56 » ; « iDrive » si le codage ne la dit pas), 2019, essence, et le côté codé dans la voiture (conduite à gauche s'il est illisible) ; une ligne `side=` l'emporte sur le codage. La marque (BMW ou MINI) vient du codage de l'iDrive |
-| `usb` | Présent : Android Auto par câble USB au lieu du sans-fil (case *Câble USB au lieu du sans-fil* du menu). Vide, ou le nom de la seule prise à surveiller : voir [USB](USB.md) |
-| `autostart` | Présent : Android Auto démarre avec l'iDrive (case *Démarrage automatique* du menu) |
-| `entry-direct` | Présent : la ligne *Android Auto* de l'iDrive ouvre directement Android Auto, au lieu de son menu |
-| `kombi-off` | Présent : rien n'est envoyé au compteur ni à la tête haute (Ethernet des Série G ou MOST des Série F) |
-| `kombi-most-layout` | Écrit par le service sur une Série F au compteur MOST : l'adresse du compteur et les champs que la navigation BMW y utilise, appris pendant un guidage ([compatibilité](COMPATIBILITE.md#flèches-sur-le-compteur-des-série-f)). Supprimé, il est appris de nouveau au prochain guidage BMW ; abîmé, il est ignoré puis réécrit |
-| `kombi-single-maneuver` | Présent au démarrage : graphe limité à la prochaine manœuvre, pour un compteur qui refuse le trajet complet (voir ci-dessous). Sans ce fichier : graphe historique |
-| `gps-telephone` | Présent : le téléphone garde son propre GPS, celui de la voiture n'est pas transmis (case *Utiliser le GPS du téléphone* du menu) |
-| `maintenance` | Présent : l'appli et le service gardent leurs journaux (case *Garder les journaux* du menu, voir [Journaux](#journaux)) |
-| `update-report.txt` | Écrit par la mise à jour par clé USB ([installation](INSTALLATION.md#par-clé-usb-sans-pc)) : ce que sa dernière vérification ou installation a trouvé et fait. Copié avec les journaux |
-| `update-pending` | Présent pendant les quelques secondes où une mise à jour par clé USB met ses fichiers en place, ou après une coupure à ce moment-là : la mise à jour suivante le lit pour terminer. Ne pas y toucher, sauf après une réinstallation par SSH, qui le rend inutile |
+| `vehicle` | The car announced to the phone, one line per setting: `model=…`, `year=…`, `side=left` or `side=right` (driver's side: Android Auto lays out its screen for that side), `fuel=petrol` or `fuel=diesel`. Without this file or without a line: the series coded in the car ("G20", "F56"; "iDrive" if the coding does not say), 2019, petrol, and the side coded in the car (left-hand drive if it is unreadable); a `side=` line wins over the coding. The brand (BMW or MINI) comes from iDrive's coding |
+| `usb` | Present: Android Auto over a USB cable instead of wireless (the menu's *USB cable instead of wireless* box). Empty, or the name of the only socket to watch: see [USB](USB.md) |
+| `autostart` | Present: Android Auto starts with iDrive (the menu's *Start automatically* box) |
+| `entry-direct` | Present: iDrive's *Android Auto* row opens Android Auto directly, instead of its menu |
+| `kombi-off` | Present: nothing is sent to the cluster or the head-up display (Ethernet on the G series or MOST on the F series) |
+| `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's address and the fields the BMW navigation uses on it, learned during guidance ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is learned again at the next BMW guidance; damaged, it is ignored then written again |
+| `kombi-single-maneuver` | Present at start: graph limited to the next maneuver, for a cluster that refuses the full route (see below). Without this file: historical graph |
+| `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box) |
+| `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
+| `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
+| `update-pending` | Present during the few seconds when an update from a USB stick puts its files in place, or after a power cut at that moment: the next update reads it to finish. Do not touch it, except after a reinstallation over SSH, which makes it useless |
 
-Exemple, couper le guidage sur le compteur, puis le rétablir :
+Example, turn the guidance on the cluster off, then back on:
 
 ```sh
 touch /var/local/data/AA/kombi-off
 rm /var/local/data/AA/kombi-off
 ```
 
-### Graphe limité à la prochaine manœuvre
+### Graph limited to the next maneuver
 
-Si le compteur refuse le graphe à plusieurs routes avec `0x26`, arrêter Android Auto dans son menu,
-puis sélectionner le graphe limité à la prochaine manœuvre :
+If the cluster refuses the graph with several routes with `0x26`, stop Android Auto in its menu,
+then select the graph limited to the next maneuver:
 
 ```sh
 mkdir -p /var/local/data/AA && touch /var/local/data/AA/kombi-single-maneuver
 ```
 
-Redémarrer Android Auto depuis son menu pour appliquer ce choix. Pour revenir au graphe historique,
-arrêter Android Auto, retirer le fichier, puis redémarrer Android Auto :
+Start Android Auto again from its menu to apply this choice. To go back to the historical graph,
+stop Android Auto, remove the file, then start Android Auto again:
 
 ```sh
 rm -f /var/local/data/AA/kombi-single-maneuver
 ```
 
-Aucun redémarrage de l'iDrive ni changement de codage n'est nécessaire. Résultat et limites :
-[compatibilité](COMPATIBILITE.md#flèches-sur-le-compteur-g01--logiciel-146).
+No restart of iDrive and no coding change is needed. Result and limits:
+[compatibility](COMPATIBILITY.md#arrows-on-the-g01-cluster--software-146).
 
-## Revenir à Android Auto avec MEDIA
+## Back to Android Auto with MEDIA
 
-Quand le téléphone est connecté et que l'iDrive est à l'écran, appuyer deux fois brièvement sur MEDIA : chaque
-appui dure au plus 500 ms, et les deux relâchements sont espacés de 500 ms au plus. Aucun fichier de réglage à créer.
-Un appui simple conserve son action BMW ; lorsque l'image Android Auto est visible, MEDIA garde son action habituelle.
+When the phone is connected and iDrive is on screen, press MEDIA twice briefly: each
+press lasts 500 ms at most, and the two releases are 500 ms apart at most. No settings file to create.
+A single press keeps its BMW action; when the Android Auto picture is visible, MEDIA keeps its usual action.
 
-Le raccourci ne lance aucune session. Il est ignoré pendant un appel, en marche arrière, pendant l'arrêt ou si la
-session s'est terminée. Les maintiens, le simple toucher et les copies répétées d'un même état ne sont pas deux appuis.
-Le service transmet une demande à usage unique à l'appli de l'iDrive ; elle vérifie l'état à nouveau avant de montrer
-l'image. Une demande vieille de plus de deux secondes ou issue d'un autre processus est supprimée.
+The shortcut starts no session. It is ignored during a call, in reverse gear, during the stop or if the
+session has ended. Holds, a mere touch and repeated copies of the same state are not two presses.
+The service passes a single-use request to the iDrive app; the app checks the state again before showing
+the picture. A request older than two seconds or coming from another process is deleted.
 
-Le journal du service, en profil maintenance, écrit `double MEDIA: guarded iDrive recall request written` ;
-l'appli indique `double MEDIA` dans son journal quand elle traite la demande. Le geste est testé sur PC et sous QEMU,
-pas encore en voiture. NAV et le bouton natif CarLife ne font pas partie de ce raccourci.
+The service log, in the maintenance profile, writes `double MEDIA: guarded iDrive recall request written`;
+the app writes `double MEDIA` in its log when it handles the request. The gesture was tried in a car on
+the reference G20, an X3 G01, an F20 with the older controller and an F22. NAV and the native CarLife button are not part of this shortcut.
 
-## Journaux
+## Logs
 
-Sans le fichier `maintenance`, rien n'est journalisé, ni sur la mémoire flash ni en mémoire vive. Pour chercher une
-panne : activer les journaux, reproduire, les récupérer, puis les couper.
+Without the `maintenance` file, nothing is logged, neither to the flash memory nor to RAM. To look for a
+fault: turn the logs on, reproduce, fetch them, then turn them off.
 
-### Sans PC, depuis le menu Android Auto de l'iDrive
+### Without a PC, from iDrive's Android Auto menu
 
-1. Cocher *Garder les journaux*, qui crée le fichier `maintenance`. Le journal de l'appli commence aussitôt, celui du
-   service au prochain *Démarrer* (ou au prochain démarrage de l'iDrive).
-2. Reproduire la panne. Les journaux restent après le sommeil de la voiture.
-3. Brancher une clé USB (FAT32, exFAT ou NTFS), puis choisir *Copier les journaux sur clé USB*. La ligne dit ce qui
-   s'est passé : *Copie des journaux...*, puis *Journaux copiés sur la clé USB*, *Aucune clé USB trouvée*, *Aucun
-   journal : cochez Garder* ou *Copie impossible* (clé pleine, protégée ou retirée). Les journaux sont dans le dossier
-   `EntryAA-logs/<date>` de la clé, avec la version du logiciel de l'unité, le rapport de la dernière mise à jour par
-   clé USB s'il y en a eu une ([installation](INSTALLATION.md#par-clé-usb-sans-pc)) et un `info.txt` qui les liste.
-   Rien n'est effacé ni changé sur l'unité.
-4. Décocher *Garder les journaux*. Les journaux déjà écrits restent sur l'unité, pour une copie plus tard.
+1. Tick *Keep logs*, which creates the `maintenance` file. The app's log starts at once, the service's
+   at the next *Start Android Auto* (or at the next start of iDrive).
+2. Reproduce the fault. The logs stay after the car goes to sleep.
+3. Plug in a USB stick (FAT32, exFAT or NTFS), then choose *Copy logs to USB stick*. The row says what
+   happened: *Copying logs...*, then *Logs copied to the USB stick*, *No USB stick found*,
+   *No logs: tick Keep logs* or *Copy failed* (stick full, write-protected or removed). The logs are in the stick's
+   `EntryAA-logs/<date>` folder, with the version of the unit's software, the report of the last update from a
+   USB stick if there was one ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)) and an `info.txt` that lists them.
+   Nothing is deleted or changed on the unit.
+4. Untick *Keep logs*. The logs already written stay on the unit, for a later copy.
 
-Les journaux ne contiennent ni mot de passe ni adresse Wi-Fi ou Bluetooth ; ils peuvent contenir le nom Bluetooth du
-téléphone.
+The logs contain no password and no Wi-Fi or Bluetooth address; they may contain the phone's Bluetooth
+name.
 
-### En SSH
+### Over SSH
 
 ```sh
 touch /var/local/data/AA/maintenance
 ```
 
-| Journal | Emplacement | Taille |
+| Log | Location | Size |
 |---|---|---|
-| Appli de l'iDrive | `/var/local/data/AA/app.log`, et `app.old.log` après rotation | 512 Ko au plus chacun |
-| Service Android Auto | `/var/local/data/AA/service.log`, et `service.old.log` ; `/tmp/entry-aa-service.log` est un lien vers lui | 512 Ko au plus chacun, gardé après le sommeil de la voiture |
+| iDrive app | `/var/local/data/AA/app.log`, and `app.old.log` after rotation | 512 KB at most each |
+| Android Auto service | `/var/local/data/AA/service.log`, and `service.old.log`; `/tmp/entry-aa-service.log` is a link to it | 512 KB at most each, kept after the car goes to sleep |
 
-Le journal du service est sur la partition de données, comme celui de l'appli : le superviseur le surveille toutes les
-5 s, et au-delà de 512 Ko il le recopie dans `service.old.log` puis le vide. Si la partition refuse de l'ouvrir, il
-va en mémoire vive dans `/tmp/entry-aa-service.log`, comme avant (perdu au sommeil de la voiture).
+The service log is on the data partition, like the app's: the supervisor watches it every
+5 s, and beyond 512 KB it copies it to `service.old.log` then empties it. If the partition refuses to open it, it
+goes to RAM in `/tmp/entry-aa-service.log`, as before (lost when the car goes to sleep).
 
-Depuis le PC :
+From the PC:
 
 ```sh
 scp 'root@169.254.1.0:/var/local/data/AA/*.log' .
 ```
 
-### Qualité du Wi-Fi
+### Wi-Fi quality
 
-Journaux activés, le service écrit une ligne `[WifiLink]` quand le téléphone se connecte en sans-fil, puis une toutes
-les 10 secondes jusqu'à la fin de la session :
+With the logs on, the service writes a `[WifiLink]` line when the phone connects wirelessly, then one every
+10 seconds until the end of the session:
 
 ```text
 [WifiLink] 2462 MHz; signal -52 dBm (average -51); from the phone 65.0 Mbit/s;
@@ -116,109 +116,109 @@ in 10 s: 812 frames sent, 0 lost; on the Wi-Fi for 135 s; TCP round trip 4.2 ms,
 BMW Apps Bluetooth link idle
 ```
 
-| Partie | Sens |
+| Part | Meaning |
 |---|---|
-| `2462 MHz` | Fréquence du Wi-Fi de la voiture : 2462 MHz est le canal 11 de la bande 2,4 GHz, partagée avec le Bluetooth. Le point d'accès des EntryNav2 n'a que cette bande (`hw_mode=g`, une antenne 2,4 GHz) |
-| `signal` | Niveau reçu du téléphone, et sa moyenne. Plus le nombre est bas, plus la liaison est fragile (-50 : bon, -80 : faible). Quand la puce n'a pas mesuré la dernière trame, seule la moyenne est écrite (`average signal`) |
-| `from the phone` | Débit radio choisi par le téléphone. Le débit vers le téléphone n'est pas écrit : la puce Wi-Fi le choisit seule et le pilote ne le connaît pas |
-| `frames sent, lost` | Trames envoyées au téléphone depuis la ligne précédente, puis abandonnées (jamais acquittées). Le nombre de trames réémises n'est pas écrit : le pilote de la puce Wi-Fi des EntryNav2 compte un seul envoi par trame, ce nombre valait toujours 0 |
-| `on the Wi-Fi for` | Temps depuis que le téléphone a rejoint le Wi-Fi. S'il repart de zéro, le téléphone l'a quitté puis rejoint |
-| `TCP round trip`, `sent again` | Temps d'aller-retour de la connexion Android Auto, et morceaux qu'il a fallu renvoyer |
-| `chip firmware restarted` | Le pilote a redémarré le micrologiciel de la puce Wi-Fi (transmission bloquée, chien de garde) depuis la ligne précédente, ou depuis le démarrage de l'unité sur la première ligne. Lu dans l'état du pilote (`driver_state` dans debugfs), sans rien demander à la puce. Absent quand il n'y en a pas eu |
-| `BMW Apps Bluetooth link` | Lien Bluetooth des BMW Apps (My BMW, AAIdrive, option *Apps* du téléphone dans les réglages de la voiture) : `connected` quand un téléphone le tient, `idle` sinon ; un autre état est écrit en chiffres (`slot state`, `link state`). Il passe par la même puce que le Wi-Fi |
+| `2462 MHz` | Frequency of the car's Wi-Fi: 2462 MHz is channel 11 of the 2.4 GHz band, shared with Bluetooth. The EntryNav2's hotspot only has this band (`hw_mode=g`, one 2.4 GHz antenna) |
+| `signal` | Level received from the phone, and its average. The lower the number, the weaker the link (-50: good, -80: weak). When the chip did not measure the last frame, only the average is written (`average signal`) |
+| `from the phone` | Radio rate chosen by the phone. The rate towards the phone is not written: the Wi-Fi chip chooses it alone and the driver does not know it |
+| `frames sent, lost` | Frames sent to the phone since the previous line, then those given up (never acknowledged). The number of frames sent again is not written: the driver of the EntryNav2's Wi-Fi chip counts a single send per frame, so this number was always 0 |
+| `on the Wi-Fi for` | Time since the phone joined the Wi-Fi. If it starts again from zero, the phone left it then joined again |
+| `TCP round trip`, `sent again` | Round-trip time of the Android Auto connection, and pieces that had to be sent again |
+| `chip firmware restarted` | The driver restarted the Wi-Fi chip's firmware (transmission stuck, watchdog) since the previous line, or since the unit started on the first line. Read from the driver's state (`driver_state` in debugfs), without asking the chip anything. Absent when there was none |
+| `BMW Apps Bluetooth link` | Bluetooth link of the BMW Apps (My BMW, AAIdrive, the phone's *Apps* option in the car's settings): `connected` when a phone holds it, `idle` otherwise; another state is written as numbers (`slot state`, `link state`). It goes through the same chip as the Wi-Fi |
 
-Une partie que le Wi-Fi de la voiture ne donne pas est absente de la ligne. Ces chiffres sont lus dans le noyau, comme
-le fait la commande `iw` : rien n'est réglé, et l'adresse du téléphone n'est pas écrite. Les statistiques de la puce Wi-Fi elle-même (`fw_stats` dans debugfs) ne sont pas lues : le pilote les demande à la puce, et sur une X1 F48 deux lectures à 5 s d'écart ont été suivies de deux redémarrages de son micrologiciel ([#256](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/256)). Ne les lisez pas non plus à la main. L'état du lien BMW
-Apps est lu dans la mémoire de la pile Bluetooth BMW, comme au démarrage, sans rien y changer ; il manque quand Android
-Auto occupe lui-même l'emplacement des BMW Apps (`takes SPP 0` dans le journal du superviseur). Par câble USB, il n'y a
-pas de ligne `[WifiLink]`.
+A part the car's Wi-Fi does not give is missing from the line. These figures are read from the kernel, as
+the `iw` command does: nothing is set, and the phone's address is not written. The Wi-Fi chip's own statistics (`fw_stats` in debugfs) are not read: the driver asks the chip for them, and on an X1 F48 two reads 5 s apart were followed by two restarts of its firmware ([#256](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/256)). Do not read them by hand either. The state of the BMW
+Apps link is read in the memory of the BMW Bluetooth stack, as at start, without changing anything there; it is
+missing when Android Auto itself takes the BMW Apps' slot (`takes SPP 0` in the supervisor's log). Over a USB cable,
+there is no `[WifiLink]` line.
 
-Avant chaque échange Wi-Fi avec le téléphone, le service demande au point d'accès de la voiture de ne plus proposer
-U-APSD, une économie d'énergie du téléphone, ni le 802.11n (sur une X1 F48, des trames acquittées par la voiture se
-perdaient à l'intérieur pendant les saccades, [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203) ;
-le réglage vaut pour tout le Wi-Fi de la voiture et limite son débit à 54 Mbit/s), et écrit une ligne
-`car access point:` (journal du service, toujours) :
+Before each Wi-Fi exchange with the phone, the service asks the car's hotspot to no longer offer
+U-APSD, a power saving of the phone, nor 802.11n (on an X1 F48, frames acknowledged by the car were
+lost inside it during the stutters, [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203);
+the setting holds for the car's whole Wi-Fi and caps its rate at 54 Mbit/s), and writes a
+`car access point:` line (service log, always):
 
-| Fin de la ligne | Sens |
+| End of the line | Meaning |
 |---|---|
-| `beacon rebuilt: the phone joins without them` | Fait : le téléphone rejoint le Wi-Fi sans U-APSD ni 802.11n |
-| `disconnected once and joins again without it` | Fait : un appareil était déjà sur le Wi-Fi de la voiture (téléphone qui l'a rejoint tout seul, téléphone revenu, ordinateur, iPhone en CarPlay) ; il est déconnecté une fois et le rejoint aussitôt sans U-APSD |
-| `beacon already rebuilt for this hostapd start` | Déjà fait depuis le dernier démarrage du point d'accès, même par un service arrêté puis relancé depuis : le réglage seul, sans reconstruire la balise une seconde fois |
-| `beacon left, nobody disconnected` | Un appareil était déjà sur le Wi-Fi, mais le démarrage du point d'accès n'a pas pu être reconnu : personne n'est déconnecté (sinon ce serait à chaque échange), et cet appareil garde U-APSD jusqu'à sa prochaine connexion |
-| `RELOAD refused` | hostapd a pris le réglage mais refusé de reconstruire sa balise, sans déconnecter personne : le téléphone peut encore demander U-APSD ; redemandé au prochain échange |
-| `RELOAD not answered` | hostapd n'a pas répondu à temps : la balise a pu être reconstruite ; pas redemandé avant le prochain démarrage du point d'accès, pour ne pas déconnecter le téléphone à chaque échange |
-| `left on` | hostapd a refusé un des deux réglages ou n'a pas répondu : la balise n'est pas reconstruite |
-| `no station on 802.11n` | Vérifié à la connexion du téléphone : personne sur le Wi-Fi de la voiture n'est en 802.11n |
-| `a station on 802.11n (rebuild …)` | Un appareil est en 802.11n à la connexion du téléphone : la balise est reconstruite, la connexion refusée, le téléphone revient (deux fois de suite au plus) |
-| `still on 802.11n after 2 rebuilds` | Toujours en 802.11n après deux reconstructions : la session démarre ainsi |
-| `802.11n not checked` | La liste des stations (debugfs) est illisible : rien n'est vérifié |
+| `beacon rebuilt: the phone joins without them` | Done: the phone joins the Wi-Fi without U-APSD or 802.11n |
+| `disconnected once and joins again without it` | Done: a device was already on the car's Wi-Fi (a phone that joined it by itself, a phone that came back, a computer, an iPhone on CarPlay); it is disconnected once and joins it again at once without U-APSD |
+| `beacon already rebuilt for this hostapd start` | Already done since the last start of the hotspot, even by a service stopped and started again since: the setting alone, without rebuilding the beacon a second time |
+| `beacon left, nobody disconnected` | A device was already on the Wi-Fi, but the start of the hotspot could not be recognised: nobody is disconnected (otherwise it would be at every exchange), and that device keeps U-APSD until its next connection |
+| `RELOAD refused` | hostapd took the setting but refused to rebuild its beacon, without disconnecting anyone: the phone can still ask for U-APSD; asked again at the next exchange |
+| `RELOAD not answered` | hostapd did not answer in time: the beacon may have been rebuilt; not asked again before the next start of the hotspot, so as not to disconnect the phone at every exchange |
+| `left on` | hostapd refused one of the two settings or did not answer: the beacon is not rebuilt |
+| `no station on 802.11n` | Checked when the phone connects: nobody on the car's Wi-Fi is on 802.11n |
+| `a station on 802.11n (rebuild …)` | A device is on 802.11n when the phone connects: the beacon is rebuilt, the connection refused, the phone comes back (twice in a row at most) |
+| `still on 802.11n after 2 rebuilds` | Still on 802.11n after two rebuilds: the session starts that way |
+| `802.11n not checked` | The list of stations (debugfs) is unreadable: nothing is checked |
 
-La ligne est écrite au démarrage du service, avant chaque échange Wi-Fi avec un téléphone et, pour la vérification, à
-chaque connexion sans fil du téléphone.
+The line is written when the service starts, before each Wi-Fi exchange with a phone and, for the check, at
+each wireless connection of the phone.
 
-Le réglage est fait dans la mémoire de hostapd, jamais dans un fichier de la voiture : un redémarrage de l'unité, ou
-de hostapd par le système, remet celui de BMW.
+The setting is made in hostapd's memory, never in a file of the car: a restart of the unit, or
+of hostapd by the system, puts BMW's back.
 
-Ce réglage ne suffit pas toujours : ce hostapd accorde encore le 802.11n à un appareil qui le demande (téléphone qui a
-gardé l'ancienne balise), d'où la vérification à la connexion du téléphone.
+This setting is not always enough: this hostapd still grants 802.11n to a device that asks for it (a phone that
+kept the old beacon), hence the check when the phone connects.
 
-### Silences du téléphone et espacement des images
+### The phone's silences and the spacing of pictures
 
-Journaux activés, le service écrit aussi une ligne `[Session]` toutes les 10 secondes d'une session, sans fil ou USB :
+With the logs on, the service also writes a `[Session]` line every 10 seconds of a session, wireless or USB:
 
 ```text
 [Session] in 10 s: the phone's longest silence 120 ms; video: 298 frames, 41 within 25 ms of the previous one,
 38 held (longest 23 ms)
 ```
 
-| Partie | Sens |
+| Part | Meaning |
 |---|---|
-| `longest silence` | Plus long moment sans rien recevoir du téléphone. Plusieurs secondes : la liaison s'est bloquée |
-| `frames` | Images reçues du téléphone |
-| `within 25 ms of the previous one` | Images arrivées moins de 25 ms après la précédente : des images par paires, dont l'écran ne dessine que la seconde |
-| `held`, `longest` | Sans fil seulement : images retenues jusqu'à 25 ms après la précédente, et la plus longue attente. Toujours 0 en USB |
+| `longest silence` | Longest time without receiving anything from the phone. Several seconds: the link got stuck |
+| `frames` | Pictures received from the phone |
+| `within 25 ms of the previous one` | Pictures that arrived less than 25 ms after the previous one: pictures in pairs, of which the screen only draws the second |
+| `held`, `longest` | Wireless only: pictures held until 25 ms after the previous one, and the longest wait. Always 0 over USB |
 
-### Effacer les journaux
+### Clearing the logs
 
-Pour revenir à zéro journal :
+To go back to no logs at all:
 
 ```sh
 cd /var/local/data/AA && rm -f maintenance app.log app.old.log service.log service.old.log /tmp/entry-aa-service.log
 ```
 
-## Garde-fou
+## Crash guard
 
-Si l'iDrive tombe trois fois en 15 minutes moins de 30 secondes après avoir chargé l'appli, celle-ci ne se lance
-plus et l'iDrive repart sans elle : le fichier `/var/local/data/AA/app-guard` compte ces chargements, et s'efface tout
-seul après 2 minutes sans incident. Un chargement suivi de 30 secondes de marche ne compte plus, sauf si l'iDrive
-redémarre ensuite sans que l'unité redémarre : une voiture garée réveille l'unité environ une minute plusieurs fois
-par nuit, et ces réveils coupaient l'appli au matin ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261)). Chaque ligne du fichier donne la date, le démarrage
-de l'unité (`/proc/sys/kernel/random/boot_id`) et 1 si le chargement a tenu. Seuls ceux des 15 dernières minutes
-comptent : l'appli se relance d'elle-même à un démarrage de l'iDrive 15 minutes plus tard (et si la cause est
-toujours là, l'iDrive peut tomber encore trois fois). Le démarrage automatique a la même garde (`bootguard`), un
-démarrage suivi de 15 secondes de marche ne comptant plus. Le fichier `app.disable`, posé à la main, garde l'appli éteinte. Pour la réactiver tout de suite,
-après avoir trouvé la cause :
+If iDrive goes down three times in 15 minutes less than 30 seconds after loading the app, the app no longer starts
+and iDrive comes back without it: the file `/var/local/data/AA/app-guard` counts these loads, and clears itself
+after 2 minutes without incident. A load followed by 30 seconds of running no longer counts, unless iDrive
+then restarts without the unit restarting: a parked car wakes the unit up for about a minute several times
+a night, and these wake-ups turned the app off by the morning ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261)). Each line of the file gives the date, the start
+of the unit (`/proc/sys/kernel/random/boot_id`) and 1 if the load held. Only those of the last 15 minutes
+count: the app starts again by itself at an iDrive start 15 minutes later (and if the cause is
+still there, iDrive may go down three more times). The automatic start has the same guard (`bootguard`), a
+start followed by 15 seconds of running no longer counting. The file `app.disable`, put there by hand, keeps the app off. To enable it again at once,
+after finding the cause:
 
 ```sh
 rm -f /var/local/data/AA/app.disable /var/local/data/AA/app-guard
 reboot
 ```
 
-## Redémarrer l'unité (essai)
+## Restarting the unit (trial)
 
-Voiture à l'arrêt, `aa-supervisor --reboot` redémarre l'unité comme après une mise à jour par clé USB : remise à
-zéro demandée au processeur de l'unité (Cortex-M4), comme un outil de diagnostic BMW, sinon le redémarrage d'avant
-(`/sbin/reboot`, environ 3 minutes d'écran noir) ; refusé pendant une mise à jour ou après une mise à jour coupée
-(`update-pending`). Essayé sur la G20 de référence : l'unité repart environ une seconde après la demande, sans arrêt
-des services, comme après un codage par un outil BMW ; tout est écrit sur la flash juste avant. Ce qu'il fait
-s'affiche à chaque étape. Après une mise à jour par clé USB, ces lignes s'ajoutent aussi à
-`/var/local/data/AA/update-report.txt` (« restart: »).
+With the car stopped, `aa-supervisor --reboot` restarts the unit as after an update from a USB stick: a reset
+asked of the unit's processor (Cortex-M4), as a BMW diagnostic tool does, else the restart from before
+(`/sbin/reboot`, about 3 minutes of black screen); refused during an update or after a cut update
+(`update-pending`). Tried on the reference G20: the unit restarts about a second after the request, without stopping
+the services, as after coding with a BMW tool; everything is written to the flash just before. What it does
+is shown at each step. After an update from a USB stick, these lines are also added to
+`/var/local/data/AA/update-report.txt` ("restart:").
 
 ```sh
 LD_LIBRARY_PATH=/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib /opt/aa/aa-supervisor --reboot
 ```
 
-## État de l'installation
+## Installation status
 
 ```sh
 ls -la /opt/aa /opt/hmi/data/ro/Plugins/EntryAad /var/local/data/AA

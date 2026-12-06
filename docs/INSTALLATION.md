@@ -15,7 +15,7 @@ unit's system, which is writable only while they are copied. Every step was rehe
 
 ## You need
 
-- A compatible **EntryNav2** head unit ([compatibility](COMPATIBILITE.md), in French).
+- A compatible **EntryNav2** head unit ([compatibility](COMPATIBILITY.md)).
 - A PC with an SSH client: Windows 10 or 11 (built-in OpenSSH client), Linux or macOS.
 - An **ENET cable** between the car's OBD socket and the PC. The PC's network adapter stays on automatic addressing.
 - The head unit's **root password**. It is not provided with this project.
@@ -74,9 +74,9 @@ LD_LIBRARY_PATH=$L XDG_RUNTIME_DIR=/run/system/0 WAYLAND_DISPLAY=wayland-0 HOME=
 
 - The loop must print **nothing**: each line shows a function or a library this car does not have.
 - `aa-supervisor --compat` answers one line per point: `@ok|…` passed, `@warn|…` doubtful, `@block|…` **blocking**. A
-  single `@block` line: do not install. What each point means is in [compatibility](COMPATIBILITE.md) (in French).
+  single `@block` line: do not install. What each point means is in [compatibility](COMPATIBILITY.md).
 - Exception: a `@block` on `alps`, `uuid` or `spp` (detail `wireless only`) only prevents wireless. Installing is still
-  possible in [USB](USB.md) mode (in French), to choose before the first *Start Android Auto*.
+  possible in [USB](USB.md) mode, to choose before the first *Start Android Auto*.
 
 That result, with the first line of `/etc/version`, makes a good
 [compatibility report](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) for a car not listed yet.
@@ -235,6 +235,6 @@ removes it too (before `sync`). Keeping `/var/local/data/AA` keeps the settings 
 | No Android Auto row in *Media* | Check step 3 (`md5sum -c`), then restart the head unit: iDrive reads its apps only at start. |
 | iDrive restarts several times right after loading it | The app no longer starts at the third try within 15 minutes and iDrive comes back without it; it starts again by itself at an iDrive start 15 minutes later. To enable it at once after a fix: `rm -f /var/local/data/AA/app.disable /var/local/data/AA/app-guard`, then restart. |
 | Wireless: the phone, paired with the car, never starts Android Auto | Pair the phone again while Android Auto is running (*Start Android Auto* first). A phone paired while the service was not running keeps a list of the car's services without Android Auto ([#72](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/72)). |
-| Android Auto does not start | Tick *Keep logs* in the menu ([maintenance](MAINTENANCE.md), in French), reproduce, press *Copy logs to USB stick*, then open an [issue](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) with the logs. |
+| Android Auto does not start | Tick *Keep logs* in the menu ([maintenance](MAINTENANCE.md)), reproduce, press *Copy logs to USB stick*, then open an [issue](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) with the logs. |
 | The system stayed writable | `mount -o remount,ro /`, or restart the head unit. |
 | iDrive's screen no longer responds | Hold iDrive's on/off button for about 30 seconds to restart the head unit. |

@@ -143,7 +143,7 @@ names or Wi-Fi address in the logs. Installs from a USB stick since 0.13.0-rc.10
 - After an update from a USB stick, the unit now asks the unit's processor for a clean restart, as a BMW diagnostic
   tool does, instead of the restart that left the screen black for about 3 minutes. If it refuses, does not answer
   or cannot be reached, the restart is the one from before. The same by hand, with the car stopped:
-  `aa-supervisor --reboot` ([maintenance](docs/MAINTENANCE.md#redémarrer-lunité-essai)). Tested on PC, not yet in a
+  `aa-supervisor --reboot` ([maintenance](docs/MAINTENANCE.md#restarting-the-unit-trial)). Tested on PC, not yet in a
   car.
 
 ### Fixed
@@ -336,7 +336,7 @@ installed from a USB stick. Tested on PC and under QEMU, **not yet tried in a ca
   then puts them in place one by one by renaming; the unit restarts by itself. Refused without any change, the
   install starts Android Auto again. A power cut during the swap is finished by the next update, from the list kept on
   the data partition. Report in `EntryAA-update.txt` on the stick and in the copied logs
-  ([installation](docs/INSTALLATION.md#par-clé-usb-sans-pc)). Published archives now hold an `UPDATE` list signed by
+  ([installation](docs/INSTALLATION.md#from-a-usb-stick-without-a-pc)). Published archives now hold an `UPDATE` list signed by
   the project's key; an archive built by oneself (`tools/package_release.py --unsigned`) installs by SSH only. This
   version itself still installs over SSH, once; later ones from a USB stick. Tested on PC and under QEMU with the
   car's glibc and libcrypto, not yet in a car.
@@ -352,7 +352,7 @@ installed from a USB stick. Tested on PC and under QEMU, **not yet tried in a ca
   change), never during BMW guidance, nothing created on the cluster. A cluster that answers seconds late after a cold
   iDrive start is waited for (10 s per call, eight calls ahead), and the arrow follows the guidance when it moves to
   the head-up display
-  ([compatibility](docs/COMPATIBILITE.md#flèches-sur-le-compteur-des-série-f),
+  ([compatibility](docs/COMPATIBILITY.md#arrows-on-the-f-series-cluster),
   [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)). Tested on PC only, from the description of a
   6WA cluster (F52).
 
@@ -375,7 +375,7 @@ rebuilt only once). Tested on PC and under QEMU, **not yet tried in a car**.
   (the `maintenance` file), and *Copy logs to USB stick*, which copies them onto a USB stick plugged into the car, in
   an `EntryAA-logs/<date>` folder, with the head unit's software version. The row then says whether the copy worked,
   or that there is no stick or no log. Nothing is deleted or changed on the head unit
-  ([maintenance](docs/MAINTENANCE.md#journaux)). Tested on PC.
+  ([maintenance](docs/MAINTENANCE.md#logs)). Tested on PC.
 
 ### Fixed
 
@@ -799,7 +799,7 @@ on a BMW i3. It changes the iDrive app: when installed over a previous version, 
   picture (800x480, 1280x720 or 1920x1080), without configuration. The compatibility check no longer blocks on
   size: it reports it (`@ok|video|800x480`) and warns if it has not been tried (`@warn|screen|`). On a 1280x480
   screen, what is sent to the phone is identical byte for byte.
-  [Details](docs/COMPATIBILITE.md#autres-tailles-décran) ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)).
+  [Details](docs/COMPATIBILITY.md#other-screen-sizes) ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)).
   Tried in an i3 with an 800x480 screen, by cable; other sizes are tested on PC.
 - Logs: every Bluetooth connection the car opens, accepts or loses now says whether the device is the Android Auto
   phone or another device (no address is logged), and every disconnection gives the reason from the car's Bluetooth
@@ -848,7 +848,7 @@ Release candidate, **tested on PC only**: to be tried in a car. It changes the i
   remains on Bluetooth. [Details](docs/USB.md). Tested on PC.
 - Logs: Wi-Fi quality with the phone, a `[WifiLink]` line at connection and every 10 seconds thereafter (frequency,
   signal, rates, retransmitted and lost frames, round-trip time). Read-only, only when logging is enabled, nothing
-  in USB mode. [Reading these lines](docs/MAINTENANCE.md#qualité-du-wi-fi). Tested on PC.
+  in USB mode. [Reading these lines](docs/MAINTENANCE.md#wi-fi-quality). Tested on PC.
 
 ### Changed
 
@@ -923,7 +923,7 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
 
 - Tried in only one car. The installation procedure was rehearsed with the car's BusyBox under QEMU, but has not yet
   been followed in a car.
-- See the [known limitations](ROADMAP.md#limites-connues).
+- See the [known limitations](ROADMAP.md#known-limits).
 
 [Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v0.13.0-rc.10...HEAD
 [0.13.0-rc.10]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.10

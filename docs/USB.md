@@ -1,58 +1,58 @@
-# Android Auto par câble USB
+# Android Auto over a USB cable
 
-**Expérimental.** Android Auto reste sans fil par défaut. Le câble est une solution pour un téléphone qui ne sait pas
-faire d'Android Auto sans fil, ou quand le Wi-Fi de la voiture rame. L'état des essais est dans le
-[journal des versions](../CHANGELOG.md).
+**Experimental.** Android Auto stays wireless by default. The cable is a solution for a phone that cannot do wireless
+Android Auto, or when the car's Wi-Fi lags. Where the tests stand is in the
+[changelog](../CHANGELOG.md).
 
-Avec le câble, l'image, les commandes, le micro, le GPS et le guidage passent par l'USB. **Le son reste sur le
-Bluetooth de la voiture**, comme en sans fil : le téléphone doit donc rester appairé à la voiture.
+With the cable, the picture, the controls, the microphone, the GPS and the guidance go through USB. **The sound stays on
+the car's Bluetooth**, as with wireless: the phone must therefore stay paired with the car.
 
-## Choisir le câble ou le sans-fil
+## Choosing the cable or wireless
 
-Dans le menu Android Auto de l'iDrive, cocher **Câble USB au lieu du sans-fil**, puis brancher le téléphone sur une
-prise USB de la voiture avec un câble de données. La première fois, le téléphone demande d'autoriser Android Auto.
-Décocher la case ramène au sans-fil.
+In iDrive's Android Auto menu, tick **USB cable instead of wireless**, then plug the phone into a USB socket of the car
+with a data cable. The first time, the phone asks to allow Android Auto.
+Unticking the box goes back to wireless.
 
-- Si Android Auto tourne quand la case change, il s'arrête puis redémarre tout seul dans le nouveau mode, en une
-  dizaine de secondes.
-- **Rien n'est deviné :** brancher ou débrancher un câble ne change jamais de mode. Un téléphone mis en charge par un
-  passager ne prend donc pas la place du vôtre tant que la case n'est pas cochée.
-- En mode USB, le service ne touche ni au Bluetooth ni au Wi-Fi de la voiture.
+- If Android Auto is running when the box changes, it stops then starts again by itself in the new mode, in about
+  ten seconds.
+- **Nothing is guessed:** plugging or unplugging a cable never changes the mode. A phone put on charge by a
+  passenger therefore does not take the place of yours as long as the box is not ticked.
+- In USB mode, the service touches neither the car's Bluetooth nor its Wi-Fi.
 
-La case pose ou retire le fichier `/var/local/data/AA/usb`. Par SSH sur l'unité
-([installation](INSTALLATION.md#1-copier-larchive-dans-la-voiture)), Android Auto arrêté depuis son menu, c'est la même
-chose que :
+The box creates or removes the file `/var/local/data/AA/usb`. Over SSH on the unit
+([installation](INSTALLATION.md#1-copy-the-archive-to-the-car)), with Android Auto stopped from its menu, it is the
+same as:
 
 ```sh
 touch /var/local/data/AA/usb   # câble USB
 rm /var/local/data/AA/usb      # sans-fil
 ```
 
-Le fichier est lu à chaque démarrage d'Android Auto et vaut jusqu'à son arrêt.
+The file is read at each start of Android Auto and holds until it stops.
 
-## Ce que fait le service
+## What the service does
 
-1. Il lit dans le système (`/sys/bus/usb/devices`) ce qui est branché, sans rien envoyer.
-2. Il ne s'adresse qu'à un appareil qui ressemble à un téléphone Android (transfert de photos ou interface du
-   constructeur). Les clés USB, les claviers, les concentrateurs, les appareils Apple et ce qui est soudé dans l'unité
-   ne reçoivent jamais rien.
-3. Il lui demande de passer en mode accessoire, le mode qu'Android Auto utilise sur un câble
-   ([protocole AOA](https://source.android.com/docs/core/interaction/accessories/aoa) : requêtes 51, 52 et 53). Un
-   appareil qui ne répond pas à la première n'est plus sollicité.
-4. Le téléphone revient en accessoire sur la même prise : le service prend son interface et y fait passer la session
-   Android Auto, la même qu'en sans fil. Un téléphone qui accepte la demande sans jamais revenir en accessoire est
-   sollicité cinq fois au plus, puis laissé tranquille jusqu'au prochain branchement.
+1. It reads in the system (`/sys/bus/usb/devices`) what is plugged in, without sending anything.
+2. It only addresses a device that looks like an Android phone (photo transfer or manufacturer's
+   interface). USB sticks, keyboards, hubs, Apple devices and whatever is soldered in the unit
+   never receive anything.
+3. It asks it to switch to accessory mode, the mode Android Auto uses over a cable
+   ([AOA protocol](https://source.android.com/docs/core/interaction/accessories/aoa): requests 51, 52 and 53). A
+   device that does not answer the first one is not asked again.
+4. The phone comes back as an accessory on the same socket: the service takes its interface and runs the Android Auto
+   session through it, the same as over wireless. A phone that accepts the request without ever coming back as an
+   accessory is asked five times at most, then left alone until it is plugged in again.
 
-Le service ne prend jamais une interface USB à un pilote ou à un programme BMW. Quand le téléphone est en mode
-accessoire sans que le service puisse s'en servir (resté ainsi après un *Arrêter*, ou tenu par un programme de la
-voiture), il réinitialise le téléphone, lui seul : cela revient à le débrancher et le rebrancher. Il le sollicite
-ensuite à nouveau, trois fois au plus, puis le laisse tranquille jusqu'au prochain branchement. À l'*Arrêter*, le
-téléphone est sorti du mode accessoire de la même façon.
+The service never takes a USB interface from a driver or a BMW program. When the phone is in accessory mode but the
+service cannot use it (left that way after a *Stop Android Auto*, or held by a program of the car), it resets the
+phone, and only the phone: this amounts to unplugging it and plugging it back in. It then asks it again, three times at
+most, then leaves it alone until it is plugged in again. On *Stop Android Auto*, the phone is taken out of accessory
+mode the same way.
 
-## Limiter à une prise
+## Limiting to one socket
 
-Si un autre appareil de la voiture devait être sollicité à tort, écrire le nom de la seule prise à surveiller dans le
-fichier. Le nom se lit téléphone branché :
+If another device of the car were ever asked by mistake, write the name of the only socket to watch in the file. The
+name is read with the phone plugged in:
 
 ```sh
 grep -l . /sys/bus/usb/devices/*/product 2>/dev/null   # une ligne par appareil : .../3-1/product
@@ -60,14 +60,14 @@ cat /sys/bus/usb/devices/3-1/product                    # le nom du téléphone
 echo 3-1 > /var/local/data/AA/usb
 ```
 
-Un fichier qui contient autre chose qu'un nom de prise empêche le démarrage : le service ne devine pas. Décocher la
-case du menu retire le fichier, nom de prise compris : il est à réécrire ensuite.
+A file that holds anything other than a socket name prevents the start: the service does not guess. Unticking the
+menu's box removes the file, socket name included: it must be written again afterwards.
 
-## En cas de souci
+## Troubleshooting
 
-| Symptôme | Que faire |
+| Symptom | What to do |
 |---|---|
-| Rien ne se passe au branchement | Câble de données et non de charge seule. Sur le téléphone, choisir « Transfert de fichiers » dans la notification USB, puis rebrancher. |
-| Le téléphone affiche Android Auto mais pas l'iDrive | Débrancher, attendre 10 secondes, rebrancher. |
-| Pas de son | Le son passe par le Bluetooth : vérifier que le téléphone est connecté à la voiture. |
-| Toujours rien | Activer les journaux ([maintenance](MAINTENANCE.md)), reproduire, et joindre le journal du service à un ticket : les lignes `[UsbLoop]` et `[UsbBridge]` disent ce qui a été vu sur les prises. |
+| Nothing happens when plugging in | A data cable, not a charge-only one. On the phone, choose "File transfer" in the USB notification, then plug in again. |
+| The phone shows Android Auto but iDrive does not | Unplug, wait 10 seconds, plug in again. |
+| No sound | The sound goes through Bluetooth: check that the phone is connected to the car. |
+| Still nothing | Turn the logs on ([maintenance](MAINTENANCE.md)), reproduce, and attach the service log to an issue: the `[UsbLoop]` and `[UsbBridge]` lines say what was seen on the sockets. |

@@ -1,79 +1,79 @@
-# Feuille de route
+# Roadmap
 
-Un point n'est coché qu'avec une preuve en voiture : un test sur PC ne suffit pas.
+An item is ticked only with proof in a car: a test on PC is not enough.
 
-## 0.10 : première version publique
+## 0.10: first public release
 
-- [x] Contrôle de compatibilité sans rien modifier (`aa-supervisor --compat`)
-- [x] Procédure d'installation manuelle, répétée avec la BusyBox de la voiture
-- [ ] Procédure suivie de bout en bout sur la voiture de référence
-- [x] Essai de la 0.10.0 en profil maintenance sur la voiture de référence (10 novembre 2026)
-  - [ ] Le contrôle répond « Compatible », démarrage à blanc compris
-  - [x] Android Auto venu tout seul (démarrage automatique, téléphone reconnecté) reste à l'écran, molette sans effet
-    sur l'iDrive
-  - [ ] Media, Android Auto, Ouvrir : l'iDrive reste sur sa page vide, y compris après un mode de conduite puis RETOUR
-  - [ ] Volume : pastille avec le niveau, Android Auto opaque
-  - [ ] Wi-Fi coupé : Android Auto se ferme en 5 secondes environ
-  - [ ] Arrêter et Démarrer
-  - [ ] Molette (un cran par pas), touches, tactile, modes de conduite, caméra, Assistant
-  - [ ] GPS de la voiture dans Waze, flèches sur la tête haute
-- [ ] Sans journaux (fichier `maintenance` absent) : tout marche pareil
+- [x] Compatibility check without changing anything (`aa-supervisor --compat`)
+- [x] Manual installation procedure, rehearsed with the car's BusyBox
+- [ ] Procedure followed end to end on the reference car
+- [x] 0.10.0 tried in the maintenance profile on the reference car (10 November 2026)
+  - [ ] The check answers "Compatible", dry run included
+  - [x] Android Auto that came up by itself (automatic start, phone reconnected) stays on screen, the controller has no
+    effect on iDrive
+  - [ ] Media, Android Auto, Open: iDrive stays on its blank page, including after a driving mode then BACK
+  - [ ] Volume: overlay with the level, Android Auto opaque
+  - [ ] Wi-Fi off: Android Auto closes in about 5 seconds
+  - [ ] Stop and Start
+  - [ ] Controller (one step per notch), keys, touch, driving modes, camera, Assistant
+  - [ ] The car's GPS in Waze, arrows on the head-up display
+- [ ] Without logs (no `maintenance` file): everything works the same
 
-## 0.12 : câble USB
+## 0.12: USB cable
 
-- [x] Android Auto démarre par câble USB sur la voiture de référence, le sans-fil marche toujours (11 novembre 2026)
-- [ ] Trajet de 20 à 30 minutes par câble, musique en Bluetooth
-- [ ] Câble débranché puis rebranché en cours de route
-- [ ] *Arrêter* puis *Démarrer* sans débrancher, puis retour au sans-fil
-- [x] Câble essayé sur une autre voiture : X3 G01 ([#17](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/17)),
+- [x] Android Auto starts over a USB cable on the reference car, wireless still works (11 November 2026)
+- [ ] 20 to 30 minute drive over the cable, music over Bluetooth
+- [ ] Cable unplugged then plugged back in during the drive
+- [ ] *Stop Android Auto* then *Start Android Auto* without unplugging, then back to wireless
+- [x] Cable tried on another car: X3 G01 ([#17](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/17)),
   i3 ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)), G21
   ([#26](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/26))
 
-## 1.0 : d'autres voitures, mise à jour par clé USB
+## 1.0: other cars, update from a USB stick
 
-- [x] Rapport de compatibilité d'une deuxième voiture, sans rien installer : X3 G01 de 2020
+- [x] Compatibility report from a second car, without installing anything: X3 G01, 2020
   ([#17](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/17))
-- [x] Installation sur d'autres voitures : une vingtaine de modèles, Série F, Série G, i3 et MINI, signalés par leurs
-  propriétaires ([compatibilité](docs/COMPATIBILITE.md#voitures-essayées))
-- [ ] Désinstallation vérifiée sur une autre voiture
-- [x] Tableau des logiciels essayés rempli ([compatibilité](docs/COMPATIBILITE.md))
-- [ ] Dernière pré-version essayée sur la voiture de référence
-- [ ] Mise à jour par clé USB essayée sur la voiture de référence : version plus récente, version antérieure, clé
-  sans archive, archive non signée ([installation](docs/INSTALLATION.md#par-clé-usb-sans-pc))
-- [x] Ancienne molette (contrôleurs C10/C20) essayée sur une vraie voiture : i3
-  ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19), 11 novembre 2026)
-- [x] Flèches au compteur des Série F par MOST (depuis la 0.13.0-rc.10) essayées sur une voiture : F52 et X1 F49 au
-  compteur 6WA ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)), guidage au compteur d'une F20
-  ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101)), novembre 2026
+- [x] Installation on other cars: about twenty models, F series, G series, i3 and MINI, reported by their
+  owners ([compatibility](docs/COMPATIBILITY.md#cars-tried))
+- [ ] Uninstallation checked on another car
+- [x] Table of the software versions tried filled in ([compatibility](docs/COMPATIBILITY.md))
+- [ ] Latest pre-release tried on the reference car
+- [ ] Update from a USB stick tried on the reference car: newer version, older version, stick
+  without an archive, unsigned archive ([installation](docs/INSTALLATION.md#from-a-usb-stick-without-a-pc))
+- [x] Older controller (C10/C20 controllers) tried on a real car: i3
+  ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19), 11 November 2026)
+- [x] Arrows on the F-series cluster over MOST (since 0.13.0-rc.10) tried on a car: F52 and X1 F49 with the
+  6WA cluster ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)), guidance on the cluster of an F20
+  ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101)), November 2026
 
-## Limites connues
+## Known limits
 
-| Limite | Cause | Piste |
+| Limit | Cause | Lead |
 |---|---|---|
-| Le son passe par le Bluetooth de la voiture : qualité limitée, débuts de messages vocaux coupés | pas de son par le Wi-Fi | son par le Wi-Fi |
-| Caméra ouverte par son bouton sans l'aide au stationnement : pas encore vérifié qu'Android Auto lui laisse l'écran | l'aide au stationnement est suivie (`sensors.PDCStatus`, depuis la 0.13.0-rc.3), pas la caméra seule | numéro de l'écran de la caméra, relevé dans `app.log` |
-| Pendant un appel, la molette agit aussi sur l'écran d'appel de l'iDrive | idem | lire l'écran affiché par l'iDrive |
-| Tête haute des Série G : la flèche ne revient pas après l'affichage d'une limitation de vitesse, et reste masquée au-delà de 1,6 km | comportement du compteur | à étudier |
-| Le texte de sortie de rond-point du compteur des Série G est en français | texte fixe | suivre la langue de l'iDrive |
-| Le bouton vocal du volant reste à l'iDrive | quand il allait à Android Auto, l'iDrive répondait aussi « fonction non disponible » (essai de novembre 2026) | à revoir ([discussion #193](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/193)) |
-| Sans-fil lent sur certaines voitures ; par câble, pas de lenteur | les images arrivent déjà en retard du téléphone, la voiture ne les retient pas ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)) : téléphone ou radio, cause exacte pas trouvée | débit vidéo reçu par tranche de 10 s ([#206](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/206)) |
-| Sur certaines voitures, la radio FM reprend l'écran en roulant (X1 F48) | l'iDrive remonte lui-même sa page radio quand le tuner suit la station | [#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138) |
-| Une seule identité de voiture pour tous : un téléphone utilisé dans deux voitures équipées les confond | `vehicleId` fixe | identifiant propre à chaque installation |
+| Sound goes through the car's Bluetooth: limited quality, beginnings of voice prompts cut | no sound over Wi-Fi | sound over Wi-Fi |
+| Camera opened by its button without park assist: not yet checked that Android Auto leaves it the screen | park assist is followed (`sensors.PDCStatus`, since 0.13.0-rc.3), not the camera alone | number of the camera's screen, noted in `app.log` |
+| During a call, the controller also acts on iDrive's call screen | same as above | read the screen iDrive shows |
+| G-series head-up display: the arrow does not come back after a speed limit is shown, and stays hidden beyond 1.6 km | the cluster's behavior | to be studied |
+| The roundabout exit text on the G-series cluster is in French | fixed text | follow iDrive's language |
+| The steering wheel voice button stays with iDrive | when it went to Android Auto, iDrive also answered "function not available" (tried in November 2026) | to be reviewed ([discussion #193](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/193)) |
+| Slow wireless on some cars; no lag over the cable | the pictures already arrive late from the phone, the car does not hold them back ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)): phone or radio, exact cause not found | the `[WifiLink]` and `[Session]` lines of the service log |
+| On some cars, the FM radio takes the screen back while driving (X1 F48) | iDrive raises its radio page by itself when the tuner follows the station | since 0.13.0-rc.11 Android Auto takes the screen back when that page comes up with no key pressed; to be confirmed in a car ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138)) |
+| One car identity for everyone: a phone used in two equipped cars mixes them up | fixed `vehicleId` | an identifier for each installation |
 
-## Après 1.0
+## After 1.0
 
-| Sujet | État |
+| Topic | Status |
 |---|---|
-| Son par le Wi-Fi au lieu du Bluetooth | en pause |
-| Écran affiché par l'iDrive lu directement (alertes, caméra, appels) | numéros des écrans relevés dans `app.log` depuis la 0.13.0-rc.3 |
-| Boussole envoyée au téléphone (carte orientée à l'arrêt) | idée |
-| Touche favori du tableau de bord qui ouvre Android Auto | idée |
-| Son Bluetooth du téléphone choisi tout seul à la connexion d'Android Auto | idée (voir [#87](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/87)) |
-| Pochette de l'album sur l'iDrive | idée |
-| Autre structure de la bibliothèque Bluetooth | refusée pour l'instant, il manque le rapport et la bibliothèque |
-| Message à l'écran si Android Auto ne démarre pas en production | idée |
+| Sound over Wi-Fi instead of Bluetooth | paused |
+| Screen shown by iDrive read directly (alerts, camera, calls) | screen numbers noted in `app.log` since 0.13.0-rc.3 |
+| Compass sent to the phone (map oriented when stopped) | idea |
+| Dashboard favorite button that opens Android Auto | idea |
+| The phone's Bluetooth audio picked by itself when Android Auto connects | idea (see [#87](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/87)) |
+| Album art on iDrive | idea |
+| Another structure of the Bluetooth library | refused for now, the report and the library are missing |
+| On-screen message if Android Auto does not start in production | idea |
 
-## Hors périmètre
+## Out of scope
 
-- NBT Evo, ID7 et MGU : autres systèmes, ce programme ne peut pas y tourner.
-- Marques autres que BMW.
+- NBT Evo, ID7 and MGU: other systems, this program cannot run on them.
+- Brands other than BMW.
