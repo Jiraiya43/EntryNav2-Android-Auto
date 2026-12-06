@@ -37,6 +37,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$PWD"
           make verify_core verify_repo
+          python3 -m unittest discover -s tests -p test_verify_repo.py
       - name: PC tests
         run: make test-host HOST_CXX=g++
 
