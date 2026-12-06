@@ -74,7 +74,7 @@ def main():
     output = ROOT / "artifacts" / "binary-validation.json"
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
-    print("PASS ARMv7/hard-float, GLIBC <= 2.15, GLIBCXX <= 3.4.17, chargement QEMU avec libs HU")
+    print("PASS ARMv7/hard-float, GLIBC <= 2.15, GLIBCXX <= 3.4.17, loads under QEMU with the head unit's libraries")
     print(f"SHA256 {report['sha256']} ({report['bytes']} octets)")
     print(output)
 

@@ -2,6 +2,11 @@
 
 <!-- One or two sentences. Link the issue if there is one. -->
 
+## For drivers
+
+<!-- Optional: one sentence on what changes in the car. The maintainer writes the changelog entry: don't edit
+CHANGELOG.md. -->
+
 ## Proof
 
 - [ ] `make check` passes
@@ -12,5 +17,4 @@
 ## Safety
 
 - [ ] No BMW file, car log, VIN, password or personal data added
-- [ ] Nothing new is written to the car or sent on its network; or it is described above and in `CHANGELOG.md`
-- [ ] `CHANGELOG.md` updated under "Non publié"
+- [ ] Nothing new is written to the car or sent on its network; or it is described above

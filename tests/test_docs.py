@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Jiraiya43
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The English installation guide follows the French one: the same commands, in the same order, the version included.
+"""The French installation guide follows the English one: the same commands, in the same order, the version included.
 
-docs/INSTALLATION.md is the reference; docs/INSTALLATION.en.md translates its text. Only the explanations differ, so
+docs/INSTALLATION.md is the reference; docs/INSTALLATION.fr.md translates its text. Only the explanations differ, so
 a command changed on one side and forgotten on the other (a version number, a path) fails here. The menu entries the
 English guide names in italics must be iDrive's English texts (hmiapp/make_db.py), or the menu's English rows.
 """
@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+ENGLISH = ROOT / "docs/INSTALLATION.md"
+FRENCH = ROOT / "docs/INSTALLATION.fr.md"
 BLOCK = re.compile(r"^```sh\n(.*?)^```", re.M | re.S)
 CODE = re.compile(r"^```.*?^```|`[^`\n]*`", re.M | re.S)  # code blocks and spans: their * are not italics
 ITALIC = re.compile(r"(?<![*\w])\*([^*\n]+)\*(?![*\w])")
@@ -34,16 +36,16 @@ def english_texts():
 
 def main():
     failures = []
-    french, english = blocks(ROOT / "docs/INSTALLATION.md"), blocks(ROOT / "docs/INSTALLATION.en.md")
-    if not french:
+    english, french = blocks(ENGLISH), blocks(FRENCH)
+    if not english:
         failures.append("no sh block in docs/INSTALLATION.md")
-    if len(french) != len(english):
-        failures.append(f"{len(french)} sh blocks in French, {len(english)} in English")
-    for number, (fr, en) in enumerate(zip(french, english), 1):
-        if fr != en:
-            failures.append(f"sh block {number} differs:\n--- French\n{fr}--- English\n{en}")
+    if len(english) != len(french):
+        failures.append(f"{len(english)} sh blocks in English, {len(french)} in French")
+    for number, (en, fr) in enumerate(zip(english, french), 1):
+        if en != fr:
+            failures.append(f"sh block {number} differs:\n--- English\n{en}--- French\n{fr}")
     texts = english_texts()
-    text = CODE.sub("", (ROOT / "docs/INSTALLATION.en.md").read_text(encoding="utf-8"))
+    text = CODE.sub("", ENGLISH.read_text(encoding="utf-8"))
     for name in sorted(set(ITALIC.findall(text))):
         if name not in texts and name not in IDRIVE_NAMES:
             failures.append(f"menu entry *{name}* is not one of iDrive's English texts (hmiapp/make_db.py)")
@@ -51,7 +53,7 @@ def main():
         for failure in failures:
             print(f"FAIL docs: {failure}")
         return 1
-    print(f"PASS docs: the English installation guide has the French one's {len(french)} command blocks, menu entries")
+    print(f"PASS docs: the French installation guide has the English one's {len(english)} command blocks, menu entries")
     return 0
 
 

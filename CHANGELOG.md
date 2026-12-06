@@ -1,952 +1,931 @@
-# Journal des versions
+# Changelog
 
-Tous les changements notables de ce projet. Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
-versions selon [SemVer](https://semver.org/lang/fr/).
+> [!NOTE]
+> Up to 0.13.0-rc.19 the project was documented in French, and this changelog was a translation. The French
+> changelog, no longer updated, is in [CHANGELOG.fr.md](CHANGELOG.fr.md).
 
-Chaque version dit si elle a été **essayée en voiture** ou seulement **testée sur PC** (tests PC, et programmes ARM sous
-QEMU avec les bibliothèques de la voiture).
+All notable changes to this project. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+versions follow [SemVer](https://semver.org/).
 
-## [Non publié]
+Each version states whether it was **tried in a car** or only **tested on a PC** (PC tests and ARM programs under
+QEMU with the car's libraries).
+
+## [Unreleased]
+
+### Changed
+
+- The project is now in English: documentation, contribution guide, templates and commit titles. This changelog and the installation guide are the references; [README.fr.md](README.fr.md) and [docs/INSTALLATION.fr.md](docs/INSTALLATION.fr.md) are French translations, and [CHANGELOG.fr.md](CHANGELOG.fr.md) keeps the French changelog up to 0.13.0-rc.19. Pull requests no longer edit the changelog: the maintainer writes the entry.
 
 ## [0.13.0-rc.19] - 2026-12-06 · PC
 
-Version candidate : les flèches du compteur Ethernet vont au port que le compteur annonce, pour
-les voitures où ce n'est pas le 30502 de la G20 (F44). S'installe par clé USB depuis la
-0.13.0-rc.10. Testée sur PC et sous QEMU.
+Release candidate: the Ethernet cluster's arrows go to the port the cluster announces, for the cars
+where it isn't the G20's 30502 (F44). Installs from a USB stick since 0.13.0-rc.10. Tested on PC
+and under QEMU.
 
-### Corrigé
+### Fixed
 
-- Flèches au compteur des voitures dont le compteur Ethernet n'écoute pas sur le port 30502 ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) : le service visait toujours le 30502 de la G20, mais sur une F44 le service de guidage du compteur est sur le 32502 (MGD4096). L'iDrive n'écrit ce port nulle part : ses programmes l'apprennent par l'annonce que le compteur diffuse (découverte SOME/IP, port 30490). Le service lit maintenant ces annonces sans rien envoyer et sans prendre le port 30490 à l'iDrive (une copie en lecture seule, comme pour le toucher), attend la première jusqu'à 10 s à son démarrage, puis suit le port annoncé. Sans annonce, il garde le 30502, comme avant. La ligne `[KombiNav] cluster/HUD arrows` dit le port pris et d'où il vient. Rien de nouveau n'est envoyé sur le réseau de la voiture. Testé sur PC.
+- Arrows on the cluster in cars whose Ethernet cluster doesn't listen on port 30502 ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)): the service always aimed at the G20's 30502, but on an F44 the cluster's guidance service is on 32502 (MGD4096). iDrive has this port written nowhere: its programs learn it from the announcement the cluster sends out (SOME/IP service discovery, port 30490). The service now reads these announcements without sending anything and without taking port 30490 from iDrive (a read-only copy, as for the touchscreen), waits up to 10 s for the first one when it starts, then follows the announced port. Without an announcement it keeps 30502, as before. The `[KombiNav] cluster/HUD arrows` line says which port it took and where it came from. Nothing new is sent on the car's network. Tested on PC.
 
 ## [0.13.0-rc.18] - 2026-12-05 · PC
 
-Version candidate : MENU ne ramène plus Android Auto, le toucher de l'iDrive est aussi coupé quand
-l'iDrive refuse la page vide (logiciel 202402191339), et le démarrage automatique part 10 s après
-l'iDrive. S'installe par clé USB depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU.
+Release candidate: MENU no longer brings Android Auto back, iDrive's touch is also switched off when
+iDrive refuses the blank page (software 202402191339), and the automatic start comes 10 s after
+iDrive. Installs from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU.
 
-### Modifié
+### Changed
 
-- Démarrage automatique : Android Auto est lancé 10 s après le démarrage de l'appli de l'iDrive, au lieu de 30 s ; il fallait près d'une minute avant de le voir ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Le contrôle de départ du superviseur attend toujours jusqu'à 2 minutes que le Bluetooth et le point d'accès soient prêts ; sur une F52 lancée à 22 s, ils l'étaient à 24 s. Testé sur PC.
+- Automatic start: Android Auto starts 10 s after the iDrive app starts, instead of 30 s; it took close to a minute to see it ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). The supervisor's start check still waits up to 2 minutes for Bluetooth and the hotspot to be ready; on an F52 started at 22 s, they were at 24 s. Tested on PC.
 
-### Corrigé
+### Fixed
 
-- MENU ramenait Android Auto 2 s plus tard, et il fallait appuyer une seconde fois ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). À la connexion, Android Auto attend en retrait que l'appli de l'iDrive ait mis l'iDrive sur sa page vide ; mais le téléphone demande l'écran dès que son image démarre, et le service le lui donnait sans finir l'attente. Android Auto apparaissait alors par-dessus l'écran de l'iDrive du moment, qui peut refuser la page vide (sur une F45, l'écran de la source Bluetooth : le toucher de l'iDrive restait actif dessous, [#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)), et la touche suivante le laissait « en attente », ce que l'appli prenait pour une connexion. La demande du téléphone attend maintenant le « show » de l'appli, comme prévu depuis la 0.12.0-rc.5. Testé sur PC, avec les journaux de deux voitures.
-- Écran tactile, logiciel 202402191339 : quand l'iDrive refuse la page vide d'Android Auto sur un de ses écrans, Android Auto s'affiche sans elle, et le toucher de l'iDrive restait allumé : l'écran caché dessous réagissait aux touchers ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266), skha-max). L'appli le coupe maintenant aussi dans ce cas, à la deuxième lecture de suite de l'état du service (une seconde), et le rallume quand l'image part. Testé sur PC.
+- MENU brought Android Auto back 2 s later, and a second press was needed ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). When a phone connects, Android Auto waits aside until the iDrive app has put iDrive on its blank page; but the phone asks for the screen as soon as its video starts, and the service gave it without ending the wait. Android Auto then came up over whatever iDrive showed, which may refuse the blank page (on an F45, the Bluetooth source screen: iDrive's touch stayed on under it, [#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)), and the next key left it "waiting", which the app took for a connection. The phone's request now waits for the app's "show", as intended since 0.12.0-rc.5. Tested on PC, with the logs of two cars.
+- Touchscreen, software 202402191339: when iDrive refuses Android Auto's blank page over one of its screens, Android Auto shows without it, and iDrive's touch stayed on: the screen hidden underneath reacted to touches ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266), skha-max). The app now switches it off in that case too, at the second reading of the service's state in a row (one second), and back on when the picture goes. Tested on PC.
 
 ## [0.13.0-rc.17] - 2026-12-03 · PC
 
-Version candidate : case *Utiliser le GPS du téléphone* dans le menu Android Auto, pour une voiture dont
-la position dérive à l'arrêt. S'installe par clé USB depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU.
+Release candidate: a *Use the phone's GPS* box in the Android Auto menu, for a car whose position drifts
+at a stop. Installs from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU.
 
-### Ajouté
+### Added
 
-- Menu Android Auto : case *Utiliser le GPS du téléphone*, à côté de *Garder les journaux*. Cochée, le service ne propose plus la position de la voiture au téléphone, qui garde son propre GPS ; c'est ce que faisait déjà le fichier `gps-telephone`, qu'il fallait créer par SSH. Sur une M2 F87, la position de la voiture dérivait à chaque arrêt dans Android Auto, et le GPS du téléphone l'a supprimée ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)). Le service lit ce choix à son démarrage : changé pendant qu'Android Auto tourne, il l'arrête puis le relance, comme la case du câble USB. Testé sur PC.
+- Android Auto menu: a *Use the phone's GPS* box, next to *Keep logs*. Ticked, the service no longer offers the car's position to the phone, which keeps its own GPS; the `gps-telephone` file already did this, but it had to be created over SSH. On an M2 F87 the car's position drifted at every stop in Android Auto, and the phone's GPS removed the drift ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)). The service reads the choice when it starts: changed while Android Auto runs, it stops Android Auto and starts it again, as the USB cable box does. Tested on PC.
 
 ## [0.13.0-rc.16] - 2026-12-02 · PC
 
-Version candidate : sur le logiciel 202402191339, l'iDrive caché sous Android Auto ne réagit plus aux
-touchers ; son écran tactile lui est coupé tant qu'Android Auto est à l'écran, puis rendu. S'installe par
-clé USB depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU ; pas encore essayée sur une unité de 2024.
+Release candidate: on software 202402191339, the iDrive hidden under Android Auto no longer reacts to
+touches; its touchscreen is switched off for it while Android Auto is on screen, then given back. Installs
+from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU; not yet tried on a 2024 unit.
 
-### Corrigé
+### Fixed
 
-- Écran tactile, logiciel 202402191339 : l'iDrive caché sous Android Auto réagissait aussi à chaque toucher. Un appui sur Android Auto pouvait appuyer sur ce qui se trouvait dessous dans l'iDrive et ramener son écran ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266), [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Ces unités gardent pour elles le port du toucher (UDP 30567), que le service ne peut alors que copier. L'appli de l'iDrive coupe maintenant l'écran tactile pour l'iDrive tant que la page d'Android Auto est à l'écran, avec l'interrupteur que l'iDrive utilise lui-même pour sa limitation en roulant (`CHmiInputManager::enableTouchDevice`) : il jette alors les touchers de l'écran, la copie du service n'est pas concernée. L'écran est rallumé dès que la page part (MENU, marche arrière, arrêt) ou que l'appli se ferme. Rien ne change sur les unités qui partagent le port (la G20 de référence), ni sur une voiture codée avec la limitation en roulant de l'écran (variante 0x5389), où seule cette limitation doit toucher à l'interrupteur. Une ligne d'app.log dit ce que l'appli a trouvé (`iDrive touchscreen switch`, `iDrive touchscreen port`). Testé sur PC ; pas encore essayé sur une unité de 2024.
+- Touchscreen, software 202402191339: the iDrive hidden under Android Auto also reacted to every touch. A tap on Android Auto could press what lay under it in iDrive and bring iDrive's screen back ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266), [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). These units keep the touchscreen's port (UDP 30567) to themselves, so the service can only copy it. The iDrive app now switches the touchscreen off for iDrive while Android Auto's page is on screen, with the switch iDrive itself uses for its speed lock (`CHmiInputManager::enableTouchDevice`): iDrive then drops the screen's touches, and the service's copy is not concerned. The screen is switched back on as soon as the page goes (MENU, reverse gear, stop) or the app ends. Nothing changes on units that share the port (the reference G20), nor on a car coded with the screen's speed lock (variant 0x5389), where only that lock may turn the switch. A line in app.log says what the app found (`iDrive touchscreen switch`, `iDrive touchscreen port`). Tested on PC; not yet tried on a 2024 unit.
 
 ## [0.13.0-rc.15] - 2026-12-02 · PC
 
-Version candidate : les glissements et le pincement des F45 au logiciel 202402191339, qui arrivaient au
-téléphone comme des appuis, d'après les trames brutes relevées avec la 0.13.0-rc.14. S'installe par clé
-USB depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU, avec les trames de la voiture.
+Release candidate: swipes and pinches on F45 with software 202402191339, which reached the phone as taps,
+from the raw frames logged with 0.13.0-rc.14. Installs from a USB stick since 0.13.0-rc.10. Tested on PC
+and under QEMU, with the car's frames.
 
-### Corrigé
+### Fixed
 
-- Écran tactile : sur des F45 (logiciel 202402191339), les glissements arrivaient au téléphone comme des appuis, et le pincement marchait mal ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Leur écran envoie, entre ses trames tactiles, des messages qui n'en portent pas : l'iDrive les ignore (`CTouchDataClient::decodeTouchScreenPduData` de HmiMain3D ne lit rien quand l'octet 2 des données de l'enregistrement 1, ou l'octet 0 de celles de l'enregistrement 2, n'est pas nul), alors que nous les lisions comme « plus aucun doigt » et relâchions le doigt 1 à 5 ms après l'appui ; la suite du geste était perdue. Ils sont maintenant ignorés comme l'iDrive le fait, et ne retardent plus le relâché d'un doigt dont la dernière trame s'est perdue. Le résumé du toucher, à la fin du journal du service, les compte (`without_touch_data=`). Trouvé grâce aux trames brutes que garde la 0.13.0-rc.14 ; aucune trame de ce genre dans les journaux de la G20, d'une MINI F56 ni d'une F52. Testé sur PC avec les trames de la voiture.
+- Touchscreen: on some F45 (software 202402191339), swipes reached the phone as taps, and pinching barely worked ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Their screen sends, between its touch frames, messages that carry none: iDrive ignores them (HmiMain3D's `CTouchDataClient::decodeTouchScreenPduData` reads nothing when byte 2 of record 1's data, or byte 0 of record 2's, is not zero), while we read them as "no finger left" and lifted the finger 1 to 5 ms after the press; the rest of the gesture was lost. They are now ignored as iDrive does, and no longer hold off the lift of a finger whose last frame was lost. The touch summary at the end of the service log counts them (`without_touch_data=`). Found thanks to the raw frames 0.13.0-rc.14 keeps; no such frame in the logs of the G20, a MINI F56 or an F52. Tested on PC with the car's frames.
 
 ## [0.13.0-rc.14] - 2026-12-02 · PC
 
-Version candidate : Démarrer n'est plus refusé quand le téléphone garde l'emplacement Bluetooth d'Android
-Auto après un arrêt, les appels et le son du téléphone reviennent après son Bluetooth coupé puis rallumé,
-le menu de l'iDrive a ses accents, et le journal du service garde les trames de l'écran tactile qui portent
-un doigt, pour comprendre les glissements qui arrivent au téléphone comme des appuis. S'installe par clé USB
-depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU.
+Release candidate: Start is no longer refused when the phone keeps Android Auto's Bluetooth slot after a
+stop, the phone's calls and audio come back after its Bluetooth was turned off and on, the iDrive menu has
+its accents, and the service log keeps the touchscreen frames that carry a finger, to understand swipes that
+reach the phone as taps. Installs from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU.
 
-Merci à [Bastjen](https://github.com/Bastjen), qui soutient le projet.
+Thanks to [Bastjen](https://github.com/Bastjen) for supporting the project.
 
-### Modifié
+### Changed
 
-- Journal du service : les 12 trames brutes de l'écran tactile écrites à chaque séance sont maintenant les premières qui posent, bougent ou lèvent un doigt, au lieu des toutes premières reçues. Sur une F45, ces dernières étaient toutes vides et le journal ne montrait pas pourquoi un glissement arrivait au téléphone comme un appui ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Même nombre de lignes. Testé sur PC.
-- Menu Android Auto de l'iDrive avec ses accents : « Démarrer Android Auto », « Mettre à jour par clé USB », « Échec : rien n'a été modifié », en français, allemand, italien et polonais, et les noms des langues (« Français », « Español », « Português »). Les textes restaient en ASCII par prudence depuis la 0.10.0 ; ils sont maintenant en UTF-8, comme ceux des applis de BMW rangés dans le même format (« Démarrage du navigateur Internet échoué »). Seules les lettres accentuées latines des langues de l'iDrive passent (Latin-1 et Latin étendu A) : un caractère que ses polices pourraient ne pas avoir arrête la fabrication. Testé sur PC.
+- Service log: the 12 raw touchscreen frames written each session are now the first ones that press, move or lift a finger, instead of the very first received. On an F45 those were all empty, and the log could not show why a swipe reached the phone as a tap ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). Same number of lines. Tested on PC.
+- The iDrive's Android Auto menu with its accents: "Démarrer Android Auto", "Mettre à jour par clé USB", "Échec : rien n'a été modifié", in French, German, Italian and Polish, and the language names ("Français", "Español", "Português"). The texts stayed ASCII out of caution since 0.10.0; they are now UTF-8, as BMW's own apps store theirs in the same format ("Démarrage du navigateur Internet échoué"). Only the accented Latin letters of the iDrive's languages are let through (Latin-1 and Latin Extended-A): a character its fonts might lack stops the build. Tested on PC.
 
-### Corrigé
+### Fixed
 
-- Sans-fil : Démarrer était refusé toutes les 5 secondes, jusqu'à l'abandon au bout de 2 minutes, quand un appareil restait connecté à l'emplacement Bluetooth 5 après un arrêt. Sur une F45, le téléphone s'y est connecté dans les 4 secondes qui ont suivi Arrêter, et chaque démarrage a été refusé ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). BMW ne se sert pas de l'emplacement 5 : quand un appareil y est connecté sur l'identifiant générique, le démarrage demande maintenant à la pile Bluetooth de couper ce lien, comme l'arrêt le fait pour le nôtre, puis prend l'emplacement dès qu'il est libre. Un lien sur un autre identifiant, ou un emplacement qui porte encore Android Auto, attend comme avant. Le contrôle de compatibilité le signale (`@warn|alps|SPP 5 held by a device on its generic pair`). Testé sur PC.
-- Sans-fil : Bluetooth coupé puis rallumé sur le téléphone pendant Android Auto, les appels et le son ne revenaient pas toujours (G20 : le son revenu seul 79 s après, les appels jamais ; les essais de la voiture échouaient). Quand le téléphone ferme appels et son ensemble (son Bluetooth coupé), rien n'est demandé pendant son absence ; dès qu'il revient en Bluetooth (le son, ou son lien Android Auto), ce qui manque encore est redemandé à la pile Bluetooth 15 s plus tard, puis comme après une coupure. Quand l'un des deux est fermé par le téléphone et que l'autre tombe tout seul dans les 2 s, c'est la liaison du téléphone qui est partie : les deux sont redemandés comme après une coupure. Ça compte surtout pour le son : tant qu'il n'est pas revenu, la voiture refuse le lien Android Auto du téléphone et l'iDrive le dit non connecté (114 s sur la G20). Un seul des deux fermé par le téléphone (réglage du téléphone pour la voiture) reste tel quel. Testé sur PC.
+- Wireless: Start was refused every 5 seconds, until it gave up after 2 minutes, when a device stayed connected to Bluetooth slot 5 after a stop. On an F45 the phone connected to it within 4 seconds of Stop, and every start was refused ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). BMW does not use slot 5: when a device is connected to it on the generic UUID, the start now asks the Bluetooth stack to drop that link, as the stop does for ours, then takes the slot as soon as it is free. A link on another UUID, or a slot still carrying Android Auto, waits as before. The compatibility check reports it (`@warn|alps|SPP 5 held by a device on its generic pair`). Tested on PC.
+- Wireless: Bluetooth turned off then on again on the phone during Android Auto, the calls and audio did not always come back (G20: the audio back by itself 79 s later, the calls never; the car's tries failed). When the phone closes calls and audio together (its Bluetooth off), nothing is asked while it is away; as soon as it is back on Bluetooth (the audio, or its Android Auto link), what is still missing is asked of the Bluetooth stack 15 s later, then as after a drop. When one of them is closed by the phone and the other drops on its own within 2 s, the phone's link went: both are asked for again as after a drop. It matters most for the audio: until it is back, the car refuses the phone's Android Auto link and iDrive shows the phone as not connected (114 s on the G20). Only one of them closed by the phone (a phone setting for the car) is left as it is. Tested on PC.
 
 ## [0.13.0-rc.13] - 2026-12-01 · PC
 
-Version candidate : le point d'accès de la voiture n'offre plus le 802.11n, contre les saccades sans fil, et
-le redémarrage après une mise à jour par clé USB écrit tout sur la flash avant la remise à zéro de l'unité,
-qui prend environ une seconde. S'installe par clé USB depuis la 0.13.0-rc.10 ; le redémarrage rapide vient
-de la version installée, donc depuis la 0.13.0-rc.11. Testée sur PC et sous QEMU ; le 802.11n coupé essayé
-sur un X1 F48 et sur la G20 de référence, la remise à zéro par `aa-supervisor --reboot` et après une mise à
-jour sur la G20.
+Release candidate: the car's access point no longer offers 802.11n, against the wireless stutter, and the
+restart after an update from a USB stick writes everything to the flash before the unit's reset, which takes
+about a second. Installs from a USB stick since 0.13.0-rc.10; the fast restart comes from the installed
+version, so since 0.13.0-rc.11. Tested on PC and under QEMU; 802.11n off tried on an X1 F48 and on the
+reference G20, the reset by `aa-supervisor --reboot` and after an update on the G20.
 
-### Corrigé
+### Fixed
 
-- Sans-fil : le point d'accès de la voiture n'offre plus le 802.11n (`ieee80211n=0`, réglé en mémoire de hostapd avec U-APSD, avant la même reconstruction de la balise). Sur une X1 F48, une capture déchiffrée pendant des saccades montrait des trames du téléphone acquittées par la voiture puis perdues à l'intérieur (26 % des segments de données), contre 0,09 % sans 802.11n ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Le réglage vaut pour tout le Wi-Fi de la voiture et limite son débit à 54 Mbit/s. Essayé en voiture (X1 F48) dans une version personnelle qui contient ce changement : amélioration nette aux premiers essais, pas d'essais prolongés.
-- Sans-fil : `ieee80211n=0` ne suffisait pas. Le `hostapd` de la voiture accorde encore le 802.11n à un téléphone qui le demande, sans doute avec l'ancienne balise (associé environ une seconde après le `RELOAD`) : 2 démarrages sur 7 sur une X1 F48. La balise est maintenant aussi reconstruite au démarrage de la boucle sans fil, et à la connexion du téléphone, si un appareil est en 802.11n, elle est reconstruite de nouveau et la connexion refusée pour qu'il revienne (deux fois de suite au plus). Tout appareil en 802.11n compte, pas seulement le téléphone : un ordinateur portable en 802.11n sur le Wi-Fi de la voiture provoque deux reconstructions, puis la séance démarre quand même. Essayé en voiture (X1 F48) dans une version personnelle qui contient ce changement : 3 démarrages sur 3 sans 802.11n ; le refus de connexion ne s'est jamais déclenché en voiture ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)).
-- Redémarrage après une mise à jour par clé USB : la demande au processeur de l'unité remet l'unité à zéro environ une seconde après, sans arrêter les services (vu sur une G20 avec `aa-supervisor --reboot`), et non un arrêt propre comme supposé. Tout est maintenant écrit sur la flash juste avant la demande, et les lignes du redémarrage s'ajoutent au rapport de la mise à jour (`update-report.txt`), écrites sur la flash une à une : jusqu'ici elles n'allaient qu'au journal du service, profil maintenance, et se perdaient dans la remise à zéro. Une mise à jour faite depuis la 0.13.0-rc.10 redémarre encore à l'ancienne (environ 2 minutes 30) : c'est la version installée qui redémarre l'unité. Testé sur PC.
+- Wireless: the car's access point no longer offers 802.11n (`ieee80211n=0`, set in hostapd's memory with U-APSD, before the same beacon rebuild). On an X1 F48, a decrypted capture taken during stalls showed phone frames acknowledged by the car and then lost inside it (26 % of the data segments), against 0.09 % without 802.11n ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). The setting holds for everything on the car's Wi-Fi and caps it at 54 Mbit/s. Tried in a car (X1 F48) in a personal build that contains this change: clear improvement in the first tests, no extended testing.
+- Wireless: `ieee80211n=0` was not enough. The car's `hostapd` still grants 802.11n to a phone that asks for it, most likely one with the old beacon (associated about a second after the `RELOAD`): 2 starts of 7 on an X1 F48. The beacon is now also rebuilt when the wireless loop starts, and at the phone's connection, if a device is on 802.11n, it is rebuilt again and the connection refused so that the phone comes back (twice in a row at most). Any device on 802.11n counts, not only the phone: a laptop on 802.11n on the car's Wi-Fi causes two rebuilds, then the session starts anyway. Tried in a car (X1 F48) in a personal build that contains this change: 3 starts of 3 without 802.11n; the refusal of a connection never triggered in the car ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)).
+- Restart after an update from a USB stick: the request to the unit's processor resets the unit about a second later, without stopping the services (seen on a G20 with `aa-supervisor --reboot`), not a clean shutdown as assumed. Everything is now written to the flash just before the request, and the restart's lines are added to the update's report (`update-report.txt`), written to the flash one by one: until now they went only to the service log, maintenance profile, and were lost in the reset. An update made from 0.13.0-rc.10 still restarts the old way (about 2 minutes 30): the installed version restarts the unit. Tested on PC.
 
 ## [0.13.0-rc.12] - 2026-11-30 · PC
 
-Version candidate : Android Auto qui ne disparaît plus du menu après une nuit voiture garée, les appels et le son
-du téléphone redemandés quand son Bluetooth tombe pendant Android Auto sans fil, l'économie d'énergie U-APSD
-retirée aussi au téléphone qui a rejoint le Wi-Fi de la voiture tout seul, le fil qui lit le téléphone qui
-n'attend plus l'espacement des images, et une ligne `[WifiLink]` sans chiffre trompeur, qui dit quand la puce
-Wi-Fi redémarre. S'installe par clé USB depuis la 0.13.0-rc.10. Testée sur PC et sous QEMU, **pas encore
-essayée en voiture**.
+Release candidate: Android Auto no longer gone from the menu after a night with the car parked, the phone's
+calls and audio asked for again when its Bluetooth drops during wireless Android Auto, U-APSD power saving also
+taken away from a phone that joined the car's Wi-Fi by itself, the thread that reads the phone no longer waiting
+for the spacing of the pictures, and a `[WifiLink]` line without a misleading figure, which says when the Wi-Fi
+chip restarts. Installs from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU, **not tried in a car
+yet**.
 
-### Corrigé
+### Fixed
 
-- Appli de l'iDrive : Android Auto disparaissait du menu après une nuit voiture garée, et il fallait le SSH pour le ravoir ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261), X2 F39 ; [#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/137), MINI F54). La voiture réveille l'unité plusieurs fois par nuit, environ une minute à chaque fois : chaque réveil chargeait l'appli et s'arrêtait avant les 2 minutes qui remettent le garde-fou à zéro, et l'heure de l'unité, figée au début de chaque démarrage, les mettait tous dans les mêmes 15 minutes. Au troisième, le garde-fou croyait à un iDrive qui plante en boucle et coupait l'appli. Un chargement suivi de 30 secondes de marche ne compte plus ; un iDrive qui tombe juste après avoir chargé l'appli, ou qui redémarre trois fois dans un même démarrage de l'unité, la coupe toujours. Même règle pour le démarrage automatique (15 secondes). Testé sur PC.
-- Sans-fil : quand le Bluetooth du téléphone tombait de lui-même pendant Android Auto (conducteur sorti de la voiture un moment, ou radio en défaut), Android Auto restait à l'écran par le Wi-Fi mais sans aucun son, ni musique ni appels : la voiture ne rebranchait pas toujours le téléphone. Vu pendant 145 s sur une MINI F56 ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)) et 129 s sur un X1 F48 ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)), téléphone dans la voiture, jusqu'à ce qu'un arrêt de la voiture fasse réessayer le service Bluetooth BMW ; et pour de bon quand le téléphone revient après les 70 s pendant lesquelles la pile Bluetooth réessaie d'elle-même. Pendant une séance sans fil, le service demande maintenant à la pile Bluetooth de rebrancher les appels et le son du téléphone qui sont tombés d'eux-mêmes (la demande que font aussi le service Bluetooth BMW et CarPlay) : 15 s après la coupure si la voiture ou le téléphone ne l'ont pas fait, puis toutes les 30 s, toutes les 2 minutes après 5 minutes, et 3 s après que le téléphone se montre de nouveau en Bluetooth. Une coupure choisie (Bluetooth coupé sur le téléphone, autre téléphone choisi dans l'iDrive) est laissée telle quelle, et rien ne change hors d'une séance sans fil. Lignes `[PhoneAudio]` du journal du service. Testé sur PC.
-- Sans-fil : un téléphone déjà sur le Wi-Fi de la voiture quand Android Auto démarre (réseau connu rejoint tout seul, téléphone revenu après une séance perdue) gardait l'économie d'énergie U-APSD toute la séance : le point d'accès ne reconstruisait sa balise sans U-APSD que si personne n'y était connecté. Sur une F52, c'était le cas des quatre séances sur quatre ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). La balise est maintenant reconstruite une fois par démarrage du point d'accès, même avec un appareil connecté : il est déconnecté une fois et rejoint aussitôt le Wi-Fi sans U-APSD, juste avant que le téléphone reçoive sa demande de démarrage. Un autre appareil sur ce Wi-Fi (ordinateur, iPhone en CarPlay) est déconnecté une fois aussi. U-APSD retiré a fait disparaître les à-coups sur une X1 F48 ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138)) ; il n'est pas la seule cause de lenteur sans fil. Testé sur PC.
-- Journaux : la ligne `[WifiLink]` écrivait `0 retried` sur toutes les voitures, ce qui laissait croire que la puce Wi-Fi n'avait jamais à réémettre. Son pilote ne donne pas ce nombre (une seule tentative par trame, « no data about retries » dans son code) : il n'est plus écrit. La ligne dit à la place quand le pilote a redémarré le micrologiciel de la puce (`chip firmware restarted`), lu dans son état, sans rien demander à la puce, sur un fil à part : la boucle principale n'attend jamais le pilote plus de 200 ms. Les statistiques de la puce elle-même (réémissions, économie d'énergie du téléphone) ne sont pas lues : le pilote les demande à la puce, et sur une X1 F48 deux lectures à 5 s d'écart ont été suivies de deux redémarrages de son micrologiciel ([#256](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/256), [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Testé sur PC.
-- Sans-fil : les images qui arrivent par paires sont toujours espacées avant d'aller au décodeur, mais le fil qui lit
-  le téléphone n'attend plus cet espacement. Ses accusés de réception et ses réponses aux pings du téléphone ne
-  prennent donc plus jusqu'à 25 ms de retard par image retenue pendant les rafales d'images. En sans-fil, les images
-  vont maintenant au décodeur par un seul fil, réservé à cela, dans leur ordre et chacune à son heure ; l'image
-  retenue attend dans sa mémoire vidéo. Le fil qui lit le téléphone n'attend plus que lorsque les mémoires vidéo du
-  décodeur sont toutes prises (rafale plus longue qu'elles), le temps qu'une se libère, comme avant. Le mode USB ne
-  change pas. Testé sur PC.
+- iDrive app: Android Auto disappeared from the menu after a night with the car parked, and SSH was needed to get it back ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261), X2 F39; [#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/137), MINI F54). The car wakes the unit several times a night, about a minute each time: each wake-up loaded the app and ended before the 2 minutes that reset the crash guard, and the unit's date, standing still early in each start, put them all within the same 15 minutes. At the third, the guard took it for iDrive crashing in a loop and turned the app off. A load followed by 30 seconds of running no longer counts; an iDrive going down right after loading the app, or restarting three times within one start of the unit, still turns it off. Same rule for the automatic start (15 seconds). Tested on PC.
+- Wireless: when the phone's Bluetooth dropped on its own during Android Auto (the driver out of the car for a moment, or a radio fault), Android Auto stayed on the screen over the Wi-Fi but with no sound at all, neither music nor calls: the car did not always connect the phone again. Seen for 145 s on a MINI F56 ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)) and 129 s on an X1 F48 ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)), the phone in the car, until a stop of the car made the BMW Bluetooth service try again; and for good when the phone comes back after the 70 s during which the Bluetooth stack tries by itself. During a wireless session, the service now asks the Bluetooth stack to connect again the phone's calls and audio that dropped on their own (the request the BMW Bluetooth service and CarPlay also make): 15 s after the drop if the car or the phone have not done it, then every 30 s, every 2 minutes after 5 minutes, and 3 s after the phone shows up on Bluetooth again. A drop that was chosen (Bluetooth turned off on the phone, another phone picked in the iDrive) is left as it is, and nothing changes outside a wireless session. `[PhoneAudio]` lines in the service log. Tested on PC.
+- Wireless: a phone already on the car's Wi-Fi when Android Auto started (a known network it joined by itself, a phone back after a lost session) kept U-APSD power saving for the whole session: the access point only rebuilt its beacon without U-APSD when nobody was connected. On an F52, that was the case of four sessions out of four ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). The beacon is now rebuilt once per start of the access point, even with a device connected: it is disconnected once and joins the Wi-Fi again at once without U-APSD, just before the phone gets its start request. Another device on that Wi-Fi (a laptop, an iPhone on CarPlay) is disconnected once too. Removing U-APSD made the stutter go on an X1 F48 ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138)); it is not the only cause of wireless lag. Tested on PC.
+- Logs: the `[WifiLink]` line wrote `0 retried` on every car, which suggested the Wi-Fi chip never had to send a frame again. Its driver does not give that number (one try per frame, "no data about retries" in its source): it is no longer written. Instead the line says when the driver restarted the chip's firmware (`chip firmware restarted`), read from the driver's state without asking the chip anything, on a thread of its own: the main loop never waits for the driver longer than 200 ms. The chip's own statistics (frames sent again, the phone's power saving) are not read: the driver asks the chip for them, and on an X1 F48 two reads 5 s apart were followed by two restarts of its firmware ([#256](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/256), [#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)). Tested on PC.
+- Wireless: pictures that arrive in pairs are still spread before going to the decoder, but the thread that reads the
+  phone no longer waits for that spacing. Its acknowledgements and its answers to the phone's pings therefore no
+  longer get up to 25 ms late per held picture during bursts of pictures. Over wireless, pictures now reach the
+  decoder from a single thread of their own, in their order and each at its time; the held picture waits in its video
+  buffer. The thread that reads the phone now waits only when the decoder's video buffers are all taken (a burst
+  longer than they are), until one is free again, as before. USB mode is unchanged. Tested on PC.
 
 ## [0.13.0-rc.11] - 2026-11-26 · PC
 
-Version candidate avant la 1.0. Elle reprend la relecture complète du code (audit du 25/11), la tête haute des
-Série F apprise de la navigation BMW, le redémarrage propre après une mise à jour par clé USB, et les retours du
-25-26/11 : plus de plantage du service à l'arrêt de la voiture, Android Auto qui revient après OPTION puis BACK,
-plus de nom de rue ni d'adresse Wi-Fi dans les journaux. S'installe par clé USB depuis la 0.13.0-rc.10. Testée
-sur PC et sous QEMU, **pas encore essayée en voiture**.
+Release candidate before 1.0. It brings the complete code review (audit of 25/11), the F-series head-up display
+learned from the BMW navigation, the clean restart after an update from a USB stick, and the reports of 25-26/11:
+no more crash of the service when the car shuts down, Android Auto back after OPTION then BACK, no more street
+names or Wi-Fi address in the logs. Installs from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU,
+**not tried in a car yet**.
 
-### Ajouté
+### Added
 
-- Traduction polonaise du menu Android Auto de l'iDrive, affichée quand l'iDrive est en polonais (au lieu de
-  l'anglais). Comme les autres langues, les textes restent en ASCII, sans lettres accentuées (« laczenie » pour
-  « łączenie ») ([#176](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/176), essayée sur une F44 ; textes de la
-  mise à jour par clé USB : [#185](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/185)). Testé sur PC.
-- Traduction italienne du menu Android Auto de l'iDrive ([#77](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/77)). Testé sur PC.
-- Après une mise à jour par clé USB, l'unité demande maintenant un redémarrage propre au processeur de l'unité, comme
-  un outil de diagnostic BMW, au lieu du redémarrage qui laissait l'écran noir environ 3 minutes. S'il refuse, ne
-  répond pas ou ne peut pas être joint, c'est le redémarrage d'avant. Le même à la main, voiture à l'arrêt :
-  `aa-supervisor --reboot` ([maintenance](docs/MAINTENANCE.md#redémarrer-lunité-essai)). Testé sur PC, pas encore
-  en voiture.
+- Polish translation of the Android Auto menu in iDrive, shown when iDrive is set to Polish (instead of English). As
+  in the other languages, the texts stay ASCII, without diacritics ("laczenie" for "łączenie")
+  ([#176](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/176), tried on an F44; texts of the USB stick
+  update: [#185](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/185)). Tested on PC.
+- Italian translation of the Android Auto menu in iDrive ([#77](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/77)). Tested on PC.
+- After an update from a USB stick, the unit now asks the unit's processor for a clean restart, as a BMW diagnostic
+  tool does, instead of the restart that left the screen black for about 3 minutes. If it refuses, does not answer
+  or cannot be reached, the restart is the one from before. The same by hand, with the car stopped:
+  `aa-supervisor --reboot` ([maintenance](docs/MAINTENANCE.md#redémarrer-lunité-essai)). Tested on PC, not yet in a
+  car.
 
-### Corrigé
+### Fixed
 
-- Sans-fil sur les écrans plus larges que 1280 pixels (10,25 pouces, 1440x540) : le service demandait au téléphone une
-  image de 1920x1080, et le téléphone fermait la séance dès la mise en place de la vidéo, sur le Wi-Fi 2,4 GHz de la
-  voiture. En sans-fil, il demande maintenant 1280x720 au plus : sur un écran plus large, le haut de l'image
-  (1280x480) est étiré à tout l'écran, dans les mêmes proportions, et le toucher est ramené aux pixels de l'image. Par
-  câble, rien ne change (1920x1080), ni sur les écrans de 1280 pixels ou moins
-  ([#190](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/190), essayé sans fil sur une F52 : image sur tout
-  l'écran, toucher juste). Testé sur PC.
-- Son : les demandes de focus audio du téléphone sont décodées comme des messages protobuf, même si leurs champs
-  arrivent dans un autre ordre ou si leur valeur occupe plusieurs octets ([#121](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/121)). Testé sur PC.
-- Image : une demande de focus de la voiture arrivée avant la mise en place de la vidéo est désormais envoyée dès que
-  la vidéo est prête, au lieu d'attendre un autre événement et de risquer d'écraser un état plus récent
-  ([#123](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/123)). Testé sur PC.
-- Sans-fil : au démarrage, quand la pile Bluetooth de la voiture répondait « occupée » (statut 4) au renouvellement
-  de l'annonce d'Android Auto, le service s'arrêtait et rendait le Bluetooth. Il attend maintenant le renouvellement
-  suivant ([#97](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/97), X1 F48, où la pile reste occupée près d'une minute au démarrage). Testé sur PC.
-- Contrôle de compatibilité : un écran 1440x540 n'est plus signalé `@warn|screen|` comme jamais essayé en voiture. Il
-  a marché sur une F52, par câble et sans fil ([#190](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/190)) ; l'avertissement reste pour les autres tailles.
-  Testé sur PC.
-- Radio FM : en roulant, l'iDrive remonte lui-même sa page radio quand le tuner suit la station sur une autre
-  fréquence, et Android Auto lui cédait la place comme après une touche (X1 F48, jusqu'à une vingtaine de fois par
-  trajet). Sans touche laissée à l'iDrive dans les 6 secondes d'avant, l'iDrive est maintenant remis tout de suite
-  sur la page vide d'Android Auto, au plus 4 fois en 10 s. Seulement pour cette page (écran 523, vu dans le journal
-  de la voiture) : un autre écran que l'iDrive ouvre sans touche fait toujours céder la place à Android Auto
-  ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138), d'après l'idée de [#139](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/139)). Testé sur PC.
-- Appli iDrive : quand la copie des journaux ou la vérification d'une mise à jour dépassait son délai (clé USB
-  retirée ou défectueuse), l'appli attendait la fin du programme arrêté sur le fil de l'iDrive, qui pouvait geler
-  tant que le noyau retenait ce programme. Les programmes lancés par l'appli sont maintenant récoltés à chaque tour
-  de son état, sans jamais attendre ; le fil d'attente qui suivait le superviseur disparaît aussi. Testé sur PC.
-- Appli iDrive : avant de remplacer des fonctions de son objet dans l'iDrive (début, erreur, fin), ou d'appeler
-  celles qui lisent le codage de la voiture, l'appli vérifie qu'elles sont bien à l'endroit attendu. Sur une autre version du logiciel iDrive où elles auraient bougé, elle ne
-  se crée pas (l'iDrive démarre sans elle, son journal dit pourquoi), ou ne lit pas le codage (touches de Série G,
-  BMW), au lieu de risquer de le faire planter. Testé sur PC.
-- Sans-fil : pendant une séance Android Auto, un lien Bluetooth qui s'ouvrait et se révélait être celui de l'appli
-  My BMW (BMW Apps) pouvait recevoir la demande de démarrage sans fil d'Android Auto, surtout sur les voitures où
-  Android Auto partage l'emplacement Bluetooth des BMW Apps. Ce lien est maintenant laissé à My BMW sans rien y
-  écrire, comme hors séance. Testé sur PC.
-- Arrêt d'Android Auto sans fil : quand le point d'accès Wi-Fi de la voiture ne répondait plus, l'arrêt pouvait
-  attendre jusqu'à 15 s ses réglages, et le superviseur arrêtait alors le service de force au bout de 10 s, sans son
-  arrêt propre. Plus aucun réglage n'est demandé au point d'accès une fois l'arrêt demandé : l'arrêt n'attend que celui
-  en cours, 5 s au plus. Testé sur PC.
-- Sans-fil : un téléphone qui rouvrait son lien Bluetooth très vite (0,1 s après l'avoir fermé, comme après une
-  séance perdue) pendant que le service finissait de fermer l'ancien n'était plus entendu : ses messages étaient
-  jetés, et Android Auto ne revenait qu'à sa connexion suivante, ou après un Arrêter/Démarrer. Le nouveau lien
-  s'ouvre maintenant dès que l'ancien est fermé, avec ce que le téléphone a déjà envoyé. Testé sur PC.
-- Contrôle de compatibilité : le Bluetooth était lu sur l'emplacement des BMW Apps (0) seulement, alors qu'Android
-  Auto prend d'abord le 5. Avec My BMW connecté, le contrôle disait le Bluetooth occupé (`@warn|alps|`), et
-  l'identifiant d'une autre appli sur le 0 pouvait le bloquer (`@block|uuid|`) sans rapport avec Android Auto. Il lit
-  maintenant l'emplacement qu'un démarrage prendrait, choisi de la même façon, et le nomme (`@ok|alps|SPP 5`). Testé
-  sur PC.
-- Appli iDrive : la fenêtre vide que l'appli ouvre un instant pour ramener l'iDrive sur la page d'Android Auto
-  pouvait rester ouverte quand l'iDrive y revenait de lui-même juste avant, et l'appli la prenait alors pour une
-  fenêtre de l'iDrive : Android Auto se retirait derrière une fenêtre vide que rien ne refermait. Elle est refermée
-  dès que la page vide ou le menu de l'appli revient, qu'Android Auto est ramené à l'écran, ou qu'un appel ou la
-  caméra arrive, et n'est plus jamais prise pour une fenêtre de l'iDrive. Testé sur PC.
-- Appli iDrive : quand la date de la voiture reculait (réglée par le GPS) après une touche, l'appli croyait cette
-  touche toute récente aussi longtemps que la date restait en retard : Android Auto restait à l'écran après une
-  touche qui devait le faire céder la place, ou cédait la place à la page radio que l'iDrive remonte seul. Une
-  touche datée après l'heure actuelle ne compte plus comme récente. Après 24,8 jours de marche de l'unité sans
-  redémarrage, son horloge en millisecondes débordait aussi : BACK vers le menu de l'appli ne ramenait plus la page
-  d'Android Auto tout de suite. Testé sur PC.
-- Appli iDrive : le garde-fou contre les plantages comptait chaque démarrage de l'iDrive arrêté en moins de 2 minutes,
-  quel que soit son âge. Trois trajets très courts, même à plusieurs jours d'écart, éteignaient l'appli (et son menu)
-  jusqu'à une intervention en SSH. Seuls les démarrages des 15 dernières minutes comptent maintenant, comme pour le
-  démarrage automatique, et l'appli revient d'elle-même ensuite ; les fichiers des deux garde-fous ne peuvent plus
-  rester à moitié écrits après une coupure de courant ([#4](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/4)).
-  Testé sur PC.
-- Mise à jour par clé USB : quand elle s'arrêtait sans rien installer pendant qu'Android Auto s'arrêtait pour elle
-  (un appel ou la marche arrière arrivés entre-temps, ou un arrêt trop long), Android Auto devait repartir, mais la
-  relance était demandée trop tôt, refusée, et Android Auto restait arrêté sans rien dire. Il repart maintenant une
-  fois complètement arrêté ; Démarrer ou Arrêter dans le menu entre-temps annule cette relance, et s'il n'est
-  toujours pas arrêté 45 s plus tard, le journal le dit. Testé sur PC.
-- Toucher : le service reconnaissait l'écran tactile au premier paquet reçu sur son port, quel qu'il soit. Un paquet
-  venu d'ailleurs, par exemple d'un téléphone sur le Wi-Fi de la voiture, pouvait le lui faire ignorer pour toute la
-  séance. L'écran est maintenant reconnu à sa première trame de toucher, arrivée par le réseau filaire de l'unité,
-  jamais par le Wi-Fi. Testé sur PC.
-- Image : le fil qui lit les messages du décodeur vidéo de la voiture ne regardait pas si leur file était encore
-  ouverte. Si le décodeur la fermait, chaque lecture revenait aussitôt sans rien, et ce fil occupait un cœur du
-  processeur à 100 % jusqu'à la fin de la séance. Il s'arrête maintenant ; sans ces messages, aucun tampon ne revient,
-  et la séance se termine comme pour un décodeur bloqué. Testé sur PC.
-- Image : une configuration vidéo du téléphone beaucoup plus grosse qu'une vraie (qui tient en quelques dizaines
-  d'octets) était gardée et placée devant chaque image clé ; quand l'ensemble ne tenait plus dans le tampon du
-  décodeur, toutes les images clés étaient perdues tant qu'elle restait. Une configuration de plus de 4 Kio est
-  maintenant refusée, et la précédente reste. Testé sur PC.
-- Flèches au compteur : sans compteur sur le réseau Ethernet (Série F, où le compteur passe par MOST), chaque essai
-  d'envoi de flèche finissait par une annulation tentée pendant une minute, alors que rien n'avait pu partir :
-  jusqu'à plusieurs minutes d'essais de connexion inutiles par séance. Une annulation n'est plus tentée que si
-  quelque chose a vraiment été envoyé au compteur. Testé sur PC.
-- Flèches au compteur et à la tête haute : une distance du téléphone qui n'était pas un nombre (« inf », « nan »),
-  négative ou démesurée partait telle quelle, ou donnait au compteur une position calculée au hasard. Une telle
-  distance compte maintenant comme absente : le compteur affiche la distance tirée des mètres, sinon « - ». Un texte
-  court n'est plus affiché tel quel que s'il est fait de chiffres (« 0.3 », « 1,5 »), et un nom de rue qui n'est pas
-  de l'UTF-8 valide n'arrive plus au compteur en caractères invalides. Testé sur PC.
-- Flèches au compteur : les messages de navigation du téléphone étaient gardés entiers (jusqu'à 8 Mio chacun) et
-  recopiés puis relus quatre fois par seconde, par le fil des flèches Ethernet comme par celui du compteur MOST.
-  Seuls leurs premiers 32 Kio sont maintenant gardés (une étape en prend quelques centaines d'octets), au plus 16
-  voies et 16 directions par voie sont lues, et les messages ne sont recopiés et relus que quand un nouveau est
-  arrivé. Testé sur PC.
-- Câble USB : un téléphone qui acceptait la demande de passer en mode accessoire sans jamais le faire était
-  sollicité à nouveau toutes les 5 à 6 secondes, sans fin. Après 5 demandes restées sans suite, il est maintenant
-  laissé tranquille jusqu'à ce qu'il soit débranché puis rebranché, et le journal le dit. Testé sur PC.
-- Séance Android Auto : les messages en morceaux en cours d'assemblage gardent au plus 12 Mio pour tous les canaux
-  ensemble (8 Mio par message, comme avant), et un message annoncé plus grand que 8 Mio est écarté dès son premier
-  morceau. Un appareil qui ouvrait un message sur chacun des 256 canaux pouvait faire garder plus de 2 Gio au service
-  et le faire planter. Testé sur PC.
-- Séance Android Auto : un message trop court pour porter son numéro est écarté, au lieu d'être pris pour une image
-  ou du son et accusé, même sur le canal de commande. Images et son ne sont plus attendus que sur les canaux vidéo et
-  audio que la voiture annonce au téléphone ; un autre canal ne peut plus changer le numéro de flux qu'Android Auto
-  attend dans les accusés de l'image. Testé sur PC.
-- Séance Android Auto : les morceaux d'un même message doivent être tous chiffrés ou tous en clair, sinon le message
-  est écarté ; une deuxième réponse de version du téléphone ne relance plus la négociation sécurisée (TLS) en cours
-  de séance. Une fois la séance sécurisée, un message reçu en clair, autre qu'un ping, est encore traité comme avant,
-  mais le journal du service le note (une fois par sorte de message), pour savoir si de vrais téléphones en envoient
-  avant de les refuser. Testé sur PC.
-- Séance Android Auto : quand la négociation sécurisée (TLS) avec le téléphone échoue, la séance se termine tout de
-  suite, au lieu d'attendre 5 secondes de silence du téléphone. Un message de négociation reçu une fois la séance
-  sécurisée est ignoré, au lieu de casser la séance au message suivant ; un message de négociation de plus de 64 Kio
-  est refusé. Testé sur PC.
-- Séance Android Auto : quand le téléphone ferme la liaison sécurisée (TLS), ou qu'un enregistrement abîmé suit un
-  message lisible dans la même trame, la séance se termine à cette trame, au lieu de continuer jusqu'à la trame
-  chiffrée suivante ou jusqu'à 5 secondes de silence. Testé sur PC.
-- Séance Android Auto : une connexion qui n'a pas fini la négociation sécurisée (TLS) 10 secondes après son ouverture
-  est fermée. Un appareil du Wi-Fi de la voiture qui envoyait de temps en temps une trame vide sans jamais négocier
-  gardait la seule place de séance, et le téléphone ne pouvait plus se connecter. La négociation du téléphone
-  précédent ne compte plus pour la connexion suivante. Testé sur PC.
-- Séance Android Auto : la liaison sécurisée (TLS) ne propose jamais de compression, et une trame qui donnerait plus
-  de 8 Mio une fois déchiffrée termine la séance. Aucun téléphone ne se sert de l'une ni ne fait l'autre : pour eux,
-  rien ne change. Testé sur PC.
-- Séance Android Auto : avant la fin de la négociation sécurisée (TLS), seuls les messages de la poignée de main
-  passent en clair (version, TLS, ping, au revoir), 64 Kio au plus ; tout autre message est refusé et noté une fois.
-  La liaison TLS n'accepte plus de renégociation demandée par le téléphone, ne propose plus de chiffrements anciens
-  et libère sa mémoire à la fin de chaque séance. Testé sur PC.
-- Séance Android Auto : la connexion du téléphone est lue par blocs (moins d'appels au système par image), le toucher
-  et la molette restant prioritaires. Testé sur PC.
-- Sans-fil : l'écoute du téléphone ne s'ouvre plus sur toutes les interfaces quand l'adresse du point d'accès est
-  illisible, et ses connexions ne passent plus aux programmes lancés par le service. Testé sur PC.
-- Sans-fil : l'échange Bluetooth avec le téléphone respecte ses délais même quand le téléphone envoie au compte-gouttes
-  ou ne lit plus ; le gestionnaire de plantage du service est plus sûr. Testé sur PC.
-- Appli iDrive : l'arrêt d'Android Auto vérifie qu'un numéro de processus est bien celui du superviseur ou du service
-  avant de l'arrêter ; les fichiers de l'appli et du service ne suivent plus de lien symbolique. Testé sur PC.
-- Appli iDrive : un service relancé entre deux sondages reçoit de nouveau l'état de la voiture (marche arrière, appel,
-  aide au stationnement), une relance demandée juste après un lancement n'est plus perdue, et une erreur dans un rappel
-  de l'iDrive ne remonte plus dans l'iDrive. Testé sur PC.
-- Toucher : un pincement interrompu par une fenêtre de l'iDrive ou la marche arrière, ou par l'arrêt d'Android Auto,
-  se termine bien côté téléphone (plus de doigt resté appuyé). Micro, pastille du volume, molette et GPS plus robustes.
-  Testé sur PC.
-- Sans-fil : un petit programme lancé par le service (réglage du point d'accès avant chaque connexion) recevait une
-  copie de la connexion du téléphone et du port d'Android Auto. Si le service rouvrait son port pendant ce temps, il
-  ne pouvait plus le prendre et le téléphone n'était plus accepté jusqu'au redémarrage, comme l'a vu un autre projet
-  en voiture. Ces connexions ne passent plus aux programmes lancés. Testé sur PC.
-- Appli iDrive : un autre projet a vu l'iDrive se bloquer puis l'unité redémarrer quand son appli lisait un service
-  de l'iDrive depuis une tâche différée. Chez nous ces lectures (codage, réglage de la fenêtre du mode de conduite) ne
-  se font qu'au démarrage de l'appli et à un changement de mode ; elles sont maintenant refusées dans une tâche
-  différée, pour qu'un ajout futur ne puisse pas refaire cette erreur. Rien ne change en voiture. Testé sur PC.
-- Flèches au compteur des Série F par MOST : quand le compteur ne répond pas aux champs connus (ceux du compteur 6WA),
-  rien n'était dessiné ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88), MINI F56 : aucune des six
-  tailles lues). Le service apprend maintenant les champs du compteur en écoutant la navigation BMW pendant un guidage,
-  et les garde dans le fichier `kombi-most-layout` : un seul guidage BMW suffit, Android Auto les utilise ensuite. Sans
-  rien envoyer au compteur pendant ce guidage, sans jamais garder ni écrire dans le journal le nom d'une rue. Le
-  journal résume ce que la navigation fait de chaque champ, et dit une fois chaque réponse du compteur qui ne se
-  rattache à rien (une lecture de taille refusée, par exemple). Testé sur PC, pas encore en voiture.
-- Journaux : le journal du service n'écrit plus le nom des rues du guidage d'Android Auto (ni dans les lignes des
-  flèches au compteur, ni dans les octets des messages de navigation du téléphone), seulement leur longueur. Ce
-  journal est souvent publié dans les tickets, et une rue dit où se trouve le conducteur. Testé sur PC.
-- Appli iDrive : après OPTION puis BACK (ou l'inclinaison à gauche), Android Auto revient de lui-même au lieu d'une
-  page vide ([#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/137), MINI F54 ; même logiciel que
-  les BMW). L'iDrive ignorait la demande du menu de l'appli tant que son panneau d'options était ouvert, et rien ne
-  ramenait l'image une fois le panneau fermé : il fallait un second BACK puis *Ouvrir Android Auto*. Un choix dans
-  le panneau laisse Android Auto en retrait comme avant ; téléphone parti entre-temps : le menu de l'appli. Testé
-  sur PC.
-- Flèches au compteur des Série F (MOST) : une fois les champs du compteur trouvés, le service n'essaie plus le
-  compteur Ethernet des Série G, qui faisait attendre quelques secondes à chaque essai ; et la ligne de journal de la
-  première image ne fait plus croire à une panne quand la flèche s'affiche
-  ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)). Testé sur PC.
-- Journaux : l'échange Bluetooth avec le téléphone n'écrit plus le nom ni l'adresse (BSSID) du Wi-Fi de la voiture
-  dans le journal du service, seulement s'ils sont là : ces journaux sont publiés dans les tickets. Testé sur PC.
-- Arrêt de la voiture : le service ne plante plus quand le service vMOST de la voiture s'arrête en premier
-  (`free(): invalid pointer`, vu dans des journaux de la 0.13.0-rc.10). La bibliothèque vMOST de la voiture coupe
-  elle-même sa connexion après une lecture ou un envoi raté, et une deuxième coupure la faisait planter : la molette,
-  les flèches au compteur des Série F, la demande du point d'accès Wi-Fi et le redémarrage propre ne la coupent plus
-  une deuxième fois. Testé sur PC.
+- Wireless on screens wider than 1280 pixels (10.25 inches, 1440x540): the service asked the phone for a 1920x1080
+  picture, and the phone closed the session as soon as the video was set up, over the car's 2.4 GHz Wi-Fi. Over
+  wireless it now asks for 1280x720 at most: on a wider screen, the top of the picture (1280x480) is stretched to the
+  whole screen, keeping its proportions, and touches are brought back to the picture's pixels. Nothing changes over
+  the cable (1920x1080), nor on screens 1280 pixels wide or less
+  ([#190](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/190), tried wireless on an F52: picture on the whole
+  screen, touch right). Tested on PC.
+- Sound: the phone's audio focus requests are decoded as protobuf messages, even when their fields come in another
+  order or their value takes several bytes ([#121](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/121)). Tested on PC.
+- Picture: a focus request from the car that came before the video was set up is now sent as soon as the video is
+  ready, instead of waiting for another event and risking overwriting a newer state
+  ([#123](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/123)). Tested on PC.
+- Wireless: at start, when the car's Bluetooth stack answered "busy" (status 4) to the renewal of Android Auto's
+  advertisement, the service stopped and gave Bluetooth back. It now waits for the next renewal
+  ([#97](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/97), X1 F48, where the stack stays busy for about a minute at start). Tested on PC.
+- Compatibility check: a 1440x540 screen is no longer flagged with `@warn|screen|` as never tried in a car. It has
+  worked on an F52, by cable and wireless ([#190](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/190)); the warning stays for other sizes. Tested on PC.
+- FM radio: while driving, iDrive raises its radio page by itself when the tuner follows the station to another
+  frequency, and Android Auto stepped aside as after a key (X1 F48, up to about twenty times a drive). With no key
+  left to iDrive in the 6 seconds before, iDrive is now put back at once on Android Auto's blank page, at most 4
+  times in 10 s. Only for that page (screen 523, seen in the car's log): another screen iDrive opens without a key
+  still makes Android Auto step aside ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138), after the idea of [#139](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/139)).
+  Tested on PC.
+- iDrive app: when copying the logs or checking an update went past its time limit (USB stick pulled out or
+  faulty), the app waited for the stopped program on iDrive's own thread, which could freeze for as long as the
+  kernel held that program. The programs the app starts are now collected at each status poll, never waited for;
+  the thread that waited for the supervisor is gone too. Tested on PC.
+- iDrive app: before replacing functions of its object inside iDrive (start, error, end), or calling those that read
+  the car's coding, the app checks that they are where it expects them. On another iDrive software where they moved,
+  it is not created (iDrive starts without it, its log says why), or does not read the coding (G-series keys, BMW),
+  rather than risk bringing iDrive down. Tested on PC.
+- Wireless: during an Android Auto session, a Bluetooth link that opened and turned out to be the My BMW app's (BMW
+  Apps) could be sent Android Auto's wireless start request, above all on cars where Android Auto shares the BMW
+  Apps' Bluetooth slot. That link is now left to My BMW with nothing written into it, as outside a session. Tested on
+  PC.
+- Stopping wireless Android Auto: when the car's Wi-Fi access point no longer answered, the stop could wait up to
+  15 s for its settings, and the supervisor then killed the service after 10 s, without its clean stop. No setting is
+  asked of the access point any more once the stop is asked: the stop only waits for the one under way, 5 s at most.
+  Tested on PC.
+- Wireless: a phone that opened its Bluetooth link again very fast (0.1 s after closing it, as after a lost session)
+  while the service was still closing the old one was no longer heard: its messages were dropped, and Android Auto
+  only came back at its next connection, or after a Stop/Start. The new link now opens as soon as the old one is
+  closed, with what the phone already sent. Tested on PC.
+- Compatibility check: Bluetooth was read on the BMW Apps' slot (0) only, while Android Auto takes slot 5 first. With
+  My BMW connected, the check called Bluetooth busy (`@warn|alps|`), and another app's UUID on slot 0 could block it
+  (`@block|uuid|`) with nothing to do with Android Auto. It now reads the slot a start would take, chosen the same way,
+  and names it (`@ok|alps|SPP 5`). Tested on PC.
+- iDrive app: the empty popup the app opens for a moment to bring iDrive back to Android Auto's page could stay open
+  when iDrive went back there by itself just before, and the app then took it for one of iDrive's popups: Android
+  Auto stepped aside behind an empty popup that nothing closed. It is now closed as soon as the blank page or the
+  app's menu comes back, Android Auto is brought to the screen, or a call or the camera comes up, and it is never
+  taken for an iDrive popup again. Tested on PC.
+- iDrive app: when the car's date moved back (set from the GPS) after a key, the app took that key for a very recent
+  one for as long as the date lagged behind: Android Auto stayed on screen after a key meant to make it step aside,
+  or stepped aside for the radio page iDrive raises by itself. A key dated after the current time no longer counts as
+  recent. After 24.8 days of the unit running without a restart, its millisecond clock also overflowed: BACK to the
+  app's menu no longer brought Android Auto's page back at once. Tested on PC.
+- iDrive app: the crash guard counted every iDrive start that ended within 2 minutes, however old. Three very short
+  trips, even days apart, turned the app (and its menu) off until someone stepped in over SSH. Only the starts of the
+  last 15 minutes count now, as for the automatic start, and the app comes back by itself afterwards; the files of
+  both guards can no longer be left half written by a power cut
+  ([#4](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/4)). Tested on PC.
+- USB stick update: when it ended without installing anything while Android Auto was stopping for it (a call or
+  reverse gear meanwhile, or a stop that took too long), Android Auto was to start again, but the start was asked for
+  too early, refused, and Android Auto stayed stopped without a word. It now starts again once fully stopped; Start
+  or Stop in the menu meanwhile cancels that restart, and if it has still not stopped 45 s later, the log says so.
+  Tested on PC.
+- Touch: the service recognised the touchscreen by the first packet that reached its port, whatever it was. A packet
+  from elsewhere, for example from a phone on the car's Wi-Fi, could make it ignore the touchscreen for the whole
+  session. The touchscreen is now recognised by its first touch frame, from the unit's wired network, never from the
+  Wi-Fi. Tested on PC.
+- Picture: the thread that reads the messages of the car's video decoder did not check that their queue was still
+  open. Had the decoder closed it, every read would have come back at once with nothing, and that thread would have
+  kept a processor core at 100 % until the end of the session. It now stops; without those messages no buffer comes
+  back, and the session ends as for a stalled decoder. Tested on PC.
+- Picture: a video configuration from the phone far bigger than a real one (which fits in a few tens of bytes) was
+  kept and put in front of each key frame; when both no longer fitted in the decoder's buffer, every key frame was
+  lost while it stayed. A configuration over 4 KiB is now refused, and the previous one stays. Tested on PC.
+- Cluster arrows: with no cluster on the Ethernet network (F-series, where the cluster is on MOST), every try to send
+  an arrow ended in a cancel retried for a minute, although nothing could have gone out: up to several minutes of
+  useless connection tries per session. A cancel is now tried only when something was really sent to the cluster.
+  Tested on PC.
+- Cluster and head-up arrows: a distance from the phone that was no number ("inf", "nan"), negative or absurdly
+  large went through as it was, or gave the cluster a position computed at random. Such a distance now counts as
+  missing: the cluster shows the distance worked out from the metres, else "-". A short text is shown as sent only
+  when it is made of digits ("0.3", "1,5"), and a street name that is not valid UTF-8 no longer reaches the cluster
+  as invalid characters. Tested on PC.
+- Cluster arrows: the phone's navigation messages were kept whole (up to 8 MiB each), then copied and read again
+  four times a second, by the Ethernet arrows' thread and by the MOST cluster's alike. Only their first 32 KiB are
+  now kept (a step takes a few hundred bytes), at most 16 lanes and 16 directions per lane are read, and the
+  messages are copied and read again only when a new one has come. Tested on PC.
+- USB cable: a phone that accepted the request to switch to accessory mode but never did was asked again every 5 to
+  6 seconds, for ever. After 5 requests with no result, it is now left alone until it is unplugged and plugged in
+  again, and the log says so. Tested on PC.
+- Android Auto session: messages being put together from pieces keep at most 12 MiB for all channels together (8 MiB
+  per message, as before), and a message announced larger than 8 MiB is dropped at its first piece. A device that
+  opened a message on each of the 256 channels could make the service hold more than 2 GiB and bring it down. Tested
+  on PC.
+- Android Auto session: a message too short to carry its number is dropped, instead of being taken for a picture or
+  sound and acknowledged, even on the control channel. Pictures and sound are only expected on the video and audio
+  channels the car announces to the phone; another channel can no longer change the stream number Android Auto
+  expects in the picture's acknowledgements. Tested on PC.
+- Android Auto session: the pieces of one message must be all encrypted or all in clear, otherwise the message is
+  dropped; a second version answer from the phone no longer starts the secure handshake (TLS) again in the middle of
+  a session. Once the session is secured, a message that comes in clear, other than a ping, is still handled as
+  before, but the service log notes it (once per kind of message), to learn whether real phones send any before
+  refusing them. Tested on PC.
+- Android Auto session: when the secure handshake (TLS) with the phone fails, the session ends at once, instead of
+  after 5 seconds of silence from the phone. A handshake message that comes once the session is secured is ignored,
+  instead of breaking the session at the next message; a handshake message over 64 KiB is refused. Tested on PC.
+- Android Auto session: when the phone closes the secure link (TLS), or a damaged record follows a readable message
+  in the same frame, the session ends at that frame, instead of going on until the next encrypted frame or until 5
+  seconds of silence. Tested on PC.
+- Android Auto session: a connection that has not finished the secure handshake (TLS) 10 seconds after it opened is
+  closed. A device on the car's Wi-Fi that sent an empty frame now and then without ever negotiating kept the only
+  session place, and the phone could no longer connect. The previous phone's handshake no longer counts for the next
+  connection. Tested on PC.
+- Android Auto session: the secure link (TLS) never offers compression, and a frame that would give more than 8 MiB
+  once decrypted ends the session. No phone uses the one or does the other: nothing changes for them. Tested on PC.
+- Android Auto session: before the secure negotiation (TLS) is over, only the handshake's messages may come in clear
+  (version, TLS, ping, goodbye), 64 KiB at most; any other message is refused and noted once. The TLS link no longer
+  accepts a renegotiation asked by the phone, no longer offers old ciphers, and frees its memory at the end of each
+  session. Tested on PC.
+- Android Auto session: the phone's connection is read in blocks (fewer system calls per picture), touch and the
+  controller keeping priority. Tested on PC.
+- Wireless: the phone listener no longer opens on every interface when the access point's address is unreadable,
+  and its connections no longer pass to the programs the service starts. Tested on PC.
+- Wireless: the Bluetooth exchange with the phone keeps its time limits even when the phone sends a trickle or stops
+  reading; the service's crash handler is safer. Tested on PC.
+- iDrive app: stopping Android Auto checks that a process number is really the supervisor's or the service's before
+  stopping it; the app's and the service's files no longer follow symbolic links. Tested on PC.
+- iDrive app: a service restarted between two polls gets the car's state again (reverse gear, call, parking aid), a
+  restart asked right after a launch is no longer lost, and an error in an iDrive callback no longer reaches iDrive.
+  Tested on PC.
+- Touch: a pinch cut short by an iDrive window, the reverse gear or Android Auto stopping ends properly on the phone
+  (no finger left down). Microphone, volume pill, controller and GPS made sturdier. Tested on PC.
+- Wireless: a small program started by the service (the access point setting before each connection) got a copy of
+  the phone's connection and of Android Auto's port. Had the service opened its port again meanwhile, it could not take
+  it and the phone was no longer accepted until a restart, as another project saw in a car. These connections no longer
+  pass to the programs the service starts. Tested on PC.
+- iDrive app: another project saw iDrive freeze and the head unit restart when its app read an iDrive service from a
+  posted task. Ours reads them (coding, driving mode popup setting) only as the app starts and when the driving mode
+  changes; they are now refused inside a posted task, so that a later addition cannot make that mistake. Nothing
+  changes in the car. Tested on PC.
+- Arrows on the F-series cluster over MOST: when the cluster did not answer on the known fields (the 6WA cluster's),
+  nothing was drawn ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88), MINI F56: none of the six
+  sizes read). The service now learns the cluster's fields by listening to the BMW navigation during a route, and keeps
+  them in the `kombi-most-layout` file: one BMW route is enough, Android Auto uses them afterwards. Nothing is sent to
+  the cluster during that route, and a street name is never kept nor written to the log. The log sums up what the
+  navigation does with each field, and says once each answer from the cluster that belongs to nothing (a refused size
+  read, for instance). Tested on PC, not yet in a car.
+- Logs: the service's log no longer writes the street names of Android Auto's guidance (neither in the cluster arrow
+  lines nor in the bytes of the phone's navigation messages), only their length. This log is often posted in issues,
+  and a street tells where the driver is. Tested on PC.
+- iDrive app: after OPTION then BACK (or tilt left), Android Auto comes back by itself instead of a blank page
+  ([#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/137), MINI F54; the same software as the
+  BMWs). iDrive ignored the request for the app's menu while its option panel was open, and nothing brought the
+  picture back once the panel closed: it took a second BACK then *Open Android Auto*. A choice in the panel leaves
+  Android Auto aside as before; phone gone meanwhile: the app's menu. Tested on PC.
+- Arrows on the F-series cluster (MOST): once the cluster's fields are found, the service no longer tries the G-series
+  Ethernet cluster, each try of which made it wait a few seconds; and the log line of the first picture no longer
+  suggests a fault when the arrow shows ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)). Tested
+  on PC.
+- Logs: the Bluetooth exchange with the phone no longer writes the car's Wi-Fi name or address (BSSID) in the service's
+  log, only whether they are there: these logs get posted in issues. Tested on PC.
+- Car switch-off: the service no longer crashes when the car's vMOST service stops first (`free(): invalid pointer`,
+  seen in 0.13.0-rc.10 logs). The car's vMOST library closes its connection itself after a failed read or send, and a
+  second close crashed it: the controller, the F-series cluster arrows, the Wi-Fi hotspot request and the clean
+  restart no longer close it a second time. Tested on PC.
 
 ## [0.13.0-rc.10] - 2026-11-24 · PC
 
-Version candidate : la mise à jour par clé USB, sans PC (archive signée par le projet, tout vérifié avant
-d'écrire, mise à jour coupée terminée à la suivante), et les flèches d'Android Auto sur le compteur des Série F par
-MOST. Cette version s'installe encore par SSH (étapes 1 à 3 de l'installation) ; les suivantes pourront s'installer
-par clé USB. Testée sur PC et sous QEMU, **pas encore essayée en voiture**.
+Release candidate: updates from a USB stick, without a PC (archive signed by the project, everything checked before
+anything is written, an interrupted update finished by the next one), and Android Auto's arrows on the cluster of
+F-series cars over MOST. This version itself still installs over SSH (installation steps 1 to 3); later ones can be
+installed from a USB stick. Tested on PC and under QEMU, **not yet tried in a car**.
 
-### Ajouté
+### Added
 
-- **Mise à jour par clé USB**, sans PC ni SSH : l'archive d'une version publiée, copiée telle quelle à la racine d'une
-  clé, puis *Mettre à jour par clé USB* dans le menu Android Auto. Un premier appui vérifie tout sans rien installer
-  (signature du projet, empreinte de chaque fichier, programmes faits pour cette unité, bibliothèques et fonctions
-  présentes sur la voiture) et dit ce qu'un second appui installe : version plus récente, plus ancienne, ou la même à
-  réinstaller. Le second appui, jamais pendant un appel ni en marche arrière, arrête Android Auto, prend exactement
-  l'archive vérifiée, écrit les nouveaux fichiers à côté des anciens, les relit, puis les met en place un par un par
-  renommage ; l'unité redémarre d'elle-même. Refusée sans rien changer, l'installation relance Android Auto. Une
-  coupure de courant pendant l'échange se termine à la mise à jour suivante, grâce à la liste gardée sur la partition
-  de données. Rapport dans `EntryAA-update.txt` sur la clé et dans les journaux copiés
-  ([installation](docs/INSTALLATION.md#par-clé-usb-sans-pc)). Les archives publiées portent désormais une liste
-  `UPDATE` signée par la clé du projet ; une archive fabriquée soi-même (`tools/package_release.py --unsigned`)
-  s'installe par SSH seulement. Cette version-ci s'installe encore par SSH, une fois ; les suivantes, par clé USB.
-  Testé sur PC et sous QEMU avec la glibc et la libcrypto de la voiture, pas encore en voiture.
-- Numéro de version dans le titre de la page *Aide* du menu Android Auto de l'iDrive (par exemple « Aide -
-  0.13.0-rc.10 ») : une photo de la page suffit pour savoir quelle version tourne dans la voiture. Ses six lignes
-  restent les mêmes. Testé sur PC.
-- Le téléphone voit la série de la voiture (« BMW G20 », « MINI F56 ») au lieu de « iDrive » quand le fichier `vehicle`
-  ne donne pas de modèle. L'appli de l'iDrive la lit dans le codage, au même endroit que CarPlay pour se présenter à un
-  iPhone, sans jamais lire le reste du bloc, où se trouve le numéro de série de la voiture
-  ([#15](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/15)). La ligne `model=` du fichier l'emporte
-  toujours. Testé sur PC.
-- Flèches d'Android Auto sur le compteur des Série F, par MOST : flèche, distance, unité et rue, dans les champs de
-  guidage que remplit la navigation BMW (bloc `HUD_Terminal`). Seulement sans compteur Ethernet (les Série G ne
-  changent pas), jamais pendant un guidage BMW, rien de créé sur le compteur. Un compteur qui répond plusieurs secondes
-  en retard après un démarrage à froid de l'iDrive est attendu (10 s par appel, huit appels d'avance), et la flèche
-  suit le guidage quand il passe à la tête haute
-  ([compatibilité](docs/COMPATIBILITE.md#flèches-sur-le-compteur-des-série-f),
-  [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)). Testé sur PC seulement, d'après la description
-  d'un compteur 6WA (F52).
+- **Update from a USB stick**, with neither a PC nor SSH: the archive of a published version, copied as is to the root
+  of a stick, then *Mettre à jour par clé USB* (*Update from USB stick*) in the Android Auto menu. A first press checks
+  everything without installing anything (the project's signature, the hash of every file, programs built for this
+  unit, the libraries and functions they need present on the car) and says what a second press installs: a newer
+  version, an older one, or the same one again. The second press, never during a call or in reverse gear, stops
+  Android Auto, takes exactly the archive that was checked, writes the new files beside the old ones, reads them back,
+  then puts them in place one by one by renaming; the unit restarts by itself. Refused without any change, the
+  install starts Android Auto again. A power cut during the swap is finished by the next update, from the list kept on
+  the data partition. Report in `EntryAA-update.txt` on the stick and in the copied logs
+  ([installation](docs/INSTALLATION.md#par-clé-usb-sans-pc)). Published archives now hold an `UPDATE` list signed by
+  the project's key; an archive built by oneself (`tools/package_release.py --unsigned`) installs by SSH only. This
+  version itself still installs over SSH, once; later ones from a USB stick. Tested on PC and under QEMU with the
+  car's glibc and libcrypto, not yet in a car.
+- Version number in the title of the *Help* page of the Android Auto menu in iDrive (for example "Help -
+  0.13.0-rc.10"): a photo of the page is enough to know which version runs in the car. Its six lines stay the
+  same. Tested on PC.
+- The phone sees the car's series ("BMW G20", "MINI F56") instead of "iDrive" when the `vehicle` file gives no model.
+  The iDrive app reads it in the coding, where CarPlay reads it to introduce the car to an iPhone, never reading the
+  rest of that block, which holds the car's VIN ([#15](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/15)).
+  The file's `model=` line always wins. Tested on PC.
+- Android Auto's arrows on the cluster of F-series cars, over MOST: arrow, distance, unit and street, in the guidance
+  fields the BMW navigation fills (`HUD_Terminal` block). Only without an Ethernet cluster (G-series cars do not
+  change), never during BMW guidance, nothing created on the cluster. A cluster that answers seconds late after a cold
+  iDrive start is waited for (10 s per call, eight calls ahead), and the arrow follows the guidance when it moves to
+  the head-up display
+  ([compatibility](docs/COMPATIBILITE.md#flèches-sur-le-compteur-des-série-f),
+  [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)). Tested on PC only, from the description of a
+  6WA cluster (F52).
 
-### Corrigé
+### Fixed
 
-- Réception Android Auto : la limite de taille d'un message est vérifiée sans risque de débordement sur ARM, séparément
-  pour chaque message. Un message trop grand est écarté et ses morceaux restants sont ignorés jusqu'à sa fin ; un
-  message entier ne perturbe pas les fragments en cours
-  ([#122](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/122)). Testé sur PC.
+- Android Auto reception: the size limit of a message is checked with no risk of overflow on ARM, separately for each
+  message. A message that is too large is dropped and its remaining fragments are ignored up to its end; a whole message
+  does not disturb the fragments in progress ([#122](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/122)).
+  Tested on PC.
 
 ## [0.13.0-rc.9] - 2026-11-22 · PC
 
-Version candidate : des journaux sans PC (gardés après le sommeil de la voiture, copiés sur clé USB depuis le menu
-de l'iDrive) et un sans-fil qui revient vite après une coupure (lien Bluetooth coupé par la pile de la voiture,
-balise du point d'accès reconstruite une seule fois). Testée sur PC et sous QEMU, **pas encore essayée en voiture**.
+Release candidate: logs without a PC (kept after the car sleeps, copied to a USB stick from the iDrive menu) and
+wireless that comes back quickly after a drop (Bluetooth link dropped by the car's stack, access point beacon
+rebuilt only once). Tested on PC and under QEMU, **not yet tried in a car**.
 
-### Ajouté
+### Added
 
-- Journaux sans PC ni SSH. Le menu Android Auto de l'iDrive a deux lignes de plus : *Garder les journaux*, qui active
-  les journaux (le fichier `maintenance`), et *Copier les journaux sur clé USB*, qui les copie sur une clé USB
-  branchée dans la voiture, dans un dossier `EntryAA-logs/<date>`, avec la version du logiciel de l'unité. La ligne
-  dit ensuite si la copie a marché, s'il n'y a pas de clé ou pas de journal. Rien n'est effacé ni changé sur l'unité
-  ([maintenance](docs/MAINTENANCE.md#journaux)). Testé sur PC.
+- Logs without a PC or SSH. The Android Auto menu in iDrive has two more rows: *Keep logs*, which turns the logs on
+  (the `maintenance` file), and *Copy logs to USB stick*, which copies them onto a USB stick plugged into the car, in
+  an `EntryAA-logs/<date>` folder, with the head unit's software version. The row then says whether the copy worked,
+  or that there is no stick or no log. Nothing is deleted or changed on the head unit
+  ([maintenance](docs/MAINTENANCE.md#journaux)). Tested on PC.
 
-### Corrigé
+### Fixed
 
-- Journal du service perdu au sommeil de la voiture : il était en mémoire vive (`/tmp`), et celui d'un trajet avait
-  disparu avant qu'on puisse le récupérer
-  ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101),
-  [#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)). Avec les journaux activés, il est maintenant
-  sur la partition de données, comme celui de l'appli : 512 Ko au plus, plus les 512 Ko d'avant dans
-  `service.old.log`, surveillé toutes les 5 s pour ne jamais remplir la partition. `/tmp/entry-aa-service.log` reste
-  un lien vers lui. Si la partition refuse de l'ouvrir, il retourne en mémoire vive comme avant. Testé sur PC.
-- Sans-fil : après une coupure, le téléphone mettait 3 à 7 s à revenir au lieu de 2 s avec la 0.13.0-rc.8
-  ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30), F45). Pendant qu'il rejoint
-  le Wi-Fi, le téléphone rouvre son lien Bluetooth toutes les 400 ms environ, et le service faisait reconstruire la
-  balise du point d'accès à chaque fois (jusqu'à 6 fois en 4 s), au risque de le déconnecter en pleine connexion. La
-  balise n'est plus reconstruite qu'une fois par démarrage du point d'accès ; le réglage, lui, est toujours refait.
-  Testé sur PC.
-- Sans-fil : la relance du téléphone après une coupure (0.13.0-rc.7) ne coupait le lien Bluetooth que de notre côté.
-  Le téléphone ne voyait rien et continuait d'attendre : revenu en 70 s, ou pas du tout, sur la MINI F56 de
-  [#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88). Le service demande maintenant à la pile
-  Bluetooth de la voiture de couper ce lien, comme le fait Arrêter : le téléphone le voit se fermer, le rouvre et
-  reçoit une nouvelle demande, comme après Arrêter puis Démarrer, où il revenait en 2 s. Testé sur PC.
+- Service log lost when the car went to sleep: it lived in RAM (`/tmp`), and the log of a drive was gone before it
+  could be fetched ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101),
+  [#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)). With logs on, it now lives on the data
+  partition like the app's: 512 KB at most, plus the previous 512 KB in `service.old.log`, checked every 5 s so that
+  it never fills the partition. `/tmp/entry-aa-service.log` stays as a link to it. If the partition refuses to open
+  it, it goes back to RAM as before. Tested on PC.
+- Wireless: after a drop, the phone took 3 to 7 s to come back instead of 2 s with 0.13.0-rc.8
+  ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30), F45). While it joins the
+  Wi-Fi, the phone reopens its Bluetooth link about every 400 ms, and the service had the access point rebuild its
+  beacon each time (up to 6 times in 4 s), which can disconnect it mid-join. The beacon is now rebuilt once per
+  start of the access point; the setting itself is still made each time. Tested on PC.
+- Wireless: restarting the phone after a drop (0.13.0-rc.7) closed the Bluetooth link on our side only. The phone
+  saw nothing and kept waiting: back after 70 s, or not at all, on the MINI F56 of
+  [#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88). The service now asks the car's Bluetooth
+  stack to drop that link, as Stop does: the phone sees it close, opens it again and gets a new request, as after
+  Stop then Start, where it came back within 2 s. Tested on PC.
 
 ## [0.13.0-rc.8] - 2026-11-22 · PC
 
-Version candidate : un sans-fil plus solide (plus d'U-APSD proposé au téléphone, séance relancée après un envoi raté
-ou un chiffrement cassé, Bluetooth rendu à l'arrêt), une image qui ne fige plus après des messages perdus ou un
-décodeur bloqué, le côté du conducteur lu dans le codage de la voiture, plus d'écran vide après la marche arrière.
-Testée sur PC et sous QEMU, **pas encore essayée en voiture**.
+Release candidate: sturdier wireless (no U-APSD offered to the phone, session restarted after a failed send or a
+broken encryption, Bluetooth given back on stop), a picture that no longer freezes after lost messages or a stalled
+decoder, the driver's side read from the car's coding, no more blank screen after reversing. Tested on PC and under
+QEMU, **not yet tried in a car**.
 
-### Ajouté
+### Added
 
-- Côté du conducteur lu dans le codage de la voiture : l'appli iDrive demande à l'iDrive si la voiture est codée
-  volant à gauche ou volant à droite, comme elle le fait déjà pour la marque et les touches, et le service l'annonce au
-  téléphone. Une voiture à volant à droite n'a plus besoin d'une ligne `side=right` dans le fichier `vehicle` ; cette
-  ligne reste possible et l'emporte sur le codage. Si le codage ne dit rien de sûr, conduite à gauche comme avant.
-  Le journal de l'appli écrit `driver side: left` ou `right`, celui du service le côté reçu. Testé sur PC.
+- Driver's side read from the car's coding: the iDrive app asks iDrive whether the car is coded left-hand or
+  right-hand drive, as it already does for the brand and the keys, and the service tells the phone. A right-hand
+  drive car no longer needs a `side=right` line in the `vehicle` file; that line is still accepted and wins over the
+  coding. When the coding says nothing certain, left-hand drive as before. The app's log writes `driver side: left` or
+  `right`, the service's log the side it received. Tested on PC.
 
-### Modifié
+### Changed
 
-- Sans-fil : une image qui arrive moins de 25 ms après la précédente attend le reste de ce délai avant d'aller au
-  décodeur. Par le Wi-Fi, des images peuvent arriver par paires, à quelques millisecondes d'écart : l'écran ne dessine
-  que la dernière reçue à chaque rafraîchissement, la première de la paire n'est jamais affichée, et l'image saccade
-  sans que rien ne soit perdu sur le réseau. L'image qui suit une image retenue n'attend jamais : le retard ajouté reste
-  de 25 ms au plus et ne s'accumule pas, et les images bien espacées passent tout de suite. Le mode USB ne change pas.
-  La ligne du journal de maintenance écrite toutes les 10 s compte les images arrivées trop près de la précédente,
-  celles retenues et la plus longue attente, pour voir si nos voitures ont ce défaut. Testé sur PC.
+- Wireless: a picture that arrives less than 25 ms after the previous one waits for the rest of that delay before
+  going to the decoder. Over Wi-Fi, pictures can arrive in pairs, a few milliseconds apart: the screen only draws the
+  last one received at each refresh, the first of the pair is never shown, and the picture stutters although nothing is
+  lost on the network. The picture that follows a held one never waits: the added delay stays at 25 ms at most and does
+  not build up, and well-spaced pictures go through at once. USB mode is unchanged. The maintenance log line written
+  every 10 s counts the pictures that arrived too close to the previous one, those held and the longest wait, to see
+  whether our cars have this defect. Tested on PC.
 
-### Corrigé
+### Fixed
 
-- Sans-fil : à l'arrêt, le Bluetooth pouvait ne pas être rendu quand le téléphone cherchait encore la voiture, et
-  les Démarrer suivants étaient alors refusés en moins d'une seconde. Tant que l'enregistrement Android Auto reste
-  sur son emplacement Bluetooth, le téléphone peut s'y reconnecter avant que le superviseur, qui regardait
-  l'emplacement toutes les 100 ms, l'ait vu libre, et la pile Bluetooth de la voiture refuse de changer
-  l'enregistrement d'un emplacement connecté. C'est l'explication la plus probable de
-  [#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88) (MINI F56, Galaxy Z Fold : deux Démarrer
-  refusés après Arrêter). Le superviseur regarde maintenant l'emplacement toutes les 10 ms, remet l'enregistrement
-  d'origine dès qu'il est libre, et redemande la déconnexion quand le téléphone est revenu le premier (4 fois au plus,
-  8 s au plus). Les contrôles d'avant restent, et un retour non confirmé garde toujours son journal. Testé sur PC.
-- Sans-fil : quand le Wi-Fi calait plusieurs secondes pendant un envoi de la voiture, la séance continuait sur une
-  connexion cassée. L'envoi abandonné au bout de 5 s pouvait laisser un message coupé en deux, et tout ce que la voiture
-  envoyait ensuite devenait illisible pour le téléphone, sans que la séance s'arrête. Un envoi raté met désormais fin à
-  la séance comme une coupure : rien de plus ne part, et le téléphone est relancé comme après une séance perdue.
-  Testé sur PC.
-- Sans-fil : un message chiffré abîmé en route laissait la séance continuer sur un chiffrement mort. En TLS, un
-  enregistrement qui échoue à sa vérification est fatal : plus rien ne se déchiffre ensuite, les bons non plus, et la
-  séance attendait 15 trames illisibles de plus avant de s'arrêter. Le premier message que la voiture envoyait ensuite
-  (souvent l'accusé de cette image) partait en plus avec l'alerte d'OpenSSL à sa place. La séance s'arrête maintenant à
-  cette trame, sans rien envoyer de plus, et le téléphone est relancé comme après une séance perdue. Un enregistrement
-  coupé sur deux trames reste lu normalement, et 16 trames de suite qui n'apportent aucun enregistrement complet
-  arrêtent toujours la séance. Testé sur PC.
-- Image (ou consignes de guidage) figée pour le reste de la séance après quelques messages perdus. Le téléphone n'envoie
-  que 10 messages d'avance sans accusé de la voiture ; un message que la voiture écartait (image trop courte, morceaux
-  arrivés incomplets, morceau illisible) n'était jamais accusé et gardait une de ces places pour de bon, et au dixième
-  le flux s'arrêtait. Chaque message écarté est désormais accusé une fois, et le reste d'un message perdu en route est
-  ignoré sans bruit jusqu'à son dernier morceau. Testé sur PC.
-- Image : si le décodeur vidéo de la voiture cessait de rendre ses tampons (après une erreur de décodage, son chien de
-  garde ou un abandon), l'image d'Android Auto restait figée jusqu'à la fin de la séance, le téléphone continuant
-  d'envoyer des images qui ne trouvaient plus de place. Quand aucun tampon n'est revenu depuis 3 s alors que l'image
-  est à l'écran, le service le note une fois et met fin à la séance comme à une coupure : le téléphone revient sur un
-  décodeur neuf (sans fil : son lien Bluetooth est fermé pour repartir ; USB : il est redemandé). Les images suivantes
-  n'attendent plus 20 ms chacune un tampon qui ne viendra pas. Testé sur PC.
-- Micro de l'Assistant : un micro qui ne donnait plus de son bloquait la lecture, et avec elle l'arrêt d'Android Auto
-  (Arrêter ou fin du service). Un micro qui retombait en panne aussitôt réparé était aussi fermé puis rouvert sans
-  pause, en boucle, tant que l'Assistant écoutait. Le micro est désormais lu sans blocage, par tranches de 100 ms ;
-  2 s sans son comptent comme une panne, il est rouvert après 1 s, et après 3 pannes de suite sans aucun son il attend
-  la demande suivante du téléphone. L'arrêt reste immédiat. Testé sur PC.
-- GPS de la voiture : une seule vitesse de 70 m/s (252 km/h) ou plus suffit pour qu'Android Auto ignore la vitesse de
-  toutes les positions suivantes, jusqu'à la fin de la séance. Le service acceptait jusqu'à 150 m/s, et la vitesse
-  calculée entre deux positions pouvait dépasser 70 m/s quand une position arrivait en retard. Toute vitesse envoyée
-  reste maintenant sous 70 m/s : une position plus rapide part sans sa vitesse, et une vitesse calculée trop grande
-  n'est pas envoyée, ni la direction qui va avec. Testé sur PC.
-- Description de la voiture : le téléphone recevait toujours celle du modèle de Google (le Desktop Head Unit), soit
-  une conduite à gauche, l'essence plus l'électrique et une prise de recharge Tesla Supercharger. Une voiture à volant
-  à droite était donc annoncée à gauche, et Android Auto disposait son écran pour le mauvais côté. Le fichier
-  `vehicle` accepte maintenant `side=left` ou `side=right` et `fuel=petrol` ou `fuel=diesel` (sans eux : le côté codé
-  dans la voiture, voir « Ajouté », et l'essence) ; le téléphone reçoit le côté du conducteur, un seul carburant et
-  aucune prise de recharge ([installation](docs/INSTALLATION.md)). Testé sur PC.
-- Toucher : quand l'image d'Android Auto s'effaçait (volume, fenêtre de l'iDrive, marche arrière, MENU) au moment où
-  le doigt se levait, le téléphone pouvait garder ce doigt posé jusqu'au toucher suivant. Le relâché arrivé juste après
-  le départ de l'image n'était pas envoyé, et le service oubliait ce doigt sans plus rien avoir à relâcher. Le relâché
-  d'un doigt que le téléphone a vu se poser lui est désormais toujours envoyé ; rien d'autre ne part une fois l'image
-  partie. Testé sur PC.
-- Touches : COM appuyé juste avant le début d'un appel restait enfoncé sur le téléphone jusqu'au départ de l'image.
-  Pendant un appel, COM est laissé à l'écran d'appel de l'iDrive, et cette règle retenait aussi le relâché d'un appui
-  déjà envoyé à Android Auto. Le relâché suit désormais toujours son appui ; un COM appuyé pendant l'appel reste à
-  l'iDrive, comme avant. Testé sur PC.
-- Appli iDrive : Android Auto pouvait se retirer sans qu'aucune touche soit appuyée. Quand l'iDrive quittait la page
-  vide le temps d'un relevé, y revenait, puis la quittait encore le temps d'un relevé moins de 3 s plus tard, l'appli
-  prenait ces deux départs pour une touche de l'iDrive confirmée (MENU, MEDIA…). Le premier départ est désormais
-  oublié dès que la page vide revient ; une vraie touche est toujours confirmée au relevé suivant. Testé sur PC.
-- Appli iDrive : écran vide après la marche arrière
-  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88), MINI F56). L'aide au stationnement reste
-  allumée un moment après la marche arrière, et Android Auto restait caché tant qu'elle l'était. Quand BACK fermait
-  sa vue (ou qu'elle se fermait seule), l'iDrive revenait sur la page vide d'Android Auto sans son image, jusqu'à la
-  fin de l'aide au stationnement ou un passage par le menu. Ce retour sur la page vide, hors marche arrière, compte
-  maintenant comme un choix d'Android Auto, qui reste affiché jusqu'au prochain changement de l'aide au
-  stationnement. Le journal du service ne dit plus « picture back » en sortant de la marche arrière quand l'aide au
-  stationnement cache encore l'image. Testé sur PC.
-- Sans-fil : image et son par à-coups avec certains téléphones
-  ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138), X1 F48). Le Wi-Fi de la voiture propose
-  U-APSD, une économie d'énergie du téléphone, et la puce Wi-Fi retenait alors ses trames plusieurs secondes : sur la
-  X1 F48 de peppearci, son compteur d'attentes U-APSD dépassées montait à 1700 en 12 minutes, et les à-coups ont
-  disparu sans U-APSD. Avant chaque échange Wi-Fi avec le téléphone, le service règle maintenant hostapd pour ne
-  plus le proposer, puis lui fait reconstruire sa balise, d'après laquelle le téléphone demande U-APSD en se
-  connectant. Cette reconstruction déconnecte les appareils présents : elle n'est faite que si aucun n'est sur le
-  Wi-Fi de la voiture, un iPhone en CarPlay n'est donc jamais coupé. Le réglage reste en mémoire, aucun fichier de la
-  voiture ne change. Le journal du service dit ce qui a été fait (ligne `car access point:`,
-  [maintenance](docs/MAINTENANCE.md)). Testé sur PC.
+- Wireless: on stop, Bluetooth could fail to be given back while the phone was still looking for the car, and the
+  following Starts were then refused in less than a second. While the Android Auto record stays on its Bluetooth slot,
+  the phone can reconnect to it before the supervisor, which looked at the slot every 100 ms, has seen it free, and the
+  car's Bluetooth stack refuses to change the record of a connected slot. This is the most likely explanation of
+  [#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88) (MINI F56, Galaxy Z Fold: two Starts refused
+  after Stop). The supervisor now looks at the slot every 10 ms, puts the original record back as soon as it is free,
+  and asks for the disconnection again when the phone came back first (4 times at most, 8 s at most). The earlier
+  checks remain, and an unconfirmed restore always keeps its log. Tested on PC.
+- Wireless: when Wi-Fi stalled for several seconds during a send from the car, the session went on over a broken
+  connection. The send given up after 5 s could leave a message cut in two, and everything the car sent afterwards was
+  unreadable for the phone, without the session ending. A failed send now ends the session like a drop: nothing more
+  goes out, and the phone is restarted as after a lost session. Tested on PC.
+- Wireless: an encrypted message damaged on the way left the session running on dead encryption. In TLS, a record that
+  fails its check is fatal: nothing decrypts afterwards, not even the good ones, and the session waited for 15 more
+  unreadable frames before ending. The first message the car sent next (often the ack of that picture) also went out
+  with OpenSSL's alert in its place. The session now ends at that frame without sending anything more, and the phone is
+  restarted as after a lost session. A record cut over two frames is still read normally, and 16 frames in a row that
+  bring no complete record still end the session. Tested on PC.
+- Picture (or guidance prompts) frozen for the rest of the session after a few lost messages. The phone only sends 10
+  messages ahead without an ack from the car; a message the car dropped (picture too short, fragments that arrived
+  incomplete, unreadable fragment) was never acked and kept one of those places for good, and at the tenth the stream
+  stopped. Each dropped message is now acked once, and the rest of a message lost on the way is ignored quietly up to
+  its last fragment. Tested on PC.
+- Picture: if the car's video decoder stopped giving back its buffers (after a decoding error, its watchdog or an
+  abort), the Android Auto picture stayed frozen until the end of the session, while the phone kept sending pictures
+  that found no room. When no buffer has come back for 3 s while the picture is on screen, the service notes it once
+  and ends the session like a drop: the phone comes back on a fresh decoder (wireless: its Bluetooth link is closed to
+  start again; USB: it is asked again). The following pictures no longer wait 20 ms each for a buffer that will not
+  come. Tested on PC.
+- Assistant microphone: a microphone that gave no more sound blocked reading, and with it stopping Android Auto (Stop
+  or end of the service). A microphone that failed again right after being repaired was also closed and reopened
+  without a pause, in a loop, as long as the Assistant listened. The microphone is now read without blocking, in
+  100 ms slices; 2 s without sound count as a failure, it is reopened after 1 s, and after 3 failures in a row without
+  any sound it waits for the phone's next request. Stopping stays immediate. Tested on PC.
+- Car GPS: a single speed of 70 m/s (252 km/h) or more is enough for Android Auto to ignore the speed of every
+  following position until the end of the session. The service accepted up to 150 m/s, and the speed computed between
+  two positions could exceed 70 m/s when a position arrived late. Every speed sent now stays below 70 m/s: a faster
+  position goes without its speed, and a computed speed that is too high is not sent, nor the bearing that goes with
+  it. Tested on PC.
+- Car description: the phone always received Google's model (the Desktop Head Unit), that is left-hand drive, petrol
+  plus electric and a Tesla Supercharger connector. A right-hand drive car was thus announced as left-hand drive, and
+  Android Auto laid its screen out for the wrong side. The `vehicle` file now accepts `side=left` or `side=right` and
+  `fuel=petrol` or `fuel=diesel` (without them: the side coded in the car, see "Added", and petrol); the phone receives
+  the driver's side, a single fuel and no charging connector ([installation](docs/INSTALLATION.md)). Tested on PC.
+- Touch: when the Android Auto picture went away (volume, iDrive window, reverse gear, MENU) as the finger lifted, the
+  phone could keep that finger down until the next touch. The release that arrived just after the picture left was not
+  sent, and the service forgot that finger with nothing left to release. The release of a finger the phone saw touch
+  down is now always sent to it; nothing else goes out once the picture is gone. Tested on PC.
+- Keys: COM pressed just before a call started stayed held on the phone until the picture went away. During a call,
+  COM is left to iDrive's call screen, and that rule also held back the release of a press already sent to Android
+  Auto. The release now always follows its press; a COM pressed during the call stays with iDrive, as before. Tested
+  on PC.
+- iDrive app: Android Auto could step aside without any key being pressed. When iDrive left the blank page for one
+  poll, came back to it, then left it again for one poll less than 3 s later, the app took those two departures for a
+  confirmed iDrive key (MENU, MEDIA…). The first departure is now forgotten as soon as the blank page comes back; a
+  real key is still confirmed at the next poll. Tested on PC.
+- iDrive app: blank screen after reversing
+  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88), MINI F56). Park assist stays on for a while
+  after reversing, and Android Auto stayed hidden as long as it was. When BACK closed its view (or it closed by
+  itself), iDrive went back to Android Auto's blank page without its picture, until park assist ended or the driver
+  went through the menu. That return to the blank page, out of reverse, now counts as choosing Android Auto, which
+  stays on screen until park assist next changes. The service's log no longer says "picture back" when leaving
+  reverse while park assist still hides the picture. Tested on PC.
+- Wireless: picture and sound stuttering with some phones
+  ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138), X1 F48). The car's Wi-Fi offers U-APSD, a
+  phone power-saving mode, and the Wi-Fi chip then held the phone's frames back for several seconds: on peppearci's
+  X1 F48, its counter of expired U-APSD waits reached 1700 in 12 minutes, and the stuttering was gone without U-APSD.
+  Before each Wi-Fi exchange with the phone, the service now sets hostapd to stop offering it, then has it rebuild its
+  beacon, from which the phone asks for U-APSD when it connects. That rebuild disconnects the devices present: it is
+  only done when none is on the car's Wi-Fi, so an iPhone on CarPlay is never cut off. The setting stays in memory, no
+  file of the car changes. The service's log says what was done (`car access point:` line,
+  [maintenance](docs/MAINTENANCE.md)). Tested on PC.
 
 ## [0.13.0-rc.7] - 2026-11-20 · PC
 
-Version candidate : après une coupure du sans-fil, Android Auto revient tout seul quand le téléphone garde son lien
-Bluetooth, au lieu d'attendre Arrêter puis Démarrer. Testée sur PC et sous QEMU, **pas encore essayée en voiture**.
+Release candidate: after a wireless drop, Android Auto comes back by itself when the phone keeps its Bluetooth link,
+instead of waiting for Stop then Start. Tested on PC and under QEMU, **not yet tried in a car**.
 
-### Corrigé
+### Fixed
 
-- Sans-fil : après une coupure, Android Auto ne revenait pas tout seul quand le téléphone gardait son lien Bluetooth
-  ouvert. Le service répondait à ce lien sans jamais redemander au téléphone de revenir, et il fallait faire Arrêter
-  puis Démarrer ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88) : MINI F56, Galaxy Z Fold, de
-  retour en 2 s après le redémarrage manuel). Une séance perdue (téléphone muet 5 s, connexion rompue) ferme désormais
-  ce lien : le téléphone le rouvre et reçoit une nouvelle demande, comme après un redémarrage. Quitter Android Auto
-  sur le téléphone n'est pas une coupure, et le mode USB ne change pas. Testé sur PC.
+- Wireless: after a drop, Android Auto did not come back by itself when the phone kept its Bluetooth link open. The
+  service answered that link without ever asking the phone to come back, and Stop then Start was needed
+  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88): MINI F56, Galaxy Z Fold, back within 2 s
+  after the manual restart). A lost session (phone silent for 5 s, broken connection) now closes that link: the phone
+  opens it again and receives a new request, as after a restart. Leaving Android Auto on the phone is not a drop, and
+  USB mode is unchanged. Tested on PC.
 
 ## [0.13.0-rc.6] - 2026-11-20 · PC
 
-Version candidate pour les lenteurs du sans-fil : la connexion Android Auto passe en priorité Wi-Fi « vidéo », comme le
-CarPlay de la voiture. Aussi : la caméra après une marche arrière, les messages Android Auto incomplets. Testée sur PC
-et sous QEMU, **pas encore essayée en voiture**.
+Release candidate for the wireless slowness: the Android Auto connection gets the Wi-Fi "video" priority, like the
+car's CarPlay. Also: the camera after reversing, incomplete Android Auto messages. Tested on PC and under QEMU,
+**not yet tried in a car**.
 
-### Modifié
+### Changed
 
-- Sans-fil : la connexion Android Auto passe en priorité Wi-Fi « vidéo », comme le CarPlay de la voiture pour son
-  image (code d'Apple dans le CarPlay de BMW : `IP_TOS` 0x80, catégorie Wi-Fi vidéo). Ce que la voiture envoie au
-  téléphone (accusés d'image, toucher, touches, accusés TCP) passe alors avant le trafic ordinaire ; jusqu'ici, rien
-  n'était marqué. Essai contre les lenteurs du sans-fil
-  ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30),
+- Wireless: the Android Auto connection gets the Wi-Fi "video" priority, as the car's CarPlay does for its picture
+  (Apple's code in BMW's CarPlay: `IP_TOS` 0x80, Wi-Fi video category). What the car sends to the phone (picture acks,
+  touch, keys, TCP acks) then goes before ordinary traffic; until now, nothing was marked. A trial against the wireless
+  slowness ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30),
   [#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101),
-  [#129](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/129)) : l'effet reste à mesurer en voiture. Le
-  mode USB ne change pas. Testé sur PC.
-- Réception Android Auto : réutilise les tampons pendant chaque connexion, sans changer les limites du protocole.
-  Les tampons de messages assemblés de plus de 1 Mio sont libérés après usage. Testé sur PC.
+  [#129](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/129)): the effect remains to be measured in a car.
+  USB mode is unchanged. Tested on PC.
+- Android Auto reception: reuse buffers throughout each connection without changing protocol limits. Reassembled
+  message buffers larger than 1 MiB are released after use. Tested on PC.
 
-### Corrigé
+### Fixed
 
-- Marche arrière : la sortie de marche arrière arrive parfois avant la fermeture de la caméra, et Android Auto pouvait
-  revenir trop tôt. L'appli attend maintenant que l'iDrive revienne sur une page de l'appli, ou que le conducteur
-  choisisse Android Auto (Ouvrir, entrée), 15 s au plus
-  ([#114](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/114), adapté du travail d'AramayisAntonyan). Testé
-  sur PC, pas encore essayé en voiture.
-- Réception Android Auto : un morceau de message (MIDDLE ou LAST) arrivé sans son début est rejeté, au lieu de donner
-  une image ou un accusé de trop ([#115](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/115), adapté de
-  Sq00ky). Testé sur PC.
+- Reverse gear: leaving reverse sometimes arrives before the camera closes, and Android Auto could come back too
+  early. The app now waits until iDrive comes back to one of the app's pages, or until the driver chooses Android Auto
+  (Open, entry), 15 s at most ([#114](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/114), adapted from
+  AramayisAntonyan's work). Tested on PC, not yet tried in a car.
+- Android Auto reception: a message fragment (MIDDLE or LAST) that arrives without its start is rejected, instead of
+  giving an extra picture or ack ([#115](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/115), adapted from
+  Sq00ky). Tested on PC.
 
 ## [0.13.0-rc.5] - 2026-11-19 · PC
 
-Version candidate : pas d'écran noir au changement de mode de conduite quand l'iDrive n'en affiche pas la fenêtre,
-contrôle de compatibilité juste pour les voitures en USB, lien BMW Apps dans le journal du sans-fil. Testée sur PC et
-sous QEMU, **pas encore essayée en voiture**.
+Release candidate: no black screen when changing driving mode if iDrive is not set to show the mode window,
+USB-specific compatibility check, BMW Apps link in the wireless log. Tested on PC and under QEMU,
+**not yet tried in a car**.
 
-### Ajouté
+### Added
 
-- Journal du sans-fil : chaque ligne `[WifiLink]` dit si un téléphone tient le lien Bluetooth des BMW Apps (My BMW,
-  AAIdrive, option *Apps* du téléphone dans la voiture), qui passe par la même puce que le Wi-Fi. Avec l'option *Apps*
-  activée, Android Auto sans fil démarrait mal sur une F40
-  ([#71](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/71)) : les journaux diront si ce lien tourne pendant
-  les lenteurs. Lecture seule, journaux activés seulement. Testé sur PC.
+- Wireless log: each `[WifiLink]` line says whether a phone holds the Bluetooth link for BMW Apps (My BMW,
+  AAIdrive, the phone's *Apps* option in the car), which shares a chip with Wi-Fi. With *Apps* enabled, wireless
+  Android Auto started poorly on an F40 ([#71](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/71)):
+  the logs will show whether this link is active during slowdowns. Read-only, only when logging is enabled.
+  Tested on PC.
 
-### Corrigé
+### Fixed
 
-- Contrôle de compatibilité : un point Bluetooth raté (`alps`, `uuid`, `spp`) sortait `@block` comme s'il empêchait
-  toute installation, alors que seul le sans-fil s'en sert. Son détail le dit maintenant (`wireless only`), et avec le
-  fichier `/var/local/data/AA/usb` il sort en `@info`. Une ligne `@info|usb|` montre le mode USB choisi
-  ([#106](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/106) : F20 de 2017 en USB, bibliothèque Bluetooth
-  d'une autre construction). Testé sur PC.
-- Changement de mode de conduite : Android Auto s'effaçait 3,5 s pour laisser voir la fenêtre du mode, même quand
-  l'affichage du mode était désactivé dans l'iDrive : écran noir à chaque changement
-  ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)). L'appli lit maintenant ce
-  réglage de l'iDrive, et Android Auto reste à l'écran quand il est coupé. Si le réglage ne peut pas être lu, rien ne
-  change. Lu dans le système de la voiture de référence et testé sur PC, pas encore essayé en voiture.
+- Compatibility check: a failed Bluetooth check (`alps`, `uuid`, `spp`) reported `@block` as if it prevented all
+  installation, although only wireless uses it. Its detail now says so (`wireless only`), and with the
+  `/var/local/data/AA/usb` file it reports `@info`. An `@info|usb|` line shows that USB mode is selected
+  ([#106](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/106): 2017 F20 using USB, Bluetooth library
+  from a different build). Tested on PC.
+- Driving mode changes: Android Auto disappeared for 3.5 s to show the mode window even when the mode display was
+  disabled in iDrive, causing a black screen at every change
+  ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)). The app now reads this
+  iDrive setting, and Android Auto stays on screen when it is off. If the setting cannot be read, behavior is
+  unchanged. Read from the reference car's system and tested on PC, not yet tried in a car.
 
 ## [0.13.0-rc.4] - 2026-11-18 · PC
 
-Version candidate : pastille du volume pendant un appel, contrôle de compatibilité à jour pour les écrans 800x480.
-Testée sur PC et sous QEMU, **pas encore essayée en voiture** ; hors appel, rien ne change à l'écran.
+Release candidate: volume overlay during a call, updated compatibility check for 800x480 screens. Tested on PC and
+under QEMU, **not yet tried in a car**; outside calls, nothing changes on screen.
 
-### Corrigé
+### Fixed
 
-- Journal du service : la ligne `[SDR] main VideoConfig` affichait toujours 0 pour la marge gauche ; elle donne
-  maintenant celle envoyée au téléphone (40 sur une MINI). Le téléphone recevait déjà la bonne valeur.
-- Contrôle de compatibilité : un écran 800x480 n'est plus signalé `@warn|screen|` comme jamais essayé en voiture. Il a
-  marché sur une i3, une F20, une X1 F48 et une MINI F57 ; l'avertissement reste pour les autres tailles.
-- Pastille du volume pendant un appel : elle ne s'affichait pas. Pendant un appel, la molette et les touches du volant
-  règlent le volume de l'appel, que l'iDrive donne sur une autre échelle (de 25 à 100 sur une MINI F56), et le service
-  l'ignorait. Il le montre désormais après une touche ou à un changement, jamais à la seule arrivée de l'appel
-  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)). Testé sur PC à partir du journal de cette
-  voiture, pas encore essayé en voiture.
+- Service log: `[SDR] main VideoConfig` always showed 0 for the left margin; it now shows the value sent to the
+  phone (40 on a MINI). The phone already received the correct value.
+- Compatibility check: an 800x480 screen is no longer flagged with `@warn|screen|` as never tried in a car. It has
+  worked on an i3, an F20, an X1 F48 and a MINI F57; the warning remains for other sizes.
+- Volume overlay during a call: it did not appear. During a call, the controller and steering wheel buttons adjust
+  call volume, which iDrive reports on a different scale (25 to 100 on a MINI F56), and the service ignored it.
+  It now shows the overlay after a button press or on a change, never merely when a call arrives
+  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)). Tested on PC using that car's log,
+  not yet tried in a car.
 
 ## [0.13.0-rc.3] - 2026-11-16 · PC
 
-Version candidate : Android Auto en retrait pendant l'aide au stationnement ouverte par son bouton. Testée sur PC et
-sous QEMU, **pas encore essayée en voiture** ; rien ne change tant que l'aide au stationnement reste éteinte.
+Release candidate: Android Auto moves to the background while parking assistance is opened with its button. Tested
+on PC and under QEMU, **not yet tried in a car**; nothing changes while parking assistance is off.
 
-### Ajouté
+### Added
 
-- Aide au stationnement ouverte par son bouton, sans marche arrière : Android Auto restait par-dessus la caméra. L'appli
-  iDrive suit `sensors.PDCStatus` : quand l'aide au stationnement s'allume, Android Auto se met en retrait comme en
-  marche arrière et revient à la fin. Comme elle reste allumée un moment après la marche arrière, choisir Android Auto
-  pendant ce temps (Ouvrir, bouton d'entrée, double MEDIA) le garde à l'écran jusqu'à son prochain changement
-  ([#26](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/26)).
-- Journal de l'appli : l'écran affiché par l'iDrive (`hmi.graphicalContext`), à chaque changement, pour connaître les
-  numéros des écrans caméra et panorama de chaque voiture.
+- Parking assistance opened with its button without selecting reverse: Android Auto stayed over the camera. The
+  iDrive app monitors `sensors.PDCStatus`: when parking assistance turns on, Android Auto moves to the background as
+  it does in reverse and returns when it ends. As parking assistance stays on for a while after reversing, choosing
+  Android Auto during that time (Open, the entry button, double MEDIA) keeps it on screen until the next status
+  change ([#26](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/26)).
+- App log: the screen displayed by iDrive (`hmi.graphicalContext`) at each change, to identify camera and panorama
+  screen numbers for each car.
 
 ## [0.13.0-rc.2] - 2026-11-16 · PC
 
-Version candidate : deux corrections de la 0.13.0-rc.1, le toucher des MINI et Start refusé après un recul de l'heure.
-Testée sur PC et sous QEMU, **pas encore essayée en voiture** ; une BMW reçoit la même description de voiture et le
-même toucher qu'avant.
+Release candidate: two fixes for 0.13.0-rc.1, MINI touch input and Start being rejected after the clock moves
+backwards. Tested on PC and under QEMU, **not yet tried in a car**; a BMW receives the same car description and
+touch input as before.
 
-### Corrigé
+### Fixed
 
-- MINI : le toucher tombait 40 pixels à droite du doigt depuis la 0.13.0-rc.1. Les bords cachés par le rond sont des
-  marges pour le téléphone, dont l'affichage commence alors 40 colonnes plus loin, et il lit le toucher dans ses propres
-  pixels : chaque point lui est désormais donné dans ce repère ([#78](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/78),
-  [#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)). Rien ne change sur une BMW.
-- Start refusé (« pressed again within 3 s ») après un arrêt, tant que l'heure de l'unité, reculée de quelques heures
-  après le démarrage, n'avait pas rattrapé celle du lancement précédent. Les délais de l'appli iDrive (anti-rebond de
-  Start, arrêt du service, démarrage automatique 30 s après l'iDrive, remise à zéro des gardes) se mesurent désormais
-  sur l'horloge monotone de l'unité, que l'heure ne touche pas ; avant, le démarrage automatique pouvait attendre aussi
-  longtemps ([#86](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/86)).
+- MINI: touch input landed 40 pixels to the right of the finger since 0.13.0-rc.1. The edges hidden by the circle are
+  margins for the phone, whose display starts 40 columns further in; it reads touch in its own pixels, so each point
+  is now given in that coordinate system ([#78](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/78),
+  [#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)). Nothing changes on a BMW.
+- Start rejected ("pressed again within 3 s") after stopping, until the unit's clock, set back by a few hours after
+  startup, caught up with the previous start time. The iDrive app's delays (Start debounce, service shutdown,
+  automatic start 30 s after iDrive, guard reset) now use the unit's monotonic clock, unaffected by clock changes;
+  previously automatic start could also wait that long
+  ([#86](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/86)).
 
 ## [0.13.0-rc.1] - 2026-11-15 · PC
 
-Version candidate : la touche MAP vers la navigation d'Android Auto, les MINI reconnues (marque et écran rond), le
-volume et la sourdine comme l'iDrive, en plus des corrections des 0.12.1-rc.1 à rc.4. Testée sur PC et sous QEMU,
-**pas encore essayée en voiture** ; une BMW reçoit la même description de voiture qu'avant.
+Release candidate: MAP opens Android Auto navigation, MINIs are recognized (brand and round screen), volume and
+mute behave like iDrive, plus the fixes from 0.12.1-rc.1 through rc.4. Tested on PC and under QEMU,
+**not yet tried in a car**; a BMW receives the same car description as before.
 
-### Ajouté
+### Added
 
-- La touche MAP ouvre la navigation d'Android Auto quand il est à l'écran, comme NAV, au lieu de rendre l'écran à la
-  carte BMW ; c'est ce que fait l'iDrive avec CarPlay. Seules MENU et OPTION quittent Android Auto
+- MAP opens Android Auto navigation when it is on screen, like NAV, instead of returning the screen to the BMW map;
+  this is how iDrive handles CarPlay. Only MENU and OPTION leave Android Auto
   ([#1](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/1)).
-- MINI : la marque codée dans l'iDrive est lue au démarrage ; une MINI s'annonce « MINI » au téléphone et non plus
-  « BMW ». Son écran est encadré par un rond qui en cache les bords : le téléphone garde ses boutons hors de 40 colonnes
-  de chaque côté sur un écran de 1280 de large, 25 sur 800 ([#56](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/56),
-  [#64](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/64), [#78](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/78)).
-- Sourdine sur la pastille du volume : l'appui sur le bouton du volume la bascule dans l'iDrive, un cran de volume la
-  lève ; la pastille montre le haut-parleur barré.
-- Image cassée après une image vidéo perdue : la session redemande une image complète au téléphone, pas dans les
-  5 premières secondes de la vidéo et au plus une fois par 10 s.
+- MINI: the brand coded in iDrive is read at startup; a MINI identifies itself to the phone as "MINI" rather than
+  "BMW". Its screen is framed by a circle that hides the edges: the phone keeps its buttons out of 40 columns on
+  each side of a 1280-wide screen, 25 on an 800-wide screen
+  ([#56](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/56),
+  [#64](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/64),
+  [#78](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/78)).
+- Mute on the volume overlay: pressing the volume button toggles mute in iDrive; one volume step clears it. The
+  overlay shows a crossed-out speaker.
+- Corrupted picture after a lost video frame: the session asks the phone for a full frame, not during the first
+  5 seconds of video and at most once every 10 s.
 
-### Corrigé
+### Fixed
 
-- Pastille du volume ouverte seule à la connexion, barre vide : la voiture envoie aussi le niveau d'une autre source
-  (minimum au-dessus de 0), et le même niveau plusieurs fois. Seul le volume de la molette ouvre la pastille, sur un
-  changement ou juste après une touche de volume, comme la barre de l'iDrive ([#56](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/56)).
-- Flux chiffré cassé : après 16 trames d'affilée qui ne se déchiffrent pas, la session se termine au lieu de garder
-  une image figée jusqu'à la limite de silence.
-- Journal `[WifiLink]` : plus de faux « signal 0 dBm » (niveau non mesuré par la puce) ni de débit vers le téléphone,
-  que le pilote ne connaît pas (il donnait 1 Mbit/s partout).
+- Volume overlay opening by itself on connection with an empty bar: the car also sends another source's level
+  (with a minimum above 0), and sends the same level repeatedly. Only controller volume opens the overlay, on a
+  change or just after a volume button press, like the iDrive bar
+  ([#56](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/56)).
+- Broken encrypted stream: after 16 consecutive frames fail to decrypt, the session ends rather than keeping a
+  frozen picture until the silence timeout.
+- `[WifiLink]` log: no more false "signal 0 dBm" (the chip did not measure the level) or transmit rate to the
+  phone, which the driver does not know (it reported 1 Mbit/s everywhere).
 
 ## [0.12.1-rc.4] - 2026-11-14 · PC
 
-Version candidate, pour faire essayer le double appui sur MEDIA après une autre touche sur l'ancien contrôleur (F20
-du #55), en plus de la 0.12.1-rc.3. Testée sur PC et sous QEMU.
+Release candidate to try double-pressing MEDIA after another button on the older controller (the F20 in #55), on
+top of 0.12.1-rc.3. Tested on PC and under QEMU.
 
-### Corrigé
+### Fixed
 
-- Double appui sur MEDIA sans effet sur l'ancien contrôleur après une autre touche (MENU par exemple) : une autre
-  touche faisait oublier l'état de MEDIA, et l'ancien contrôleur, qui n'envoie qu'un message par appui, ne le
-  redonnait qu'au premier appui suivant, perdu pour le geste. Une autre touche annule maintenant le geste sans faire
-  oublier cet état, et chaque appui de l'ancien contrôleur vaut un relâché juste avant. Trouvé et analysé sur une F20
-  ([#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)). Testé sur PC et sous QEMU.
+- Double-pressing MEDIA had no effect on the older controller after another button (MENU, for example): another
+  button made the service forget MEDIA's state, and the older controller, which sends only one message per press,
+  restored it only on the next press, losing that press for the gesture. Another button now cancels the gesture
+  without forgetting the state, and each press on the older controller is treated as preceded by a release. Found
+  and analyzed on an F20 ([#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)). Tested on PC
+  and under QEMU.
 
 ## [0.12.1-rc.3] - 2026-11-14 · PC
 
-Version candidate, pour faire essayer la touche MEDIA de la F20 du #55 (contrôleur codé 0x5141), en plus de la
-0.12.1-rc.2. Testée sur PC et sous QEMU ; rien ne change sur un contrôleur type G.
+Release candidate to try the MEDIA button on the F20 in #55 (controller coded 0x5141), on top of 0.12.1-rc.2.
+Tested on PC and under QEMU; nothing changes on a G-type controller.
 
-### Corrigé
+### Fixed
 
-- Touche MEDIA d'une F20 au petit contrôleur ZBE3 toujours sans effet en 0.12.1-rc.1 : cette voiture est codée avec
-  la variante 0x5141, et l'iDrive traduit alors sa touche média en code 15, laissé sans touche Android Auto. Le code
-  15 ne vient que de ce bouton : il est maintenant MEDIA, comme le code 5 des autres petits contrôleurs F (ouvre la
-  musique d'Android Auto, sert au double appui). Signalé avec le codage relevé sur la voiture
-  ([#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)). Testé sur PC et sous QEMU.
+- MEDIA on an F20 with the small ZBE3 controller still had no effect in 0.12.1-rc.1: this car is coded with the
+  0x5141 variant, and iDrive translates its media button to code 15, which had no Android Auto key. Code 15 comes
+  only from this button: it is now MEDIA, like code 5 on other small F controllers (opens Android Auto music,
+  used for the double press). Reported with the coding read from the car
+  ([#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)). Tested on PC and under QEMU.
 
 ## [0.12.1-rc.2] - 2026-11-14 · PC
 
-Version candidate, pour faire essayer le glissement du doigt sur une F45 (lecture de l'état du doigt comme l'iDrive),
-en plus de la 0.12.1-rc.1. Testée sur PC et sous QEMU ; rien ne change sur la G20 de référence. Installée par-dessus
-une version plus ancienne que la 0.12.1-rc.1, elle demande un redémarrage de l'unité.
+Release candidate to try finger swipes on an F45 (reading finger state like iDrive), on top of 0.12.1-rc.1. Tested
+on PC and under QEMU; nothing changes on the reference G20. When installed over a version older than 0.12.1-rc.1,
+it requires a head unit restart.
 
-### Corrigé
+### Fixed
 
-- Glissements du doigt reçus comme de simples appuis sur une F45 : impossible de faire défiler une liste ou de
-  déplacer la carte, Android Auto ouvrait l'élément touché ([#30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30)).
-  Le service lisait l'état du doigt sur 4 bits ; l'iDrive le lit sur 2 bits (appui, mouvement, relâché) et range
-  les 2 bits voisins à part. Un écran qui met ces bits voisins voyait ses mouvements écartés, et le doigt paraissait
-  levé au bout d'environ 100 ms. Le service découpe maintenant l'octet comme l'iDrive. Rien ne change sur la G20 de
-  référence, dont l'écran laisse ces bits à 0. Testé sur PC et sous QEMU ; pas encore essayé en voiture.
+- Swipes received as taps on an F45: scrolling a list or moving the map was impossible; Android Auto opened the
+  touched item ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30)). The service
+  read finger state from 4 bits; iDrive reads it from 2 bits (press, move, release) and stores the adjacent 2 bits
+  separately. On a screen that sets those adjacent bits, movements were discarded and the finger appeared to lift
+  after about 100 ms. The service now splits the byte like iDrive. Nothing changes on the reference G20, whose screen
+  leaves those bits at 0. Tested on PC and under QEMU; not yet tried in a car.
 
 ## [0.12.1-rc.1] - 2026-11-14 · PC
 
-Version candidate, pour faire essayer les touches lues selon le codage de la voiture sur des contrôleurs de série F
-(F20, F45), en particulier les petits contrôleurs à 5 touches. La page *Aide* en 6 lignes a été vue en voiture sur la
-G20 de référence ; les touches selon le codage ne sont testées que sur PC et sous QEMU. Elle change l'appli de
-l'iDrive : installée par-dessus une version précédente, elle demande un redémarrage de l'unité.
+Release candidate to try buttons interpreted according to car coding on F-series controllers (F20, F45), especially
+small 5-button controllers. The 6-line *Help* page was seen in the reference G20; the buttons interpreted according
+to coding have only been tested on PC and under QEMU. It changes the iDrive app: when installed over a previous
+version, it requires a head unit restart.
 
-### Corrigé
+### Fixed
 
-- Touches de l'ancien contrôleur lues de travers sur les petits contrôleurs de série F : sur une F20 (ZBE3 à
-  5 touches), MEDIA était lu comme COM et COM comme MAP, et le double appui sur MEDIA ne marchait pas
-  ([#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)). L'iDrive choisit la touche de chaque bouton
-  d'après le codage de la voiture (contrôleur type G ou F) : l'appli de l'iDrive lit maintenant ce même codage au
-  démarrage et l'écrit pour le service (`/tmp/entry-aad-controller`), qui traduit les boutons comme l'iDrive. La
-  touche média d'un petit contrôleur F ouvre la musique d'Android Auto et sert au double appui ; la touche NAV d'un
-  contrôleur F ouvre sa navigation. Sans ce fichier (appli plus ancienne), la table d'avant reste. Sur un contrôleur
-  type G, rien ne change. Testé sur PC et sous QEMU ; pas encore essayé en voiture.
+- Older controller buttons interpreted incorrectly on small F-series controllers: on an F20 (5-button ZBE3), MEDIA
+  was read as COM and COM as MAP, and double-pressing MEDIA did not work
+  ([#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)). iDrive chooses each button's key based on
+  the car's coding (G- or F-type controller): the iDrive app now reads the same coding at startup and writes it for
+  the service (`/tmp/entry-aad-controller`), which translates buttons like iDrive. The media button on a small F
+  controller opens Android Auto music and is used for the double press; NAV on an F controller opens its navigation.
+  Without this file (older app), the previous table remains. Nothing changes on a G-type controller. Tested on PC
+  and under QEMU; not yet tried in a car.
+- *Help* page: in the car it displays only 6 lines of about 36 characters and does not scroll (its lines cannot be
+  selected). The credit, in positions 8 to 10, remained invisible, and several lines were cut off. The page now fits
+  in 6 short lines: the credit first ("Free: github.com/Jiraiya43", the profile leading to the repository), then NAV,
+  MEDIA, COM, MENU and BACK, and the phone paired for audio.
 
-- Page *Aide* : en voiture, elle n'affiche que 6 lignes d'environ 36 caractères et ne défile pas (ses lignes ne se
-  sélectionnent pas). Le crédit, en 8e à 10e position, restait invisible, et plusieurs lignes étaient coupées. La
-  page tient maintenant en 6 lignes courtes : le crédit en tête (« Gratuit : github.com/Jiraiya43 », le profil qui
-  mène au dépôt), puis NAV, MEDIA, COM, MENU et BACK, et le téléphone appairé pour le son.
+## [0.12.0] - 2026-11-13 · car
 
-## [0.12.0] - 2026-11-13 · voiture
+First stable release of the 0.12 series: 0.12.0-rc.12, tried in the reference G20, plus two lines on the iDrive
+*Help* page. The code of the three programs is that of rc.12; only the version number announced to the phone changes.
+The modified *Help* page has only been seen on PC. It changes the iDrive app: when installed over a previous version,
+it requires a head unit restart.
 
-Première version stable de la série 0.12 : la 0.12.0-rc.12, essayée en voiture sur la G20 de référence, plus deux
-lignes sur la page *Aide* de l'iDrive. Le code des trois programmes est celui de la rc.12 ; seul le numéro de version
-annoncé au téléphone change. La page *Aide* modifiée n'a été vue que sur PC. Elle change l'appli de l'iDrive :
-installée par-dessus une version précédente, elle demande un redémarrage de l'unité.
+### Added
 
-### Ajouté
+- *Help* page in the iDrive Android Auto menu: two lines at the bottom say that the software is free and not for sale,
+  with the repository address (`github.com/Jiraiya43/EntryNav2-Android-Auto`). They remain visible in any redistributed
+  copy of the archive. Text in English, French and German.
 
-- Page *Aide* du menu Android Auto de l'iDrive : deux lignes en bas disent que le logiciel est gratuit et ne se vend
-  pas, avec l'adresse du dépôt (`github.com/Jiraiya43/EntryNav2-Android-Auto`). Elles restent visibles dans toute copie
-  redistribuée de l'archive. Textes en anglais, français et allemand.
+## [0.12.0-rc.12] - 2026-11-13 · car
 
-## [0.12.0-rc.12] - 2026-11-13 · voiture
+Release candidate, **tried in the reference G20** (software 202111011321), wirelessly, with an identical test kit:
+automatic start on every startup, Android Auto on Bluetooth slot 5, double MEDIA press, BACK, MAP and MENU.
+Versions 0.12.0-rc.7 through rc.11 were used only for test kits and were not published. The archive is now named
+`entrynav2-android-auto-<version>-armhf.tar`. It changes the iDrive app: when installed over a previous version,
+it requires a head unit restart.
 
-Version candidate, **essayée en voiture** sur la G20 de référence (logiciel 202111011321), en sans-fil, avec un kit
-d'essai identique : démarrage automatique à chaque mise en route, Android Auto sur l'emplacement Bluetooth 5,
-double appui sur MEDIA, BACK, MAP et MENU. Les numéros 0.12.0-rc.7 à rc.11 n'ont servi qu'à des kits d'essai et
-n'ont pas été publiés. L'archive s'appelle désormais `entrynav2-android-auto-<version>-armhf.tar`. Elle change l'appli
-de l'iDrive : installée par-dessus une version précédente, elle demande un redémarrage de l'unité.
+### Added
 
-### Ajouté
+- Return to an Android Auto session connected in the background with two short MEDIA presses, at most 500 ms between
+  releases. The controller reader already in the service detects the gesture; the iDrive app checks the session,
+  shutdown, calls and reverse again before opening the picture through the *Open* button's path. A single press
+  keeps its usual effect; on screen, MEDIA keeps its Android Auto controls. No new process, MOST provider or modified
+  BMW file. Proposed by [@wowDaiver](https://github.com/wowDaiver)
+  ([#40](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/40)). Tried in the reference G20 (CCS35up,
+  wireless) and an X3 G01 (USB cable); not yet on the older controller.
 
-- Retour à une session Android Auto connectée en arrière-plan par deux appuis courts sur MEDIA, espacés de
-  500 ms au plus entre leurs relâchements. Le lecteur du contrôleur déjà présent dans le service détecte le
-  geste ; l'appli de l'iDrive vérifie de nouveau la session, l'arrêt, les appels et la marche arrière avant
-  d'ouvrir l'image par le chemin du bouton *Ouvrir*. L'appui simple garde son effet habituel ; à l'écran,
-  MEDIA garde ses commandes Android Auto. Aucun nouveau processus, fournisseur MOST ou fichier BMW modifié.
-  Proposé par [@wowDaiver](https://github.com/wowDaiver) ([#40](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/40)).
-  Essayé en voiture sur la G20 de référence (CCS35up, sans-fil) et sur un X3 G01 (par câble USB) ; pas encore
-  sur l'ancien contrôleur.
+### Changed
 
-### Modifié
+- The project is now called **EntryNav2 (EntryEvo) Android Auto**, and its repository
+  `Jiraiya43/EntryNav2-Android-Auto`. The old address `Jiraiya43/entry-aad` redirects to the new one, including
+  published release downloads. Names on the car do not change: programs, directories, iDrive app and settings stay
+  the same, and an existing installation updates as before.
+- Bluetooth: Android Auto now takes the free serial slot 5 in the car's Bluetooth stack instead of slot 0 for BMW
+  Apps, where My BMW connects. While Android Auto was running, My BMW could no longer find the car, and the BMW
+  service for that slot treated each link as its own; one user saw wireless slowdowns disappear after blocking My BMW
+  ([#44](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/44)). If slot 5 is not free, Android Auto stays
+  on slot 0 as before; the slot is returned on shutdown. Tried in the reference G20: Android Auto starts and stays
+  connected on slot 5, while slot 0 remains available to My BMW. The effect on slowdowns remains to be confirmed by
+  those who experienced them.
 
-- Le projet s'appelle désormais **EntryNav2 (EntryEvo) Android Auto**, et son dépôt
-  `Jiraiya43/EntryNav2-Android-Auto`. L'ancienne adresse `Jiraiya43/entry-aad` redirige vers la nouvelle,
-  téléchargements des versions publiées compris. Les noms sur la voiture ne changent pas : programmes, dossiers, appli
-  de l'iDrive et réglages restent les mêmes, et une installation existante se met à jour comme avant.
-- Bluetooth : Android Auto prend maintenant l'emplacement série 5 de la pile Bluetooth de la voiture, libre, au lieu
-  de l'emplacement 0 des BMW Apps où se connecte l'appli My BMW. Tant qu'Android Auto tournait, My BMW ne trouvait
-  plus la voiture, et le service BMW de cet emplacement traitait chaque lien comme le sien ; un utilisateur voyait la
-  lenteur du sans-fil disparaître en bloquant My BMW
-  ([#44](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/44)). Si l'emplacement 5 n'est pas libre,
-  Android Auto reste sur le 0 comme avant ; il est rendu à l'arrêt. Essayé en voiture sur la G20 de référence :
-  Android Auto démarre et tient sur le 5, l'emplacement 0 reste à My BMW. L'effet sur la lenteur reste à confirmer
-  chez ceux qui la voyaient.
+### Fixed
 
-### Corrigé
+- Android Auto moving to the background about 1.5 seconds after pressing BACK when it had been opened with NAV,
+  MEDIA or COM (for example BACK in its map). iDrive also opens its own screen underneath, and BACK returns it there;
+  the iDrive app mistook this change for a key leaving Android Auto. BACK and a left tilt are now handled like NAV,
+  MEDIA and COM: Android Auto keeps the screen and iDrive is returned to the blank page. MENU, MAP and OPTION still
+  leave Android Auto, even immediately after BACK. Seen in an F30's logs
+  ([#43](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/43)). Tried in the reference G20 (BACK and left
+  tilt in Android Auto, MAP and MENU leaving it); the exact F30 case, BACK after NAV, remains to be confirmed on an F30.
+- Android Auto session disconnected 5 seconds after MENU or MAP when no music is playing: some phones send nothing
+  while iDrive has the screen, and the service thought they had gone away. After 2 seconds without a message, the
+  head unit now sends the phone a ping itself, then one per second. A phone that responds keeps its session; one
+  that does not still loses it after 5 seconds, as before. Found by [@wowDaiver](https://github.com/wowDaiver) on an
+  X3 G01 over USB ([#40](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/40)). Tried in the reference G20
+  without visible change; its phone sends its own pings, so the silent-phone case was verified only on PC and under
+  QEMU.
+- Missing arrows on the G01 / EntryNav2 002.146.002 cluster: the cluster rejected the second route model in the
+  captured journey with `0x26`, then the service cleared guidance. Creating
+  `/var/local/data/AA/kombi-single-maneuver` and restarting Android Auto selects a graph limited to the next
+  maneuver; without this file, the original graph remains unchanged. No new network calls: a subset of the existing
+  guidance methods is sent. Tried in a car on November 12, 2026, based on 0.12.0-rc.2: arrows confirmed with Google
+  Maps and Yandex Maps, startup and cleanup acknowledged. The current port is verified on PC; long journeys,
+  successive maneuvers and lanes remain to be validated while driving.
+- Controller still operating iDrive under Android Auto when the latter returned over an iDrive screen (double MEDIA
+  press, automatic start): iDrive then rejected the blank page and Android Auto stayed on screen without it. After
+  the first rejection, the app opens its own blank window and requests the blank page underneath, as when iDrive
+  rejects its menu at startup. Tried in the reference G20: double MEDIA on the Media screen and automatic start;
+  the blank page is obtained and the controller operates only Android Auto.
 
-- Android Auto qui se retirait environ 1,5 seconde après un appui sur BACK, quand il avait été ouvert par NAV, MEDIA
-  ou COM (par exemple BACK dans sa carte). L'iDrive ouvre alors aussi son propre écran en dessous, et BACK l'y
-  ramène ; l'appli de l'iDrive prenait ce changement pour une touche qui quitte Android Auto. BACK et l'inclinaison à
-  gauche sont maintenant traités comme NAV, MEDIA et COM : Android Auto garde l'écran et l'iDrive est remis sur la
-  page vide. MENU, MAP et OPTION quittent toujours Android Auto, même juste après BACK. Vu dans les journaux d'un F30
-  ([#43](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/43)). Essayé en voiture sur la G20 de référence
-  (BACK et inclinaison à gauche sous Android Auto, MAP et MENU qui en sortent) ; le cas exact du F30, BACK après NAV,
-  reste à confirmer sur un F30.
-- Session Android Auto coupée 5 secondes après MENU ou MAP quand aucune musique ne joue : certains téléphones
-  n'envoient plus rien tant que l'iDrive a l'écran, et le service les croyait partis. Après 2 secondes sans
-  nouvelles, l'unité envoie maintenant elle-même un ping au téléphone, puis un par seconde. Un téléphone qui répond
-  garde sa session ; un téléphone qui ne répond pas la perd toujours au bout de 5 secondes, comme avant. Trouvé par
-  [@wowDaiver](https://github.com/wowDaiver) sur un X3 G01 par câble USB
-  ([#40](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/40)). Essayé en voiture sur la G20 de référence,
-  sans changement visible ; son téléphone envoie ses propres pings, donc le cas du téléphone muet n'a été vérifié
-  que sur PC et sous QEMU.
-- Flèches absentes sur le compteur du G01 / EntryNav2 002.146.002 : le compteur refusait le deuxième modèle
-  de route du trajet capturé avec `0x26`, puis le service effaçait le guidage. Créer
-  `/var/local/data/AA/kombi-single-maneuver` et redémarrer Android Auto sélectionne un graphe limité à la
-  prochaine manœuvre ; sans ce fichier, le graphe historique reste inchangé. Aucun nouvel appel réseau : un
-  sous-ensemble des méthodes de guidage existantes est envoyé. Essayé en voiture le 12 novembre 2026 sur la
-  base 0.12.0-rc.2 : flèches confirmées avec Google Maps et Yandex Maps, démarrage et nettoyage acquittés.
-  Le portage actuel est vérifié sur PC ; long trajet, manœuvres successives et voies restent à valider en roulant.
-- Molette qui agissait encore sur l'iDrive sous Android Auto, quand celui-ci revenait par-dessus un écran de l'iDrive
-  (double appui sur MEDIA, démarrage automatique) : l'iDrive refusait alors la page vide et Android Auto restait à
-  l'écran sans elle. Après le premier refus, l'appli ouvre sa propre fenêtre vide et demande la page vide en dessous,
-  comme quand l'iDrive refuse son menu au démarrage. Essayé en voiture sur la G20 de référence : double MEDIA sur
-  l'écran Média et démarrage automatique, la page vide est obtenue et la molette ne commande plus qu'Android Auto.
+## [0.12.0-rc.6] - 2026-11-12 · car
 
-## [0.12.0-rc.6] - 2026-11-12 · voiture
+Release candidate, **tried in a BMW G20** wirelessly: iDrive accepts the new app, and Android Auto comes on screen
+by itself and stays there. At that startup, iDrive accepted the first request: going through the app window when it
+refuses has only run in PC tests, like the screen adaptation and older controller, which were separately confirmed
+on a BMW i3. It changes the iDrive app: when installed over a previous version, it requires a head unit restart.
 
-Version candidate, **essayée en voiture** sur une BMW G20, en sans-fil : l'iDrive accepte la nouvelle appli, et
-Android Auto vient tout seul à l'écran et y reste. Ce démarrage-là, l'iDrive a accepté la première demande : le
-passage par la fenêtre de l'appli quand il refuse n'a tourné que dans les tests sur PC, comme l'adaptation à
-l'écran et l'ancienne molette, confirmées par ailleurs sur une BMW i3. Elle change l'appli de l'iDrive : installée
-par-dessus une version précédente, elle demande un redémarrage de l'unité.
+### Added
 
-### Ajouté
+- Screens other than 1280x480: the service reads the screen size from the car and asks the phone for a suitable
+  picture (800x480, 1280x720 or 1920x1080), without configuration. The compatibility check no longer blocks on
+  size: it reports it (`@ok|video|800x480`) and warns if it has not been tried (`@warn|screen|`). On a 1280x480
+  screen, what is sent to the phone is identical byte for byte.
+  [Details](docs/COMPATIBILITE.md#autres-tailles-décran) ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)).
+  Tried in an i3 with an 800x480 screen, by cable; other sizes are tested on PC.
+- Logs: every Bluetooth connection the car opens, accepts or loses now says whether the device is the Android Auto
+  phone or another device (no address is logged), and every disconnection gives the reason from the car's Bluetooth
+  stack (`reason=`). The head unit's Bluetooth and Wi-Fi share a chip: these lines show what Bluetooth is doing while
+  Android Auto uses Wi-Fi.
+- Service: the Android Auto Bluetooth link returning during a session is now listened to. On this unit the phone
+  reopens it about every 12 seconds; the service still never writes to it first, so as not to restart the current
+  session, but it answers a ping and logs what the phone sends.
+- Logs: every 10 seconds of a wireless or wired session, the phone's longest silence
+  (`[Session] in 10 s: the phone's longest silence ... ms`). A projecting phone sends something every second:
+  several seconds of silence indicate a stalled connection, which nearby `[WifiLink]` and Bluetooth lines help explain.
 
-- Écrans d'une autre taille que 1280x480 : le service lit la taille de l'écran sur la voiture et demande au
-  téléphone l'image qui lui convient (800x480, 1280x720 ou 1920x1080), sans réglage. Le contrôle de compatibilité
-  ne bloque plus sur la taille : il la donne (`@ok|video|800x480`) et prévient qu'elle n'a pas été essayée
-  (`@warn|screen|`). Sur un écran 1280x480, ce qui est envoyé au téléphone est identique, octet pour octet.
-  [Détails](docs/COMPATIBILITE.md#autres-tailles-décran) ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)).
-  Essayé en voiture sur une i3 à écran 800x480, par câble ; les autres tailles sont testées sur PC.
-- Journaux : chaque connexion Bluetooth que la voiture ouvre, accepte ou perd dit maintenant si l'appareil est le
-  téléphone d'Android Auto ou un autre (aucune adresse n'est écrite), et chaque coupure donne la raison du
-  Bluetooth de la voiture (`reason=`). Le Bluetooth et le Wi-Fi de l'unité partagent la même puce : ces lignes
-  montrent ce que fait le Bluetooth pendant qu'Android Auto passe par le Wi-Fi.
-- Service : le lien Bluetooth d'Android Auto qui revient pendant une session est maintenant écouté. Sur cette
-  unité le téléphone le rouvre toutes les 12 secondes environ ; le service n'y écrit toujours rien le premier, pour
-  ne pas relancer la session en cours, mais il répond à un ping et note dans le journal ce que le téléphone envoie.
-- Journaux : toutes les 10 secondes d'une session, sans fil ou par câble, le plus long silence du téléphone
-  (`[Session] in 10 s: the phone's longest silence ... ms`). Un téléphone qui projette envoie quelque chose chaque
-  seconde : plusieurs secondes de silence sont une liaison qui a calé, ce que les lignes `[WifiLink]` et
-  Bluetooth voisines aident à expliquer.
+### Fixed
 
-### Corrigé
-
-- Android Auto qui s'affichait tout seul à l'ouverture de la voiture, puis repartait au bout de 4 secondes : il
-  fallait le rouvrir à la main. L'iDrive n'exécute aucune demande d'écran d'une appli tant qu'une de ses propres
-  fenêtres est au-dessus, et voiture ouverte mais pas démarrée, cela peut durer jusqu'à l'appui d'une touche.
-  Depuis la 0.9.4 l'appli retirait alors Android Auto. Maintenant le service le garde en retrait à la connexion,
-  le temps que l'appli place l'iDrive sur sa page. Si l'iDrive refuse, l'appli ouvre sa propre fenêtre, vide, ce
-  que l'iDrive permet à une appli pour passer devant, demande sa page dessous, la referme, et Android Auto
-  s'affiche : 2 secondes en tout. Si même cela est refusé, Android Auto s'affiche quand même et y reste, et
-  l'appli redemande sa page chaque seconde ; d'ici là la molette agit aussi sur l'écran de l'iDrive caché
-  dessous. Change l'appli de l'iDrive : redémarrage de l'unité après l'installation.
-- Android Auto qui refusait de démarrer pendant tout un trajet, avec la ligne `UDP 127.0.0.1:52790 already taken`
-  dans le journal du service. L'appli de l'iDrive et le service se parlaient par un port réseau local, pris dans la
-  plage que l'unité distribue au hasard à ses propres programmes : à certains allumages, un autre programme recevait
-  ce port, et le service croyait à tort qu'un autre service tournait déjà. Ils se parlent maintenant par un socket
-  Unix au nom abstrait, sans port : rien qu'un autre programme puisse recevoir par hasard. Défaut présent depuis la
-  0.10.0, vu une fois sur la voiture de référence. Change l'appli de l'iDrive : redémarrage de l'unité après
-  l'installation. Essayé en voiture.
-- Molette muette sur une voiture à l'ancien contrôleur (BMW i3) : le service savait décoder ses messages (C10, C20)
-  mais ne les demandait jamais, donc la voiture ne les lui donnait pas. Il les demande maintenant quand la molette
-  ne répond pas dans le protocole de la G20 au bout de 2 secondes. Une voiture qui répond, comme la G20, ne reçoit
-  rien de plus, et un seul protocole est gardé par voiture. Signalé par kedzior12
-  ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)), qui l'a essayé sur son i3 : rotation, appui et
-  inclinaison arrivent dans Android Auto.
+- Android Auto appearing by itself when the car was unlocked, then disappearing after 4 seconds: it had to be
+  reopened manually. iDrive does not execute an app's screen requests while one of its own windows is on top, and
+  with the car unlocked but not started, that can last until a button is pressed. Since 0.9.4 the app then removed
+  Android Auto. Now the service keeps it in the background on connection while the app puts iDrive on its page. If
+  iDrive refuses, the app opens its own blank window, which iDrive allows an app to do to come to the front, requests
+  its page underneath, closes the window, and Android Auto appears: 2 seconds in all. If even that is refused, Android
+  Auto still appears and stays on screen, and the app requests its page again every second; until then the controller
+  also operates the hidden iDrive screen underneath. Changes the iDrive app: restart the unit after installation.
+- Android Auto refusing to start for an entire journey, with `UDP 127.0.0.1:52790 already taken` in the service log.
+  The iDrive app and service communicated over a local network port in the range the unit randomly assigns to its
+  own programs: on some startups another program received that port, and the service wrongly believed another service
+  was already running. They now communicate over an abstract Unix socket, without a port that another program could
+  receive by chance. Present since 0.10.0, seen once on the reference car. Changes the iDrive app: restart the unit
+  after installation. Tried in a car.
+- Unresponsive controller on a car with the older controller (BMW i3): the service could decode its messages (C10,
+  C20) but never requested them, so the car did not send them. It now requests them when the controller does not
+  respond using the G20 protocol within 2 seconds. A responding car, like the G20, receives nothing extra, and only
+  one protocol is kept per car. Reported by kedzior12
+  ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)), who tried it on an i3: rotation, press and
+  tilt reach Android Auto.
 
 ## [0.12.0-rc.2] - 2026-11-11 · PC
 
-Version candidate, **testée sur PC seulement** : à essayer en voiture. Elle change l'appli de l'iDrive : installée
-par-dessus la 0.12.0-rc.1, elle demande un redémarrage de l'unité.
+Release candidate, **tested on PC only**: to be tried in a car. It changes the iDrive app: when installed over
+0.12.0-rc.1, it requires a head unit restart.
 
-### Ajouté
+### Added
 
-- Menu de l'iDrive : la case **Câble USB au lieu du sans-fil** choisit le mode, sans PC ni SSH. Elle pose ou retire
-  le fichier `usb` ; si Android Auto tourne, il s'arrête puis redémarre dans le nouveau mode. Le mode n'est jamais
-  déduit de ce qui est branché : un téléphone mis en charge par un passager ne change rien. Une ligne d'aide
-  rappelle que le son reste en Bluetooth. [Détails](docs/USB.md). Testé sur PC.
-- Journaux : la qualité du Wi-Fi avec le téléphone, une ligne `[WifiLink]` à la connexion puis toutes les 10 secondes
-  (fréquence, signal, débits, trames réémises et perdues, temps d'aller-retour). Lecture seule, journaux activés
-  seulement, rien en mode USB. [Lire ces lignes](docs/MAINTENANCE.md#qualité-du-wi-fi). Testé sur PC.
+- iDrive menu: the **USB cable instead of wireless** checkbox selects the mode without a PC or SSH. It creates or
+  removes the `usb` file; if Android Auto is running, it stops and restarts in the new mode. The mode is never
+  inferred from what is plugged in: a passenger charging a phone changes nothing. A help line reminds users that audio
+  remains on Bluetooth. [Details](docs/USB.md). Tested on PC.
+- Logs: Wi-Fi quality with the phone, a `[WifiLink]` line at connection and every 10 seconds thereafter (frequency,
+  signal, rates, retransmitted and lost frames, round-trip time). Read-only, only when logging is enabled, nothing
+  in USB mode. [Reading these lines](docs/MAINTENANCE.md#qualité-du-wi-fi). Tested on PC.
 
-### Modifié
+### Changed
 
-- Installation : le numéro de version ne s'écrit plus que deux fois (commande `scp` et ligne `V=`), au lieu d'être
-  répété dans chaque commande ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)).
-- Feuille de route : le câble USB n'est plus « hors périmètre », ses essais restants y sont listés, et le premier
-  rapport de compatibilité d'une autre voiture y est noté ([#17](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/17)).
+- Installation: the version number is now written only twice (the `scp` command and the `V=` line), instead of
+  repeated in every command ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)).
+- Roadmap: USB cable is no longer "out of scope"; its remaining tests are listed, and the first compatibility report
+  from another car is recorded ([#17](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/17)).
 
-## [0.12.0-rc.1] - 2026-11-11 · voiture
+## [0.12.0-rc.1] - 2026-11-11 · car
 
-Version candidate, **essayée en voiture** sur une BMW G20 : Android Auto démarre en sans-fil comme par câble USB.
-Restent à confirmer par câble : la tenue sur un long trajet, le débranchement en cours de route, et d'autres
-téléphones et voitures. Les changements de la 0.11.0-rc.1 sont inclus ; la 0.11.0 ne sortira pas à part.
+Release candidate, **tried in a BMW G20**: Android Auto starts wirelessly and by USB cable. Still to confirm by cable:
+reliability on a long journey, unplugging while on the road, and other phones and cars. The 0.11.0-rc.1 changes are
+included; 0.11.0 will not be released separately.
 
-### Ajouté
+### Added
 
-- Android Auto par câble USB, expérimental et facultatif : avec le fichier `/var/local/data/AA/usb`, le service
-  attend un téléphone Android sur les prises USB de la voiture au lieu de préparer le Bluetooth et le Wi-Fi. Sans ce
-  fichier, rien ne change : Android Auto reste sans fil. Le son reste sur le Bluetooth de la voiture.
-  [Activation et limites](docs/USB.md). Idée, premiers essais en voiture et observations sur le service USB de BMW :
-  [@wowDaiver](https://github.com/wowDaiver) ([#18](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/18)). Essayé en voiture.
-- Nouvelle écriture vers un appareil de la voiture : les requêtes du mode accessoire (AOA 51, 52, 53) et une
-  réinitialisation USB, envoyées seulement à un téléphone Android branché, et seulement en mode USB. Aucune interface
-  USB n'est prise à un pilote ou à un programme BMW.
+- Experimental, optional Android Auto over USB: with `/var/local/data/AA/usb`, the service waits for an Android
+  phone on the car's USB ports instead of preparing Bluetooth and Wi-Fi. Without this file, nothing changes: Android
+  Auto remains wireless. Audio stays on the car's Bluetooth. [Enabling and limitations](docs/USB.md). Idea, first car
+  tests and observations on BMW's USB service: [@wowDaiver](https://github.com/wowDaiver)
+  ([#18](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/18)). Tried in a car.
+- New writes to a device in the car: accessory mode requests (AOA 51, 52, 53) and a USB reset, sent only to a
+  connected Android phone and only in USB mode. No USB interface is taken from a BMW driver or program.
 
 ## [0.11.0-rc.1] - 2026-11-10 · PC
 
-Version candidate, **testée sur PC seulement** : à essayer en voiture avant la 0.11.0. Installée par-dessus la 0.10.0,
-elle demande un redémarrage de l'unité.
+Release candidate, **tested on PC only**: to be tried in a car before 0.11.0. When installed over 0.10.0, it requires
+a head unit restart.
 
-### Corrigé
+### Fixed
 
-- Page vide de l'iDrive : ses délais (1, 3, 10 et 15 s) ne dépendent plus de l'heure de la voiture, que le GPS peut
-  remettre à l'heure en roulant ([#2](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/2)). Testé sur PC.
-- Marche arrière : la page vide n'est plus redemandée par-dessus la caméra de recul quand celle-ci prend la main avant
-  qu'Android Auto s'écarte ([#3](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/3)). Testé sur PC.
+- iDrive blank page: its delays (1, 3, 10 and 15 s) no longer depend on the car's clock, which GPS can reset while
+  driving ([#2](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/2)). Tested on PC.
+- Reverse: the blank page is no longer requested over the reversing camera when the camera takes over before Android
+  Auto moves aside ([#3](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/3)). Tested on PC.
 
-### Modifié
+### Changed
 
-- Sans fichier `vehicle`, le téléphone voit une BMW « iDrive » au lieu d'une « M340i », le modèle de la voiture d'essai
-  ([#8](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/8)). Le fichier `vehicle` donne le vrai modèle. Testé sur PC.
-- Le superviseur `evo-trial` s'appelle maintenant `aa-supervisor` ([#7](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/7)) :
-  son programme est `/opt/aa/aa-supervisor`, et l'option `--trial-seconds` du service devient `--limit-seconds`.
-  L'étape 3 de l'installation retire l'ancien programme. Testé sur PC.
-- Le service annonce au téléphone la version du projet (fichier `VERSION`) comme version logicielle de l'unité, au lieu
-  de la valeur fixe `1.3.33` ([#9](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/9)). Testé sur PC.
-- Origine des données venues d'ailleurs (certificat Android Auto, description du DHU de Google, images d'attente,
-  relevés de la voiture) notée dans les fichiers et dans la licence. Les programmes sont inchangés.
+- Without a `vehicle` file, the phone sees a BMW "iDrive" instead of an "M340i", the test car's model
+  ([#8](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/8)). The `vehicle` file supplies the actual model.
+  Tested on PC.
+- The `evo-trial` supervisor is now called `aa-supervisor`
+  ([#7](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/7)): its program is `/opt/aa/aa-supervisor`,
+  and the service's `--trial-seconds` option becomes `--limit-seconds`. Installation step 3 removes the old program.
+  Tested on PC.
+- The service announces the project version (`VERSION` file) to the phone as the head unit's software version,
+  instead of the fixed value `1.3.33` ([#9](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/9)).
+  Tested on PC.
+- Origins of external data (Android Auto certificate, Google's DHU description, waiting images, car captures) recorded
+  in the files and licence. The programs are unchanged.
 
-## [0.10.0] - 2026-11-10 · voiture
+## [0.10.0] - 2026-11-10 · car
 
-Première version publique. Essayée sur une BMW G20 de 2019, logiciel iDrive `202111011321`.
+First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
 
-### Ajouté
+### Added
 
-- **Android Auto sans fil** dans l'iDrive : le téléphone s'appaire en Bluetooth, puis rejoint le Wi-Fi de la voiture.
-- **Appli iDrive** : ligne *Android Auto* du menu Media, avec Démarrer, Arrêter, démarrage automatique et aide. Android
-  Auto lancé automatiquement reste à l'écran, molette sans effet sur l'iDrive.
-- **Commandes d'origine** : molette, touches (NAV et MEDIA ouvrent les applis d'Android Auto), tactile, boutons du
-  volant, bouton vocal vers l'Assistant, micro de la voiture.
-- **GPS de la voiture** transmis au téléphone, jour et nuit, modes de conduite, caméra de recul, pastille du volume.
-- **Guidage sur le compteur et la tête haute** : flèche, distance, rue, sortie de rond-point.
-- **Contrôle de compatibilité** sans rien modifier (`evo-trial --compat`) et **procédure d'installation** par SSH
-  ([docs/INSTALLATION.md](docs/INSTALLATION.md)), avec archive `entry-aad-X.Y.Z-armhf.tar` et empreintes.
-- **Garde-fous** : l'appli se met en retrait si l'iDrive plante plusieurs fois après l'avoir chargée ; le Bluetooth est
-  rendu à l'iDrive à l'arrêt.
-- **Tests** : chaque octet envoyé au téléphone et au compteur est comparé à un relevé figé, sur PC et sous QEMU.
+- **Wireless Android Auto** in iDrive: the phone pairs over Bluetooth, then joins the car's Wi-Fi.
+- **iDrive app**: an *Android Auto* entry in the Media menu, with Start, Stop, automatic start and help.
+  Automatically started Android Auto stays on screen, with the controller having no effect on iDrive.
+- **Original controls**: controller, buttons (NAV and MEDIA open Android Auto apps), touch, steering wheel buttons,
+  voice button for the Assistant, car microphone.
+- **Car GPS** sent to the phone, day and night, driving modes, reversing camera, volume overlay.
+- **Guidance on the cluster and head-up display**: arrow, distance, street, roundabout exit.
+- **Compatibility check** without modifying anything (`evo-trial --compat`) and **installation procedure** over SSH
+  ([docs/INSTALLATION.md](docs/INSTALLATION.md)), with `entry-aad-X.Y.Z-armhf.tar` archive and checksums.
+- **Safeguards**: the app moves aside if iDrive crashes several times after loading it; Bluetooth is returned to
+  iDrive on shutdown.
+- **Tests**: every byte sent to the phone and cluster is compared with a fixed capture, on PC and under QEMU.
 
-### Limites
+### Limitations
 
-- Essayée sur une seule voiture. La procédure d'installation a été répétée avec la BusyBox de la voiture sous QEMU, pas
-  encore suivie sur une voiture.
-- Voir les [limites connues](ROADMAP.md#limites-connues).
+- Tried in only one car. The installation procedure was rehearsed with the car's BusyBox under QEMU, but has not yet
+  been followed in a car.
+- See the [known limitations](ROADMAP.md#limites-connues).
 
-[Non publié]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v0.13.0-rc.10...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v0.13.0-rc.10...HEAD
 [0.13.0-rc.10]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.10
 [0.13.0-rc.9]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.9
 [0.13.0-rc.8]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.8

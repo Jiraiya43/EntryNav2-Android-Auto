@@ -1,48 +1,52 @@
 # Installation
 
-[English](INSTALLATION.en.md) · Français
+English · [Français](INSTALLATION.fr.md)
 
-L'installation se fait à la main, par SSH, en quelques commandes. Rien n'est remplacé : deux dossiers sont ajoutés au
-système de l'unité, qui ne passe en écriture que le temps de la copie. Chaque étape a été répétée avec la BusyBox de la
-voiture.
+> [!NOTE]
+> The menu entries are given as iDrive shows them in English. A French translation is in
+> [INSTALLATION.fr.md](INSTALLATION.fr.md), with the same commands (a test checks it).
+
+Installation is done by hand, over SSH, in a few commands. Nothing is replaced: two folders are added to the head
+unit's system, which is writable only while they are copied. Every step was rehearsed with the car's BusyBox.
 
 > [!CAUTION]
-> Voiture à l'arrêt, contact mis, pendant toute l'opération. Ne pas couper le contact pendant que le système est en
-> écriture (étape 3). En cas de doute, un redémarrage de l'unité remet le système en lecture seule.
+> Car parked, ignition on, for the whole procedure. Do not switch the ignition off while the system is writable
+> (step 3). When in doubt, restarting the head unit puts the system back to read-only.
 
-## Il faut
+## You need
 
-- Une unité **EntryNav2** compatible ([compatibilité](COMPATIBILITE.md)).
-- Un PC avec un client SSH : Windows 10 ou 11 (client OpenSSH intégré), Linux ou macOS.
-- Un **câble ENET** entre la prise OBD de la voiture et le PC. La carte réseau du PC reste en adressage automatique.
-- Le **mot de passe root** de l'unité. Il n'est pas fourni avec ce projet.
-- L'archive `entrynav2-android-auto-<version>-armhf.tar` d'une [version publiée](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases),
-  dont l'empreinte SHA-256 correspond au fichier `.sha256` publié à côté, ou fabriquée par `tools/package_release.py`
-  ([compiler](../README.fr.md#compiler)). Jusqu'à la 0.12.0-rc.6, l'archive et son dossier s'appelaient
-  `entry-aad-<version>` : pour ces versions, remplacer `entrynav2-android-auto` par `entry-aad` dans les commandes.
+- A compatible **EntryNav2** head unit ([compatibility](COMPATIBILITE.md), in French).
+- A PC with an SSH client: Windows 10 or 11 (built-in OpenSSH client), Linux or macOS.
+- An **ENET cable** between the car's OBD socket and the PC. The PC's network adapter stays on automatic addressing.
+- The head unit's **root password**. It is not provided with this project.
+- The archive `entrynav2-android-auto-<version>-armhf.tar` of a
+  [published version](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases), whose SHA-256 matches the
+  `.sha256` file published next to it, or one made by `tools/package_release.py`
+  ([building](../README.md#building-from-source)). Up to 0.12.0-rc.6, the archive and its folder were called
+  `entry-aad-<version>`: for those versions, replace `entrynav2-android-auto` with `entry-aad` in the commands.
 
-Le numéro de version ne s'écrit que deux fois : dans la commande `scp` de l'étape 1 et sur la ligne `V=` de l'étape 2.
-Y mettre celui de l'archive téléchargée. `169.254.1.0` est l'adresse de la voiture de référence sur le câble ENET : la
-remplacer par celle de l'unité si elle diffère.
+The version number is written only twice: in the `scp` command of step 1 and on the `V=` line of step 2. Put the one
+of the archive you downloaded. `169.254.1.0` is the reference car's address on the ENET cable: replace it with your
+head unit's if it differs.
 
-Cette page décrit la version en cours. Chaque archive contient sa propre `INSTALLATION.md` : pour une version plus
-ancienne, suivre celle de l'archive (dans la 0.10.0, le superviseur s'appelle `evo-trial` et non `aa-supervisor`).
+This page describes the current version. Each archive holds its own `INSTALLATION.md`: for an older version, follow
+the one in its archive (in 0.10.0, the supervisor is called `evo-trial`, not `aa-supervisor`).
 
-## 1. Copier l'archive dans la voiture
+## 1. Copy the archive to the car
 
-Depuis le PC, dans le dossier de l'archive :
+From the PC, in the archive's folder:
 
 ```sh
 scp entrynav2-android-auto-0.13.0-rc.19-armhf.tar root@169.254.1.0:/tmp/
 ssh root@169.254.1.0
 ```
 
-Toutes les commandes suivantes se tapent dans cette session SSH, sur la voiture. `/tmp` est en mémoire : rien n'est
-encore écrit sur la mémoire flash.
+All the following commands are typed in that SSH session, on the car. `/tmp` is in memory: nothing is written to the
+flash memory yet.
 
-## 2. Contrôler la voiture
+## 2. Check the car
 
-Rien n'est modifié pendant cette étape.
+Nothing is changed during this step.
 
 ```sh
 V=0.13.0-rc.19
@@ -52,11 +56,11 @@ head -n 1 /etc/version
 df -k /
 ```
 
-La ligne `V=` vaut pour toute la session SSH, étape 3 comprise : après une reconnexion, la retaper.
+The `V=` line holds for the whole SSH session, step 3 included: after reconnecting, type it again.
 
-Chaque fichier doit répondre `OK`, et il faut au moins 16 Mo libres (colonne `Available`, en Ko). Ensuite, le chargeur de
-l'unité vérifie que chaque bibliothèque et chaque fonction utilisée existe, sans rien exécuter, puis `aa-supervisor --compat`
-répète à blanc le démarrage d'Android Auto :
+Every file must answer `OK`, and at least 16 MB must be free (`Available` column, in KB). Then the head unit's loader
+checks that every library and every function used exists, without running anything, and `aa-supervisor --compat`
+rehearses the start of Android Auto:
 
 ```sh
 L=/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib
@@ -68,20 +72,20 @@ LD_LIBRARY_PATH=$L XDG_RUNTIME_DIR=/run/system/0 WAYLAND_DISPLAY=wayland-0 HOME=
     busybox timeout -t 60 ./opt/aa/aa-supervisor --compat
 ```
 
-- La boucle ne doit **rien** afficher : chaque ligne montre une fonction ou une bibliothèque absente de cette voiture.
-- `aa-supervisor --compat` répond une ligne par point : `@ok|…` réussi, `@warn|…` douteux, `@block|…` **bloquant**. Une seule
-  ligne `@block` : ne pas installer. Le sens de chaque point est dans [compatibilité](COMPATIBILITE.md).
-- Exception : un `@block` sur `alps`, `uuid` ou `spp` (détail `wireless only`) n'empêche que le sans-fil. L'installation
-  reste possible en mode [USB](USB.md), à choisir avant le premier *Démarrer*.
+- The loop must print **nothing**: each line shows a function or a library this car does not have.
+- `aa-supervisor --compat` answers one line per point: `@ok|…` passed, `@warn|…` doubtful, `@block|…` **blocking**. A
+  single `@block` line: do not install. What each point means is in [compatibility](COMPATIBILITE.md) (in French).
+- Exception: a `@block` on `alps`, `uuid` or `spp` (detail `wireless only`) only prevents wireless. Installing is still
+  possible in [USB](USB.md) mode (in French), to choose before the first *Start Android Auto*.
 
-Ce résultat, avec la première ligne de `/etc/version`, fait un bon
-[rapport de compatibilité](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) pour une voiture pas encore listée.
+That result, with the first line of `/etc/version`, makes a good
+[compatibility report](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) for a car not listed yet.
 
-## 3. Installer
+## 3. Install
 
-Si une version précédente tourne, l'arrêter d'abord depuis son menu de l'iDrive (*Arrêter*). Noter aussi si
-`/opt/hmi/data/ro/Plugins` existe déjà (`ls -d /opt/hmi/data/ro/Plugins`) : sinon l'installation le crée, et seule la
-désinstallation d'une unité où il n'existait pas avant pourra le retirer.
+If an earlier version is running, stop it first from its iDrive menu (*Stop Android Auto*). Also note whether
+`/opt/hmi/data/ro/Plugins` already exists (`ls -d /opt/hmi/data/ro/Plugins`): if not, the installation creates it, and
+only the uninstallation of a head unit where it did not exist before may remove it.
 
 ```sh
 mount -o remount,rw /
@@ -96,124 +100,121 @@ mount -o remount,ro /
 cd / && md5sum -c /tmp/entrynav2-android-auto-$V/MD5SUMS
 ```
 
-- `rm -f` avant la copie : l'iDrive garde l'ancienne appli en mémoire jusqu'à son redémarrage, et un fichier effacé puis
-  recopié n'est jamais réécrit sous ses pieds.
-- Le fichier `.installed-by-entryaad` marque chaque dossier comme ajouté par ce projet.
-- Le dernier `md5sum -c` relit les fichiers installés : chacun doit répondre `OK`.
-- Si `mount -o remount,ro /` échoue, le redémarrage qui suit remet le système en lecture seule.
+- `rm -f` before copying: iDrive keeps the old app in memory until it restarts, and a file deleted then copied again
+  is never rewritten under its feet.
+- The `.installed-by-entryaad` file marks each folder as added by this project.
+- The last `md5sum -c` reads the installed files back: each must answer `OK`.
+- If `mount -o remount,ro /` fails, the restart that follows puts the system back to read-only.
 
-Facultatif, la voiture annoncée au téléphone : le modèle et l'année qu'il affiche, et le carburant. Sans ce fichier,
-il affiche la série codée dans la voiture (par exemple « G20 » ou « F56 », « iDrive » si le codage ne la dit pas), 2019
-et essence : l'unité ne connaît pas le nom du modèle. La marque, BMW ou MINI, vient du codage de l'iDrive et ne se
-règle pas ici. Le côté du conducteur, pour lequel Android Auto dispose son écran, vient
-aussi du codage de la voiture (voir plus bas pour l'imposer).
+Optional, the car told to the phone: the model and year it shows, and the fuel. Without this file, it shows the series
+coded in the car (for instance "G20" or "F56", "iDrive" if the coding does not say), 2019 and petrol: the head unit
+does not know the model's name. The brand, BMW or MINI, comes from iDrive's coding and is not set here. The driver's
+side, for which Android Auto lays out its screen, also comes from the car's coding (see below to force it).
 
-Remplacer `MODELE` et `ANNEE` par ceux de la voiture (par exemple `320d` et `2020`, ou `Cooper S` et `2019`) ;
-24 caractères au plus pour le modèle : lettres sans accent, chiffres, espaces, `-`, `.` et `_`. Remplacer `CARBURANT`
-par `petrol` (essence) ou `diesel` ; une autre valeur garde l'essence.
+Replace `MODELE` and `ANNEE` with the car's model and year (for instance `320d` and `2020`, or `Cooper S` and `2019`);
+24 characters at most for the model: unaccented letters, digits, spaces, `-`, `.` and `_`. Replace `CARBURANT` with
+`petrol` or `diesel`; any other value keeps petrol.
 
 ```sh
 mkdir -p /var/local/data/AA && printf 'model=MODELE\nyear=ANNEE\nfuel=CARBURANT\n' > /var/local/data/AA/vehicle
 ```
 
-Si le journal du service dit `driver side not read` (codage illisible) ou annonce le mauvais côté, une ligne
-`side=left` (volant à gauche) ou `side=right` (volant à droite) ajoutée à ce fichier l'emporte sur le codage.
+If the service log says `driver side not read` (coding unreadable) or reports the wrong side, a `side=left` (left-hand
+drive) or `side=right` (right-hand drive) line added to this file wins over the coding.
 
-Puis redémarrer l'unité :
+Then restart the head unit:
 
 ```sh
 rm -rf /tmp/entrynav2-android-auto-$V /tmp/entrynav2-android-auto-$V-armhf.tar
 reboot
 ```
 
-## 4. Premier lancement
+## 4. First start
 
-Sur l'iDrive : *Media*, puis *Android Auto*, puis *Démarrer*. La première fois, appairer le téléphone à la voiture en
-Bluetooth s'il ne l'est pas déjà, et accepter la voiture sur le téléphone : Android Auto rejoint ensuite le Wi-Fi de la
-voiture tout seul. La case *Démarrage automatique* du menu lance Android Auto avec l'iDrive.
+On iDrive: *Media*, then *Android Auto*, then *Start Android Auto*. The first time, pair the phone with the car over
+Bluetooth if it is not paired yet, and accept the car on the phone: Android Auto then joins the car's Wi-Fi by
+itself. The menu's *Start automatically* box starts Android Auto with iDrive.
 
-Android Auto peut aussi passer par un câble USB : cocher *Câble USB au lieu du sans-fil* dans le même menu, voir
-[USB](USB.md).
+Android Auto can also use a USB cable: tick *USB cable instead of wireless* in the same menu, see [USB](USB.md) (in
+French).
 
-Si la position bouge toute seule dans Android Auto quand la voiture est arrêtée, cocher *Utiliser le GPS du téléphone* :
-le téléphone garde alors son propre GPS au lieu de celui de la voiture. C'est aussi le bon choix pour une voiture sans
-navigation BMW d'usine, qui peut ne pas avoir d'antenne GPS.
+If the position moves by itself in Android Auto while the car is stopped, tick *Use the phone's GPS*: the phone then
+keeps its own GPS instead of the car's. It is also the right choice for a car without BMW's factory navigation, which may
+have no GPS antenna.
 
-## Mettre à jour
+## Updating
 
-### Par clé USB, sans PC
+### From a USB stick, without a PC
 
-Une installation dont le menu Android Auto a la ligne *Mettre à jour par clé USB* (depuis la 0.13.0-rc.10) se met
-à jour depuis l'archive d'une version publiée, sans PC ni SSH. Voiture à l'arrêt, contact mis.
+An installation whose Android Auto menu has the *Update from USB stick* row (from 0.13.0-rc.10) updates from the
+archive of a published version, without a PC or SSH. Car parked, ignition on.
 
-1. Télécharger l'archive `entrynav2-android-auto-<version>-armhf.tar` d'une
-   [version publiée](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases) et la copier **telle quelle**, sans
-   l'extraire, à la racine d'une clé USB (FAT32, exFAT ou NTFS). Le nom peut changer un peu (« (1) » ajouté par le
-   navigateur), mais doit commencer par `entrynav2-android-auto-` et finir par `.tar`. S'il y a plusieurs archives sur
-   la clé, la plus récente qui est valide est prise.
-2. Brancher la clé, puis *Media*, *Android Auto*, et dans le menu *Mettre à jour par clé USB*. La ligne affiche
-   *Lecture de la clé USB...* et vérifie tout sans rien installer (seul son rapport est écrit, voir plus bas) : la
-   signature de l'archive, l'empreinte de chaque fichier, que chaque programme est bien fait pour cette unité (ARM,
-   chargeur de la voiture, fichier entier), et, par le chargeur de l'unité comme à l'étape 2, que chaque bibliothèque
-   et chaque fonction des nouveaux programmes existe sur cette voiture.
-3. La ligne dit alors ce qu'un second appui installe : *Installer la mise à jour*, *Installer la version antérieure*
-   (plus ancienne que celle installée) ou *Réinstaller cette version* (les fichiers de la voiture ne sont plus ceux de
-   cette version). Appuyer de nouveau dans les 30 secondes : c'est exactement l'archive vérifiée qui est installée,
-   même si une autre est ajoutée sur la clé entre-temps. Jamais pendant un appel ni en marche arrière : le redémarrage
-   couperait l'appel ou la caméra.
-4. Android Auto s'arrête s'il tourne. La ligne affiche *Installation, laisser le contact* pendant quelques secondes,
-   puis *Installée : redémarrage iDrive* : l'unité redémarre d'elle-même et revient avec la nouvelle version. Les
-   réglages de `/var/local/data/AA` sont gardés. Si l'installation est refusée sans rien avoir changé, Android Auto,
-   arrêté pour elle, repart.
+1. Download the archive `entrynav2-android-auto-<version>-armhf.tar` of a
+   [published version](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases) and copy it **as is**, without
+   extracting it, to the root of a USB stick (FAT32, exFAT or NTFS). The name may change a little ("(1)" added by the
+   browser), but must start with `entrynav2-android-auto-` and end with `.tar`. With several archives on the stick,
+   the most recent valid one is taken.
+2. Plug the stick in, then *Media*, *Android Auto*, and *Update from USB stick* in the menu. The row shows *Reading
+   the USB stick...* and checks everything without installing anything (only its report is written, see below): the
+   archive's signature, each file's checksum, that each program is made for this head unit (ARM, the car's loader,
+   whole file), and, through the head unit's loader as in step 2, that every library and every function of the new
+   programs exists on this car.
+3. The row then says what a second press installs: *Install the update*, *Install the older version* (older than the
+   installed one) or *Reinstall this version* (the car's files are no longer those of this version). Press again
+   within 30 seconds: exactly the checked archive is installed, even if another one is added to the stick meanwhile.
+   Never during a call or in reverse: the restart would cut the call or the camera.
+4. Android Auto stops if it is running. The row shows *Installing: keep ignition on* for a few seconds, then
+   *Installed: iDrive restarting*: the head unit restarts by itself and comes back with the new version. The settings
+   in `/var/local/data/AA` are kept. If the installation is refused without having changed anything, Android Auto,
+   stopped for it, starts again.
 
-| La ligne dit | Sens |
+| The row says | Meaning |
 |---|---|
-| *Déjà à jour* | La voiture a exactement les fichiers de l'archive. |
-| *Aucune clé USB trouvée*, *Aucune mise à jour sur la clé* | Pas de clé, ou pas d'archive `entrynav2-android-auto-…-armhf.tar` à sa racine. |
-| *Mise à jour non valide* | Archive abîmée, plus ancienne que la mise à jour par clé USB, ou pas signée par le projet (voir plus bas). |
-| *Mise à jour incompatible* | Un nouveau programme n'est pas fait pour cette unité, ou le chargeur de l'unité ne trouve pas une bibliothèque ou une fonction dont il a besoin : rien n'est installé. |
-| *Échec : rien n'a été modifié* | Refus avant le premier fichier remplacé : manque de place, système qui refuse l'écriture, archive vérifiée retirée de la clé avant le second appui… |
-| *Pas pendant un appel ni en marche AR* | Le redémarrage couperait l'appel ou la caméra : recommencer après. |
-| *Terminer la mise à jour* | Une mise à jour a été coupée pendant l'échange des fichiers et peut se terminer : appuyer de nouveau, la clé n'est pas nécessaire. |
-| *Incomplète : la réinstaller* | Une partie seulement est peut-être en place (coupure, installation interrompue) : refaire la mise à jour avec la clé. Android Auto reste arrêté jusque-là. |
-| *Occupé : réessayer plus tard* | Android Auto ne s'est pas arrêté en 45 s, ou une autre mise à jour tourne. |
-| *Installation non reconnue* | Les dossiers n'ont pas le fichier `.installed-by-entryaad` de l'étape 3 : rien n'est touché. |
-| *Installée : redémarrer l'iDrive* | Installée, mais l'unité n'a pas redémarré d'elle-même au bout d'une minute : maintenir le bouton marche/arrêt de l'iDrive environ 30 secondes. |
+| *Already up to date* | The car has exactly the archive's files. |
+| *No USB stick found*, *No update on the USB stick* | No stick, or no `entrynav2-android-auto-…-armhf.tar` archive at its root. |
+| *Update not valid* | Damaged archive, older than the USB-stick update itself, or not signed by the project (see below). |
+| *Update not for this car* | A new program is not made for this head unit, or the head unit's loader cannot find a library or a function it needs: nothing is installed. |
+| *Update failed: nothing changed* | Refused before the first file was replaced: not enough space, system refusing to write, checked archive removed from the stick before the second press… |
+| *Not during a call or in reverse* | The restart would cut the call or the camera: try again afterwards. |
+| *Finish the update* | An update was cut while the files were being swapped and can be finished: press again, the stick is not needed. |
+| *Incomplete: install it again* | Only part of it may be in place (power cut, interrupted installation): update again with the stick. Android Auto stays stopped until then. |
+| *Busy: try again shortly* | Android Auto did not stop within 45 s, or another update is running. |
+| *Installation not recognised* | The folders lack the `.installed-by-entryaad` file of step 3: nothing is touched. |
+| *Installed: restart the iDrive* | Installed, but the head unit did not restart by itself within a minute: hold iDrive's on/off button for about 30 seconds. |
 
-Chaque passage écrit ce qu'il a trouvé et fait dans `EntryAA-update.txt`, à la racine de la clé quand elle accepte
-l'écriture, et dans `/var/local/data/AA/update-report.txt`, que *Copier les journaux sur clé USB* copie aussi : à
-joindre à un ticket.
+Each run writes what it found and did to `EntryAA-update.txt`, at the root of the stick when it accepts writing, and
+to `/var/local/data/AA/update-report.txt`, which *Copy logs to USB stick* also copies: attach it to an issue.
 
-Ce qui protège la voiture :
+What protects the car:
 
-- Seule une archive signée par le projet est installée : la liste `UPDATE` de l'archive donne l'empreinte SHA-256 de
-  chaque fichier installé, et `UPDATE.sig` la signe (RSA 3072 bits). Une archive fabriquée soi-même
-  (`tools/package_release.py --unsigned`) s'installe par SSH seulement.
-- Rien n'est écrit avant la fin des vérifications, refaites sur l'archive relue au second appui. Les nouveaux fichiers
-  sont d'abord écrits à côté des anciens, relus depuis la mémoire flash et vérifiés ; puis chacun remplace l'ancien
-  d'un coup, par un renommage : chaque fichier est toujours l'ancien ou le nouveau, jamais un mélange des deux.
-- Juste avant les remplacements, la liste signée est gardée sur la partition de données. Si le courant est coupé
-  pendant les remplacements, certains fichiers sont nouveaux et d'autres encore anciens : la mise à jour suivante
-  termine les remplacements, avec ou sans la clé. Coupé avant, l'ancienne version reste entière.
-- Le système passe en écriture au début de l'écriture des fichiers. Il ne peut revenir en lecture seule qu'une fois
-  libérés les fichiers remplacés que l'iDrive garde ouverts (son appli) : il reste donc en écriture jusqu'au
-  redémarrage qui suit, quelques secondes plus tard, et qui le remet en lecture seule.
-- Seuls `/opt/aa` et `/opt/hmi/data/ro/Plugins/EntryAad` sont touchés. Les fichiers que la nouvelle version n'a plus y
-  sont retirés, comme le fait l'étape 3.
+- Only an archive signed by the project is installed: the archive's `UPDATE` list gives the SHA-256 of each installed
+  file, and `UPDATE.sig` signs it (RSA, 3072 bits). A home-made archive (`tools/package_release.py --unsigned`)
+  installs over SSH only.
+- Nothing is written before the checks are over, done again on the archive read back at the second press. The new
+  files are first written next to the old ones, read back from the flash memory and checked; then each replaces the
+  old one at once, by a rename: each file is always the old or the new one, never a mix of both.
+- Just before the replacements, the signed list is kept on the data partition. If the power is cut during the
+  replacements, some files are new and others still old: the next update finishes the replacements, with or without
+  the stick. Cut before, the old version stays whole.
+- The system becomes writable when the files start being written. It can only go back to read-only once the replaced
+  files iDrive keeps open (its app) are released: it therefore stays writable until the restart that follows, a few
+  seconds later, which puts it back to read-only.
+- Only `/opt/aa` and `/opt/hmi/data/ro/Plugins/EntryAad` are touched. The files the new version no longer has are
+  removed there, as step 3 does.
 
-### Par SSH
+### Over SSH
 
-Refaire les étapes 1 à 3 avec la nouvelle archive, après avoir arrêté Android Auto depuis son menu. Les réglages de
-`/var/local/data/AA` sont gardés. L'étape 3 vide `/opt/aa` avant la copie : un programme qui a changé de nom entre
-deux versions (`evo-trial`, devenu `aa-supervisor` après la 0.10.0) ne reste pas sur l'unité. C'est le chemin à suivre
-une fois pour passer d'une version sans la ligne *Mettre à jour par clé USB* à une version qui l'a.
+Do steps 1 to 3 again with the new archive, after stopping Android Auto from its menu. The settings in
+`/var/local/data/AA` are kept. Step 3 empties `/opt/aa` before copying: a program renamed between two versions
+(`evo-trial`, which became `aa-supervisor` after 0.10.0) does not stay on the head unit. This is the way to go once,
+to move from a version without the *Update from USB stick* row to a version that has it.
 
-Si une mise à jour par clé USB avait été coupée avant, son journal est devenu inutile : le retirer pendant l'étape 3,
+If a USB-stick update was cut before, its journal is no longer useful: remove it during step 3,
 `rm -f /var/local/data/AA/update-pending`.
 
-## Désinstaller
+## Uninstalling
 
-Arrêter Android Auto depuis son menu, puis, par SSH :
+Stop Android Auto from its menu, then, over SSH:
 
 ```sh
 mount -o remount,rw /
@@ -224,16 +225,16 @@ rm -rf /var/local/data/AA
 reboot
 ```
 
-Si `/opt/hmi/data/ro/Plugins` n'existait pas avant l'installation et qu'il est vide, `rmdir /opt/hmi/data/ro/Plugins`
-le retire aussi (avant `sync`). Garder `/var/local/data/AA` conserve les réglages pour une prochaine installation.
+If `/opt/hmi/data/ro/Plugins` did not exist before the installation and is empty, `rmdir /opt/hmi/data/ro/Plugins`
+removes it too (before `sync`). Keeping `/var/local/data/AA` keeps the settings for a later installation.
 
-## En cas de souci
+## Troubleshooting
 
-| Symptôme | Que faire |
+| Symptom | What to do |
 |---|---|
-| Pas de ligne Android Auto dans *Media* | Vérifier l'étape 3 (`md5sum -c`), puis redémarrer l'unité : l'iDrive ne lit ses applis qu'au démarrage. |
-| L'iDrive redémarre plusieurs fois juste après l'avoir chargée | L'appli ne se lance plus au troisième essai en 15 minutes et l'iDrive repart sans elle ; elle se relance d'elle-même à un démarrage de l'iDrive 15 minutes plus tard. Pour la réactiver tout de suite après correction : `rm -f /var/local/data/AA/app.disable /var/local/data/AA/app-guard`, puis redémarrer. |
-| Sans fil : le téléphone, appairé à la voiture, ne lance jamais Android Auto | Réappairer le téléphone pendant qu'Android Auto tourne (*Démarrer* d'abord). Un téléphone appairé quand le service ne tournait pas garde une liste des services de la voiture sans Android Auto ([#72](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/72)). |
-| Android Auto ne démarre pas | Cocher *Garder les journaux* dans le menu ([maintenance](MAINTENANCE.md)), reproduire, appuyer sur *Copier les journaux sur clé USB*, puis ouvrir un [ticket](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) avec les journaux. |
-| Le système est resté en écriture | `mount -o remount,ro /`, ou redémarrer l'unité. |
-| L'écran de l'iDrive ne répond plus | Maintenir le bouton marche/arrêt de l'iDrive environ 30 secondes pour redémarrer l'unité. |
+| No Android Auto row in *Media* | Check step 3 (`md5sum -c`), then restart the head unit: iDrive reads its apps only at start. |
+| iDrive restarts several times right after loading it | The app no longer starts at the third try within 15 minutes and iDrive comes back without it; it starts again by itself at an iDrive start 15 minutes later. To enable it at once after a fix: `rm -f /var/local/data/AA/app.disable /var/local/data/AA/app-guard`, then restart. |
+| Wireless: the phone, paired with the car, never starts Android Auto | Pair the phone again while Android Auto is running (*Start Android Auto* first). A phone paired while the service was not running keeps a list of the car's services without Android Auto ([#72](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/72)). |
+| Android Auto does not start | Tick *Keep logs* in the menu ([maintenance](MAINTENANCE.md), in French), reproduce, press *Copy logs to USB stick*, then open an [issue](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) with the logs. |
+| The system stayed writable | `mount -o remount,ro /`, or restart the head unit. |
+| iDrive's screen no longer responds | Hold iDrive's on/off button for about 30 seconds to restart the head unit. |

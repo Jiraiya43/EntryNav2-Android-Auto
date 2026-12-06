@@ -3,13 +3,13 @@ changelog:
   exclude:
     labels: [skip-changelog]
   categories:
-    - title: Nouveautés
+    - title: New features
       labels: [enhancement]
-    - title: Corrections
+    - title: Fixes
       labels: [bug]
-    - title: Compatibilité
+    - title: Compatibility
       labels: [compatibility]
     - title: Documentation
       labels: [documentation]
-    - title: Autres changements
+    - title: Other changes
       labels: ["*"]

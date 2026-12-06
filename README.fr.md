@@ -15,8 +15,8 @@ Sans boîtier, sans remplacer aucun fichier BMW, et mises à jour par clé USB.
 [English](README.md) · Français
 
 [Démarrage rapide](#démarrage-rapide) · [Voitures compatibles](#voitures-compatibles) ·
-[Guide d'installation](docs/INSTALLATION.md) · [Questions fréquentes](#questions-fréquentes) ·
-[Journal des versions](CHANGELOG.md)
+[Guide d'installation](docs/INSTALLATION.fr.md) · [Questions fréquentes](#questions-fréquentes) ·
+[Journal des versions](CHANGELOG.md) (en anglais)
 
 </div>
 
@@ -61,7 +61,7 @@ téléphone, avec retour au GPS du téléphone si besoin.
 **🔄 Mises à jour par clé USB**<br>
 Après la première installation par SSH, les nouvelles versions s'installent depuis une clé USB, par le menu Android
 Auto, sans PC (depuis la 0.13.0-rc.10). Seule une archive signée par le projet est acceptée
-([mettre à jour](docs/INSTALLATION.md#par-clé-usb-sans-pc)).
+([mettre à jour](docs/INSTALLATION.fr.md#par-clé-usb-sans-pc)).
 
 </td>
 </tr>
@@ -88,7 +88,7 @@ désactive l'appli si l'iDrive plante plusieurs fois de suite après l'avoir cha
 1. **Vérifier la voiture.** Il faut une unité EntryNav2, un écran 1280×480, 800×480 ou 1440×540, et le mot de passe
    root : voir [Il faut](#il-faut).
 2. **Télécharger** la dernière archive dans les [versions publiées](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases).
-3. **Installer une fois par SSH**, en suivant le [guide d'installation](docs/INSTALLATION.md). Son étape 2 contrôle la
+3. **Installer une fois par SSH**, en suivant le [guide d'installation](docs/INSTALLATION.fr.md). Son étape 2 contrôle la
    voiture sans rien écrire.
 4. **Démarrer** : sur l'iDrive, *Media*, *Android Auto*, *Démarrer*, puis accepter la voiture sur le téléphone.
 5. **Mettre à jour ensuite par clé USB** : y copier la nouvelle archive, puis *Mettre à jour par clé USB* dans le menu.
@@ -103,8 +103,8 @@ désactive l'appli si l'iDrive plante plusieurs fois de suite après l'avoir cha
 | La suite | la 1.0 : la [feuille de route](ROADMAP.md) dit ce qui reste |
 
 Chaque changement est testé sur PC, et les programmes ARM tournent sous QEMU avec les bibliothèques de la voiture. Seul
-un essai en voiture vaut preuve : le [CHANGELOG](CHANGELOG.md) dit pour chaque version si elle a été essayée en voiture
-ou seulement testée sur PC.
+un essai en voiture vaut preuve : le [journal des versions](CHANGELOG.md) (en anglais) dit pour chaque version si elle a
+été essayée en voiture ou seulement testée sur PC.
 
 ## Voitures compatibles
 
@@ -136,7 +136,7 @@ ce qui aide le plus.
 ## Installer
 
 L'installation est une courte procédure manuelle par SSH, détaillée pas à pas dans
-[docs/INSTALLATION.md](docs/INSTALLATION.md) ([anglais](docs/INSTALLATION.en.md)) :
+[docs/INSTALLATION.fr.md](docs/INSTALLATION.fr.md) ([anglais](docs/INSTALLATION.md)) :
 
 1. Télécharger `entrynav2-android-auto-<version>-armhf.tar` dans les
    [versions publiées](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases) et vérifier son empreinte SHA-256.
@@ -150,7 +150,7 @@ L'installation est une courte procédure manuelle par SSH, détaillée pas à pa
 Ensuite, les versions suivantes s'installent sans PC : l'archive copiée telle quelle sur une clé USB, puis *Mettre à
 jour par clé USB* dans le menu Android Auto. Seule une archive signée par le projet est acceptée, tout est vérifié
 avant d'écrire, et une mise à jour coupée par une panne de courant se termine à la suivante
-([mettre à jour](docs/INSTALLATION.md#mettre-à-jour)).
+([mettre à jour](docs/INSTALLATION.fr.md#mettre-à-jour)).
 
 Réglages et journaux sont dans `/var/local/data/AA` ([docs/MAINTENANCE.md](docs/MAINTENANCE.md)). Désinstaller retire les
 deux dossiers.

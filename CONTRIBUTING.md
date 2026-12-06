@@ -1,109 +1,111 @@
-# Contribuer
+# Contributing
 
-*Contributions in English are welcome too. The project documentation is in French (the installation guide and the
-changelog also exist in English); code, comments and commit scopes are in English. Pull requests are squash-merged: the pull request title (Conventional Commits) becomes the
-commit title, in French; an English title is translated at merge time. No need to rebase or reword your commits.*
+Thanks for your interest! The most useful, in this order:
 
-Merci de votre intérêt ! Le plus utile, par ordre :
+1. **A compatibility report** for another car: the check in the [installation guide](docs/INSTALLATION.md) changes
+   nothing on the car. Open a *Compatibility report* issue with what it prints.
+2. **A bug report**, with the version, the car's iDrive software and, if you can, the logs (*Keep logs*, then *Copy
+   logs to USB stick* in the Android Auto menu).
+3. **A pull request**, ideally after talking about it in an issue. Small pull requests, one change each, are the
+   easiest to review and to try in a car.
 
-1. **Un rapport de compatibilité** d'une autre voiture : le contrôle de l'[installation](docs/INSTALLATION.md) ne
-   modifie rien. Ouvrez un ticket *Compatibility report* avec ce qu'il affiche.
-2. **Un signalement de bug**, avec la version, le logiciel de la voiture et, si possible, les journaux du profil
-   maintenance.
-3. **Une demande de fusion**, idéalement après en avoir parlé dans un ticket.
+The project is in English: code, comments, logs, documentation, commit messages and pull request titles. The iDrive
+menu texts exist in every language the app supports (`hmiapp/make_db.py`). [README.fr.md](README.fr.md) and
+[docs/INSTALLATION.fr.md](docs/INSTALLATION.fr.md) are French translations; [CHANGELOG.fr.md](CHANGELOG.fr.md) is the
+French changelog up to 0.13.0-rc.19, no longer updated.
 
-## Ce qui ne va jamais dans git
+## Never in git
 
-- **Le mot de passe de la voiture.** Rangé dans `.secrets/hu-password.txt` (ignoré par git), `tools/verify_repo.py` le
-  cherche dans chaque commit envoyé pour vérifier qu'il n'a fuité nulle part.
-- **Les fichiers BMW** : la copie du système de la voiture, ses bibliothèques, journaux et captures. Les tests qui en ont
-  besoin les lisent dans `~/entrynav2/rootfs`, hors du dépôt. Seule exception : les quelques relevés courts de
-  `tests/fixtures/`, dont l'origine est notée dans [tests/fixtures/README.md](tests/fixtures/README.md).
-- **Les données personnelles** : numéro de série de la voiture (VIN), adresses Bluetooth et Wi-Fi, positions GPS.
-- **Les programmes compilés.**
+- **The car's password.** Kept in `.secrets/hu-password.txt` (ignored by git); `tools/verify_repo.py` searches every
+  pushed commit for it, to check it never leaked.
+- **BMW files**: the copy of the car's system, its libraries, logs and captures. The tests that need them read them
+  from `~/entrynav2/rootfs`, outside the repository. Only exception: the few short captures in `tests/fixtures/`, whose
+  origin is noted in [tests/fixtures/README.md](tests/fixtures/README.md).
+- **Personal data**: the car's serial number (VIN), Bluetooth and Wi-Fi addresses, GPS positions, street names.
+- **Compiled programs.**
 
-`.gitignore` n'autorise que ce qu'il liste. `tools/verify_repo.py` relit dans git chaque fichier de chaque commit envoyé.
-Après un clone, activer ce contrôle à chaque envoi :
+`.gitignore` only allows what it lists. `tools/verify_repo.py` reads back from git every file of every pushed commit.
+After a clone, turn this check on for every push:
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
-## Sécurité de la voiture
+## The car's safety
 
-- Sans fil par défaut ; par câble USB seulement avec le fichier `usb`, que pose la case du menu : le mode n'est
-  jamais déduit de ce qui est branché. Le Bluetooth est toujours rendu à l'iDrive à l'arrêt.
-- USB : seul un téléphone Android reçoit des requêtes ou une réinitialisation. Jamais d'interface prise à un pilote
-  ou à un programme BMW.
-- Aucun service BMW redémarré tout seul, aucun fichier BMW modifié. Deux dossiers ajoutés, toujours retirables.
-- Toute nouvelle écriture sur le réseau de la voiture est annoncée dans le CHANGELOG et dans la procédure d'installation.
-- Le contrôle de compatibilité n'écrit rien sur la mémoire flash : seulement dans `/tmp`.
-- Ne pas changer `vehicleId` dans `core/sdr_builder.cpp` : le téléphone y range ses réglages pour la voiture.
-  `tests/test_sdr_g20.cpp` fige les octets envoyés au téléphone.
-- Ne jamais régénérer un relevé figé de `tests/fixtures/` pour faire passer un test : `test_session_phone`,
-  `test_wireless_phone` et `test_kombi_golden` comparent chaque octet envoyé au téléphone et au compteur. Un relevé ne
-  change qu'avec un changement de comportement voulu, expliqué dans le commit et le CHANGELOG.
-- Pas de réglage par variable d'environnement : des constantes, des arguments de ligne de commande, quelques fichiers
-  interrupteurs dans `/var/local/data/AA`.
+- Wireless by default; over a USB cable only with the `usb` file, which the menu's box sets: the mode is never guessed
+  from what is plugged in. Bluetooth is always given back to iDrive when the service stops.
+- USB: only an Android phone gets requests or a reset. An interface is never taken from a driver or a BMW program.
+- No BMW service restarted on its own, no BMW file changed. Two folders added, always removable.
+- Any new write to the car or on its network is stated in the pull request, then in the changelog and the installation
+  guide.
+- The compatibility check writes nothing to the flash memory: only to `/tmp`.
+- Don't change `vehicleId` in `core/sdr_builder.cpp`: the phone files its settings for the car under it.
+  `tests/test_sdr_g20.cpp` freezes the bytes sent to the phone.
+- Never regenerate a frozen capture in `tests/fixtures/` to make a test pass: `test_session_phone`,
+  `test_wireless_phone` and `test_kombi_golden` compare every byte sent to the phone and to the cluster. A capture only
+  changes with a wanted change of behaviour, explained in the commit.
+- No setting through environment variables: constants, command-line arguments, a few switch files in
+  `/var/local/data/AA`.
+- No new diagnostic log lines: reuse an existing line when something must be said.
 
-## Dire ce qui est prouvé
+## Say what is proven
 
-Distinguer toujours « essayé en voiture » de « testé sur PC ». Rien n'est validé tant qu'une voiture ne l'a pas montré.
-Le CHANGELOG et la ROADMAP suivent cette règle, les demandes de fusion aussi.
+Always tell "tried in a car" from "tested on PC". Nothing is validated until a car has shown it. The changelog and the
+roadmap follow this rule, and so do pull requests.
 
-Toute commande destinée à la voiture se teste d'abord avec la BusyBox 1.21 de la voiture sous QEMU : pas de
-`ip neigh`, pas de `netstat -p`, pas de classes de caractères dans `tr`, et les processus d'une session SSH meurent à sa
-fermeture.
+Any command meant for the car is first tested with the car's BusyBox 1.21 under QEMU: no `ip neigh`, no
+`netstat -p`, no character classes in `tr`, and the processes of an SSH session die when it closes.
 
 ## Tests
 
-| Niveau | Commande | Il faut |
+| Level | Command | Needs |
 |---|---|---|
-| PC, comme la CI | `make check` | `g++`, `libssl-dev`, `libdbus-1-dev`, `protobuf-compiler`, `python3-protobuf`, clang-format 18.1.8 et ruff 0.6.9 (`pip install -r requirements-dev.txt`) |
-| PC, mémoire et UB | `make test-host-sanitizers` | `g++` avec ASan/UBSan, `libssl-dev` ; tests des trames et de la session, détection des fuites active |
-| ARM | `bash toolchain/tc.sh make -j4 all hmiapp test-arm-all` | Docker, la copie du système de la voiture |
-| ARM sous QEMU | `python3 -I tests/run_qemu.py` | `qemu-user`, la copie du système |
-| Programmes validés | `make verify_binary verify_wireless` | idem |
-| Procédure d'installation | les commandes de [docs/INSTALLATION.md](docs/INSTALLATION.md), avec la BusyBox de la voiture sous QEMU | idem |
+| PC, like the CI | `make check` | `g++`, `libssl-dev`, `libdbus-1-dev`, `protobuf-compiler`, `python3-protobuf`, clang-format 18.1.8 and ruff 0.6.9 (`pip install -r requirements-dev.txt`) |
+| PC, memory and UB | `make test-host-sanitizers` | `g++` with ASan/UBSan, `libssl-dev`; frame and session tests, leak detection on |
+| ARM | `bash toolchain/tc.sh make -j4 all hmiapp test-arm-all` | Docker, the copy of the car's system |
+| ARM under QEMU | `python3 -I tests/run_qemu.py` | `qemu-user`, the copy of the system |
+| Validated programs | `make verify_binary verify_wireless` | same |
+| Installation procedure | the commands of [docs/INSTALLATION.md](docs/INSTALLATION.md), with the car's BusyBox under QEMU | same |
 
 ## Style
 
-| Langage | Règles | Outil |
+| Language | Rules | Tool |
 |---|---|---|
-| C et C++ | GCC 4.7 en `-std=gnu++0x` (pas de C++14), `.clang-format` | `python tools/format_sources.py` (clang-format 18.1.8) |
-| Python | 3.9 et plus, une fonction `main()`, `pathlib`, pas d'`assert` pour les contrôles | `python tools/format_sources.py`, `ruff check .` (0.6.9) |
-| Shell | POSIX `sh` pour BusyBox 1.21, ASCII, indentation 4 | `shellcheck`, `shfmt -i 4` |
+| C and C++ | GCC 4.7 with `-std=gnu++0x` (no C++14), `.clang-format` | `python tools/format_sources.py` (clang-format 18.1.8) |
+| Python | 3.9 and later, a `main()` function, `pathlib`, no `assert` for checks | `python tools/format_sources.py`, `ruff check .` (0.6.9) |
+| Shell | POSIX `sh` for BusyBox 1.21, ASCII, 4-space indent | `shellcheck`, `shfmt -i 4` |
 
-Commentaires et journaux en anglais, une étiquette par module (`[Video]`, `[KombiNav]`…) ; textes affichés par
-l'iDrive en français. Chaque fichier source commence par :
+One tag per module in the logs (`[Video]`, `[KombiNav]`…). Every source file starts with:
 
 ```cpp
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Une ligne qui dit ce que fait le fichier.
+// One line that says what the file does.
 ```
 
-## Commits et branches
+## Commits, branches and the changelog
 
-- Une branche par sujet, partie de `main` : `fix/…`, `feat/…`, `docs/…`.
-- Messages au format [Conventional Commits](https://www.conventionalcommits.org/fr/) : `type(portée): description` en
-  français, à l'impératif ou au constat, 72 caractères au plus. Types : `feat`, `fix`, `refactor`, `perf`, `test`,
-  `docs`, `build`, `ci`, `chore`. Le corps explique pourquoi.
-- Un commit = un changement cohérent qui compile et passe `make check`.
-- Les demandes de fusion entrent dans `main` par squash : un seul commit, au titre de la demande suivi de `(#N)`.
-  Ce titre suit donc les règles ci-dessus (la CI le vérifie) ; un titre en anglais est mis en français à la fusion.
-  Pas besoin de rebaser ni de réécrire ses commits.
-- Les versions suivent [SemVer](https://semver.org/lang/fr/) et sont marquées par une étiquette `vX.Y.Z`.
+- One branch per topic, from `main`: `fix/…`, `feat/…`, `docs/…`.
+- [Conventional Commits](https://www.conventionalcommits.org/) titles: `type(scope): description`, 72 characters at
+  most (the CI checks pull request titles). Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`,
+  `chore`. The body says why.
+- One commit = one consistent change that builds and passes `make check`.
+- Pull requests are squash-merged into `main`: one commit, titled with the pull request's title followed by `(#N)`.
+  No need to rebase or reword your commits.
+- **Don't edit `CHANGELOG.md`.** The maintainer writes the entry when merging or in the version commit. If your change
+  is visible in the car, say in one sentence in the pull request what changes for the driver.
+- Versions follow [SemVer](https://semver.org/) and are tagged `vX.Y.Z`.
 
-## Publier une version
+## Releasing a version
 
-1. `make check`, la compilation ARM, `tests/run_qemu.py`, `make verify_binary verify_wireless`.
-2. Mettre à jour `VERSION`, `CHANGELOG.md` et `CHANGELOG.en.md` (section de la version, date, « PC » ou
-   « voiture »), et le numéro des commandes de `docs/INSTALLATION.md` et `docs/INSTALLATION.en.md` :
-   `tests/test_docs.py` vérifie que les deux guides ont les mêmes commandes.
-3. `python3 tools/package_release.py` : `artifacts/entrynav2-android-auto-X.Y.Z-armhf.tar` et son `.sha256`, sa liste
-   `UPDATE` signée par la clé du projet (`.secrets/update-signing-key.pem`, chez le mainteneur seulement) pour la mise
-   à jour par clé USB. Sans cette clé, `--unsigned` fabrique une archive qui s'installe par SSH seulement.
-4. Demande de fusion `chore(version): X.Y.Z`, puis étiquette `vX.Y.Z` sur `main` et publication sur GitHub, sous le
-   titre « EntryNav2 (EntryEvo) Android Auto X.Y.Z », de l'archive et de son `.sha256`, avec l'extrait du CHANGELOG.
-   Une version jamais essayée en voiture est marquée *pre-release*.
+1. `make check`, the ARM build, `tests/run_qemu.py`, `make verify_binary verify_wireless`.
+2. Update `VERSION`, `CHANGELOG.md` (the version's section, date, "PC" or "car") and the version in the commands of
+   `docs/INSTALLATION.md` and `docs/INSTALLATION.fr.md`: `tests/test_docs.py` checks that both guides have the same
+   commands.
+3. `python3 tools/package_release.py`: `artifacts/entrynav2-android-auto-X.Y.Z-armhf.tar` and its `.sha256`, with its
+   `UPDATE` list signed by the project's key (`.secrets/update-signing-key.pem`, held by the maintainer only) for the
+   USB stick update. Without that key, `--unsigned` makes an archive that installs over SSH only.
+4. Pull request `chore: version X.Y.Z`, then the `vX.Y.Z` tag on `main` and a GitHub release titled "EntryNav2
+   (EntryEvo) Android Auto X.Y.Z" with the archive, its `.sha256` and the changelog's section. A version never tried in
+   a car is marked *pre-release*.

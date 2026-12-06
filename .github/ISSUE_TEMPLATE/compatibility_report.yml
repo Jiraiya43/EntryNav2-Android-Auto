@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Run the check described in [docs/INSTALLATION.en.md](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/main/docs/INSTALLATION.en.md#2-check-the-car)
-        ("Contrôler la voiture"). Its output contains no VIN or position; please do not add them.
+        Run the check described in [docs/INSTALLATION.md](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/main/docs/INSTALLATION.md#2-check-the-car)
+        ("Check the car"). Its output contains no VIN or position; please do not add them.
   - type: input
     id: car
     attributes:
