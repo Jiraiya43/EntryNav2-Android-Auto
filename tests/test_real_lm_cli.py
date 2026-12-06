@@ -6,12 +6,13 @@ Needs tests/lm-cli-stub.so (make test-lm-cli-arm-build) and the copy of the car'
 """
 
 import json
+import os
 import subprocess
 from hashlib import sha256
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SYSROOT = Path.home() / "entrynav2/rootfs"
+SYSROOT = Path(os.environ.get("HU_ROOTFS") or Path.home() / "entrynav2/rootfs").resolve()
 CLI = [
     "qemu-arm",
     "-L",

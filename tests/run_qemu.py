@@ -6,13 +6,15 @@ Build them first: bash toolchain/tc.sh make all test-arm-all. Logs and a summary
 """
 
 import json
+import os
 import subprocess
 import sys
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
-SYSROOT = Path.home() / "entrynav2/rootfs"
+SYSROOT = Path(os.environ.get("HU_ROOTFS") or Path.home() / "entrynav2/rootfs").resolve()
 QEMU = [
     "qemu-arm",
     "-L",
@@ -75,26 +77,39 @@ def passed(result, expected):
     return "PASS" in result.stdout or result.stdout.rstrip().endswith(" OK")
 
 
+def run_case(out, name, command, expected):
+    start = monotonic()
+    try:
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=60)
+        status = "PASS" if passed(result, expected) else f"FAIL (exit {result.returncode})"
+        log = result.stdout + result.stderr
+    except subprocess.TimeoutExpired as exc:
+        status = "TIMEOUT"
+        log = ((exc.stdout or b"") + (exc.stderr or b"")).decode(errors="replace")
+    except OSError as exc:
+        status, log = "FAIL", str(exc)
+    elapsed = round(monotonic() - start, 2)
+    path = out / f"{name}.log"
+    path.write_text(f"{status} after {elapsed:.2f} s\n{log}")
+    print(f"{status} ARM/QEMU {name} ({elapsed:.2f} s)" + (f": {path}" if status != "PASS" else ""), flush=True)
+    return {"result": status, "seconds": elapsed}
+
+
 def main():
     out = ROOT / "artifacts/validation-pc"
     out.mkdir(parents=True, exist_ok=True)
     report = {"vehicle_connected": False, "visual_result": "NOT TESTED", "tests": {}}
     for name, program, args, expected in CASES:
         path = ROOT / program
-        result = subprocess.run([*QEMU, str(path), *args], cwd=ROOT, capture_output=True, text=True, timeout=60)
-        (out / f"{name}.log").write_text(result.stdout + result.stderr)
-        if not passed(result, expected):
-            raise SystemExit(f"FAIL ARM/QEMU {name} (exit {result.returncode})\n{result.stdout}{result.stderr}")
-        report["tests"][name] = {"result": "PASS", "binary_sha256": sha256(path.read_bytes()).hexdigest()}
-        print("PASS ARM/QEMU " + name, flush=True)
+        entry = run_case(out, name, [*QEMU, str(path), *args], expected)
+        if entry["result"] == "PASS":
+            entry["binary_sha256"] = sha256(path.read_bytes()).hexdigest()
+        report["tests"][name] = entry
     # The car's own LayerManagerControl, with a stub in place of the compositor (tests/lm_cli_stub.c).
-    result = subprocess.run([sys.executable, str(ROOT / "tests/test_real_lm_cli.py")], capture_output=True, text=True)
-    (out / "lm-cli.log").write_text(result.stdout + result.stderr)
-    if result.returncode != 0:
-        raise SystemExit(f"FAIL ARM/QEMU lm-cli (exit {result.returncode})\n{result.stdout}{result.stderr}")
-    report["tests"]["lm-cli"] = {"result": "PASS"}
-    print("PASS ARM/QEMU lm-cli", flush=True)
+    report["tests"]["lm-cli"] = run_case(out, "lm-cli", [sys.executable, "tests/test_real_lm_cli.py"], "PASS REAL HU")
     (out / "qemu.json").write_text(json.dumps(report, indent=2) + "\n")
+    if any(entry["result"] != "PASS" for entry in report["tests"].values()):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
