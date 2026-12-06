@@ -68,7 +68,7 @@ jobs:
         run: |
           docker build -t entrynav2-tc:4.7 toolchain
           docker build -f toolchain/Dockerfile.sdk -t entrynav2-sdk:4.7 toolchain
-          HU_ROOTFS=/nonexistent-rootfs bash toolchain/tc.sh --sdk make -j4 all
+          HU_ROOTFS=/nonexistent-rootfs bash toolchain/tc.sh --sdk make -j4 all ARM_EXTRA_CXXFLAGS=-Werror
       - name: Check ARM ELF contracts
         run: |
           /usr/bin/python3 tools/verify_sdk.py
