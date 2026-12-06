@@ -62,7 +62,7 @@ LIFECYCLE_OBJ = $(PLATFORM_OBJ) platform/evo_touch.o platform/evo_knob.o platfor
 
 VIDEO_LIBS = -l:libxsvideo.so.4 -l:libdrm_omap.so.1 -l:libdrm.so.2 -lpthread -lrt
 
-.PHONY: all daemon hmiapp dev-tools check style clean verify_core verify_binary verify_wireless verify_repo \
+.PHONY: all daemon hmiapp dev-tools check style clean verify_core verify_binary verify_wireless verify_repo package-local \
         test-host-sanitizers test-unit-sanitizers test-frame-host test-session-host test-kombi-core-host \
         test-host test-parsers test-spp-host test-kombi-host test-gps-host test-capture-host test-touch-live \
         tests/evo-check-host test-arm-all test-pb-arm-build test-sdr-arm-build test-kombi-arm-build \
@@ -130,6 +130,12 @@ verify_binary:
 	python3 tools/verify_binary.py
 verify_wireless:
 	python3 tools/verify_wireless.py
+
+ARM_JOBS ?= 4
+package-local:
+	bash toolchain/tc.sh make -j$(ARM_JOBS) all
+	$(MAKE) verify_binary verify_wireless
+	python3 tools/package_release.py --unsigned
 
 # Style tools: on the PATH, or in STYLE_TOOLS (a folder holding clang-format and ruff, e.g. a virtual environment's bin).
 STYLE_TOOLS ?=
