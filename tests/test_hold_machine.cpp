@@ -875,6 +875,191 @@ void appKeys() {
     }
 }
 
+// Park assist beside Android Auto (platform/park_split.hpp): "pdc 2" only with the park-split file and only while the
+// park view itself is on screen, re-sent at each poll, never in reverse or during a call, ended for the episode by any
+// other iDrive screen (told at once).
+void parkSplit() {
+    {  // without the file: exactly as before
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(false);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 1");
+        c.screen(evo::app::kParkViewScreen);
+        c.blankLeft();
+        c.overlay(0);
+        c.polls(3);
+        CHECK_OUT(c, "");
+    }
+    {  // with the file: "pdc 1" until the park view is reported, then "pdc 2" and its lease; "pdc 0" when it ends
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 1");
+        CHECK(c.hold.cameraWins() && c.hold.parkMode() == 1);
+        c.screen(evo::app::kParkViewScreen);
+        CHECK_OUT(c, "");  // nothing from the CDS handler for an upgrade: the poll tells it
+        c.blankLeft();
+        c.overlay(0);  // the service tells "not on screen" for the strip too
+        c.poll();
+        CHECK_OUT(c, "pdc 2");
+        CHECK(c.logged("Android Auto strip allowed beside the park view"));
+        c.poll();
+        CHECK_OUT(c, "pdc 2");
+        c.screen(evo::app::kParkViewBarScreen);  // the same view, its bar focused: not another screen
+        c.poll();
+        CHECK_OUT(c, "pdc 2");
+        c.hold.pdcChanged(0);
+        CHECK_OUT(c, "pdc 0");
+        c.overlay(1);
+        c.blankShown();
+        c.polls(3);
+        CHECK_OUT(c, "");  // no lease once it ended
+    }
+    {  // a known park view already shown when park assist comes: "pdc 2" at once
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.screen(evo::app::kParkViewScreen);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 2");
+        CHECK(c.logged("park assist on: Android Auto picture aside, a strip of it beside the park view"));
+    }
+    {  // this car's park view under an unknown number: taken when reported at most a second before park assist
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.hold.screenChanged(1234, c.now);
+        c.hold.pdcChanged(evo::app::kParkAssistOn, c.now + 1);
+        CHECK_OUT(c, "pdc 2");
+        c.hold.screenChanged(50002, c.now + 1);  // our own blank state: not the park view, paused at once, no veto
+        CHECK_OUT(c, "pdc 1");
+        CHECK(c.logged("strip paused: screen 50002 is not the park view"));
+        c.hold.screenChanged(1234, c.now + 1);
+        c.poll();
+        CHECK_OUT(c, "pdc 2");
+        c.screen(evo::app::kRadioStationScreen);  // another screen: told at once
+        CHECK_OUT(c, "pdc 1");
+        CHECK(c.logged("iDrive showed screen 523"));
+    }
+    {  // an older screen is never taken for the park view: fail closed until a park view is reported
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.hold.screenChanged(1234, c.now - 5);
+        c.hold.pdcChanged(evo::app::kParkAssistOn, c.now);
+        CHECK_OUT(c, "pdc 1");
+        c.polls(3);
+        CHECK_OUT(c, "");
+        c.screen(evo::app::kParkViewScreen);
+        c.poll();
+        CHECK_OUT(c, "pdc 2");
+    }
+    {  // park assist flapping while Check Control is up: Check Control is not taken for the park view, and ends it
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.screen(681);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 1");
+        c.screen(evo::app::kParkViewScreen);
+        c.blankLeft();
+        c.overlay(0);
+        c.poll();
+        CHECK_OUT(c, "pdc 2");
+        c.screen(681);
+        CHECK_OUT(c, "pdc 1");                // at once, not at the next poll
+        c.screen(evo::app::kParkViewScreen);  // back on the park view: still no strip this episode
+        c.polls(3);
+        CHECK_OUT(c, "");
+        c.hold.pdcChanged(0);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);  // a new episode, the park view shown
+        CHECK_OUT(c, "pdc 0, pdc 2");
+    }
+    {  // a call: no strip while it lasts (the service checks it too)
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.screen(evo::app::kParkViewScreen);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 2");
+        c.call(true);
+        c.poll();
+        CHECK_OUT(c, "pdc 1");
+        CHECK(c.logged("Android Auto strip ended during a call"));
+        c.call(false);
+        c.take();
+        c.poll();
+        CHECK(c.take().find("pdc 2") != std::string::npos);
+    }
+    {  // reverse: "pdc 1" at the next poll, "pdc 2" again once out of it
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.screen(evo::app::kParkViewScreen);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 2");
+        CHECK(c.gear(evo::app::kReverseGear));
+        CHECK(c.hold.parkMode() == 1);
+        c.poll();
+        CHECK_OUT(c, "pdc 1");
+        CHECK(c.logged("Android Auto strip ended while in reverse"));
+        c.poll();
+        CHECK_OUT(c, "");  // mode 1: no lease
+        CHECK(c.gear(1));
+        c.poll();
+        CHECK_OUT(c, "pdc 2");
+    }
+    {  // reverse with the camera, the blank state unfocused: the camera's screen is never taken for the park view, and
+       // the strip waits for the camera to let go (gearPending_), then for a park view
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        CHECK(c.gear(evo::app::kReverseGear));
+        c.blankLeft();
+        c.screen(1500);  // the camera
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 1");
+        CHECK(!c.gear(1));  // out of reverse, the camera still holding the focus
+        for (int i = 0; i < 20; ++i) {
+            c.poll();
+        }
+        const std::string out = c.take();
+        CHECK(out.find("gear 1") != std::string::npos && out.find("pdc 2") == std::string::npos);
+        c.screen(evo::app::kParkViewScreen);
+        c.poll();
+        CHECK_OUT(c, "pdc 2");
+    }
+    {  // the driver picks Android Auto over it: whole picture, no lease until park assist changes
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.screen(evo::app::kParkViewScreen);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        c.overlay(0);
+        c.blankLeft();
+        c.take();
+        c.hold.showAndHold("Open row", c.now);
+        CHECK_OUT(c, "pdc 0, show, event 52");
+        c.blankShown();
+        c.overlay(1);
+        c.polls(3);
+        CHECK_OUT(c, "");
+    }
+    {  // a service started meanwhile is told the strip, not only "park assist on"
+        Car c;
+        heldOnBlank(c);
+        c.hold.setParkSplit(true);
+        c.screen(evo::app::kParkViewScreen);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        c.take();
+        c.io.service.pid = 4321;
+        c.hold.tellService(c.io.service);
+        CHECK(c.take().find("pdc 2") != std::string::npos);
+    }
+}
+
 // #138: on an X1 F48 once moving, iDrive raised its FM station page by itself whenever the tuner followed the station
 // to another frequency, and Android Auto stepped aside as for a hard key.
 void radioPage() {
@@ -1509,6 +1694,7 @@ int main() {
     calls();
     appKeys();
     radioPage();
+    parkSplit();
     hardKeys();
     stepsAsideByItself();
     optionPanelThenBack();

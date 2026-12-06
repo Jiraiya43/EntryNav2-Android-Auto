@@ -22,10 +22,12 @@
 #include "evo_knob.hpp"
 #include "evo_mic.hpp"
 #include "evo_pill.hpp"
+#include "evo_touch.hpp"
 #include "evo_video.hpp"
 #include "kombi_most.hpp"
 #include "kombi_nav.hpp"
 #include "media_recall.hpp"
+#include "park_split.hpp"
 #include "peek_timing.hpp"
 #include "tcp_server.hpp"
 #include "usb_loop.hpp"
@@ -49,6 +51,7 @@ public:
         bool shown;           // the picture is on screen, not stepped aside
         bool pictureUp;       // the compositor shows our surface
         bool pictureStarted;  // the first picture has arrived
+        bool split;           // park assist beside Android Auto: the strip shows, view-only (inputs stay with iDrive)
         int focusMsg;         // 1 tell the phone FOCUSED, 2 NATIVE, 0 nothing (after the inputs took their turn)
         bool idleForAdvert;   // nothing connected or being prepared: the advertisement may be refreshed
     };
@@ -81,6 +84,9 @@ public:
     static void knobEvent(const aa::CcsEvent& ev, void* user);
     static void appKey(const char* name, void* user);
     static void mediaKey(unsigned state, void* user);
+    // Any input from the controller, the keys or the touchscreen (knob and touch threads): it ends the park assist
+    // strip for the episode (park_split.hpp), so the driver sees what the input acts on.
+    static void inputSeen(void* user);
     static void command(const ControlCommand& c, void* user);
     static void videoFocus(bool projected, uint32_t reason, void* user);
     static void micRequest(bool open, void* user);
@@ -103,7 +109,8 @@ public:
     void usbPhoneReady(int fd) override;
 
     // ---- components, wired by main() ----
-    EvoKnob* knob;  // phone keys during a call; set by main() before the control thread starts
+    EvoKnob* knob;         // phone keys during a call; set by main() before the control thread starts
+    EvoTouch* touchInput;  // inputs taken back for park assist; set by main() before the control thread starts
     AlpsSppLink bt;
     EvoVideo video;
     aa::AASession session;
@@ -124,9 +131,12 @@ public:
     // always after connectMu and never while holding mu.
     pthread_mutex_t mu, connectMu, videoMu;
     bool stopping, wirelessDone, focus, ready, tcpPreparing;
-    bool reverse;                 // service: reverse gear from the iDrive app hides the picture (camera)
-    bool parkAssist;              // service: park assist owns the screen (iDrive app, "pdc 1"): picture hidden
-    bool inCall;                  // MEDIA recall never covers iDrive's call screen
+    bool reverse;             // service: reverse gear from the iDrive app hides the picture (camera)
+    bool parkAssist;          // service: park assist owns the screen (iDrive app, "pdc 1" or "pdc 2"): picture hidden
+    ParkSplit parkSplit;      // under mu: "pdc 2", the strip beside iDrive's park view, its lease and reveal
+    uint32_t parkStripWidth;  // the park-split file's width, 0 without it (set by main() before the loop)
+    bool stripShown;          // under mu: the strip showed at the last turn
+    bool inCall;              // MEDIA recall never covers iDrive's call screen
     MediaDoublePress mediaPress;  // under mu, fed by the existing vMOST reader
     bool awaitShow;    // service: the iDrive app asked ("await") that a phone that connects waits aside for its "show"
     bool asking;       // service: such a session, not shown yet

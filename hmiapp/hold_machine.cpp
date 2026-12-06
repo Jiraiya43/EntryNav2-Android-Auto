@@ -50,6 +50,12 @@ HoldMachine::HoldMachine(HoldIo& io)
       screen_(kScreenUnknown),
       radioBacks_(0),
       radioSince_(0),
+      parkSplitWanted_(false),
+      parkVetoed_(false),
+      parkScreen_(kScreenUnknown),
+      lastScreen_(kScreenUnknown),
+      lastScreenAt_(-1),
+      parkSent_(0),
       servicePid_(0) {
     memset(prevState_, 0, sizeof(prevState_));
     strcpy(prevState_, "idle");
@@ -102,17 +108,48 @@ void HoldMachine::flushGear(const char* why) {
 
 // Park assist starting or ending is a new episode: a choice of Android Auto made during the previous one is
 // forgotten. The service is told whether park assist owns the screen, only when that changes.
-void HoldMachine::pdcChanged(int status) {
+void HoldMachine::pdcChanged(int status, long now) {
     if (status == pdc_) {
         return;  // the same value again is not a new episode
     }
     const bool owned = parkAssistOwns();
     pdc_ = status;
     parkDismissed_ = false;
-    if (parkAssistOwns() != owned) {
-        io_.send(owned ? "pdc 0" : "pdc 1");
-        say("park assist %s: Android Auto picture %s", owned ? "ended" : "on", owned ? "back" : "aside");
+    if (parkAssistOwns() && !owned) {
+        // A new episode: the strip is allowed again. Its park view: a known one already shown, or the screen reported
+        // at most a second before park assist itself (out of reverse); else the next screen reported. Never an older
+        // screen: after park assist flapping it could be Check Control or a call, which would then never end the strip.
+        parkVetoed_ = false;
+        const bool fresh = now >= 0 && lastScreenAt_ >= 0 && now - lastScreenAt_ <= 1 && now >= lastScreenAt_;
+        parkScreen_ = knownParkView(lastScreen_) || (fresh && !ownState(lastScreen_) && lastScreen_ != kScreenUnknown &&
+                                                     gear_ != kReverseGear && !gearPending_)
+                          ? lastScreen_
+                          : kScreenUnknown;
     }
+    if (parkAssistOwns() != owned) {
+        sendParkMode();
+        say("park assist %s: Android Auto picture %s", owned ? "ended" : "on",
+            owned            ? "back"
+            : parkSent_ == 2 ? "aside, a strip of it beside the park view"
+                             : "aside");
+    }
+}
+
+int HoldMachine::parkMode() const {
+    if (!parkAssistOwns()) {
+        return 0;
+    }
+    // The strip only beside the park view itself, shown now: fail closed on anything unknown.
+    const bool onParkView = parkScreen_ != kScreenUnknown && (lastScreen_ == parkScreen_ || knownParkView(lastScreen_));
+    return parkSplitWanted_ && !parkVetoed_ && onParkView && !inCall_ && gear_ != kReverseGear && !gearPending_ ? 2 : 1;
+}
+
+void HoldMachine::sendParkMode() {
+    const int mode = parkMode();
+    char msg[16];
+    snprintf(msg, sizeof(msg), "pdc %d", mode);
+    io_.send(msg);
+    parkSent_ = mode;
 }
 
 // The picture comes back over a park assist that is still on, until park assist changes.
@@ -122,6 +159,7 @@ void HoldMachine::leaveParkAssist(const char* why) {
     }
     parkDismissed_ = true;
     io_.send("pdc 0");
+    parkSent_ = 0;
     say("park assist: %s, kept until park assist changes", why);
 }
 
@@ -131,8 +169,29 @@ void HoldMachine::driveModeChanged(long now) {
 
 // Only kept for a departure from the blank state: forgotten each time it shows again, so a screen seen before Android
 // Auto was opened cannot pass for the one iDrive raises later.
-void HoldMachine::screenChanged(int screen) {
+void HoldMachine::screenChanged(int screen, long now) {
     screen_ = screen;
+    lastScreen_ = screen;
+    lastScreenAt_ = now;
+    // Park assist beside Android Auto: any other iDrive screen during the episode (Check Control, a call, a menu, a
+    // radio page) ends the strip until park assist changes, told to the service at once (a control message, as the
+    // call handler sends from its CDS handler; no iDrive event from here). A first screen seen in reverse is the
+    // camera's: neither taken for the park view nor counted against it.
+    if (parkSplitWanted_ && parkAssistOwns() && !parkVetoed_ && !ownState(screen)) {
+        if (parkScreen_ == kScreenUnknown) {
+            if (gear_ != kReverseGear && !gearPending_) {
+                parkScreen_ = screen;
+            }
+        } else if (screen != parkScreen_ && !knownParkView(screen)) {
+            parkVetoed_ = true;
+        }
+    }
+    if (parkSplitWanted_ && parkAssistOwns() && parkSent_ == 2 && parkMode() != 2) {
+        sendParkMode();
+        say(parkVetoed_ ? "park assist: Android Auto strip ended for this park assist: iDrive showed screen %d"
+                        : "park assist: Android Auto strip paused: screen %d is not the park view",
+            screen);
+    }
 }
 
 // ---- events 52 and 51 -----------------------------------------------------------------------------------------------
@@ -414,7 +473,7 @@ void HoldMachine::tellService(const ServiceState& service) {
             io_.send(msg);
         }
         if (pdc_ != kPdcUnknown) {
-            io_.send(parkAssistOwns() ? "pdc 1" : "pdc 0");
+            sendParkMode();
         }
     }
     servicePid_ = reachable ? service.pid : 0;
@@ -517,6 +576,22 @@ void HoldMachine::askWithoutHold(long now) {
 void HoldMachine::poll(const ServiceState& service, long now) {
     if (gearPending_ && now - gearPendingSince_ >= kCameraWaitS) {
         flushGear("camera focus wait timed out");
+    }
+    // Park assist beside Android Auto: "pdc 2" again at each poll (the strip's lease in the service), or the mode
+    // that replaces it (reverse, another iDrive screen during the episode).
+    if (parkSplitWanted_ && parkAssistOwns()) {
+        const int mode = parkMode();
+        if (mode != parkSent_) {
+            say("park assist: %s", mode == 2 ? "Android Auto strip allowed beside the park view"
+                                   : parkVetoed_
+                                       ? "Android Auto strip ended for this park assist: iDrive showed another screen"
+                                   : gear_ == kReverseGear || gearPending_ ? "Android Auto strip ended while in reverse"
+                                   : inCall_                               ? "Android Auto strip ended during a call"
+                                             : "no Android Auto strip: the park view is not on screen");
+        }
+        if (mode == 2 || mode != parkSent_) {
+            sendParkMode();
+        }
     }
     if (inCall_ || cameraWins()) {
         dropOwnPopup();

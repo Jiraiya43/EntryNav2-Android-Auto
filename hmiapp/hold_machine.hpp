@@ -63,6 +63,9 @@
 //   "pdc 1" hides the picture, "pdc 0" when it ends brings it back. It stays on a while after reverse: the
 //   driver choosing Android Auto meanwhile (Open row, entry button) keeps it until park assist changes (#26). So
 //   does its view closing out of reverse (BACK, or by itself): iDrive gives the focus back to the blank state (#88).
+//   With the park-split file, "pdc 2" instead, re-sent at each poll: the service keeps a strip of Android Auto beside
+//   the park view (platform/park_split.hpp); "pdc 1" in reverse, and for the rest of the episode once iDrive shows
+//   another screen than its park view.
 // - Phone call: iDrive's call screen is not fought; when the call ends, event 52 within 10 s.
 // - Service (re)started, or phone connected: it is told the call, the gear and park assist again (started in
 //   reverse, Android Auto would come up over the camera).
@@ -91,6 +94,15 @@ const int kScreenUnknown = -1;   // hmi.graphicalContext: no screen since the bl
 // raises by itself when the tuner follows the station (#138, X1 F48; the same number on NBT Evo). Its saved stations
 // page (1325 on NBT Evo) has not been seen on EntryNav2.
 const int kRadioStationScreen = 523;
+// iDrive's park view as owners' logs report it (692 with its function bar focused, 693), and the app's own states
+// (50000 menu, 50001 Help, 50002 the blank state, 50004): screens that never end the park assist strip.
+const int kParkViewScreen = 692, kParkViewBarScreen = 693, kOwnStatesFirst = 50000, kOwnStatesLast = 50004;
+inline bool knownParkView(int screen) {
+    return screen == kParkViewScreen || screen == kParkViewBarScreen;
+}
+inline bool ownState(int screen) {
+    return screen >= kOwnStatesFirst && screen <= kOwnStatesLast;
+}
 
 // What the machine does and reads: the app (iDrive, the service's control port, files, app.log), a recorder in tests.
 class HoldIo {
@@ -134,9 +146,17 @@ public:
     void callChanged(bool inCall, long now);  // after each update of either phone line
     // True if the caller should forward the gear now; otherwise the hold sends it when the camera lets go.
     bool gearChanged(int gear, long now);
-    void pdcChanged(int status);      // sensors.PDCStatus
+    // sensors.PDCStatus. now: seconds, when known (a screen reported just before is then taken for the park view).
+    void pdcChanged(int status, long now = -1);
+    // The park-split file is there (platform/park_split.hpp): during park assist the service is told "pdc 2", re-sent
+    // at each poll, out of reverse and until iDrive shows another screen than its park view. Before pdcChanged.
+    void setParkSplit(bool wanted) { parkSplitWanted_ = wanted; }
+    // What the service is told about park assist: 0 none (or the driver chose Android Auto), 1 iDrive's park view
+    // owns the screen, 2 the same with Android Auto's strip beside it.
+    int parkMode() const;
     void driveModeChanged(long now);  // a real change between two valid driving modes
-    void screenChanged(int screen);   // hmi.graphicalContext visibleContext, the iDrive screen shown
+    // hmi.graphicalContext visibleContext, the iDrive screen shown; now: seconds, when known.
+    void screenChanged(int screen, long now = -1);
 
     // ---- the app's own requests ----
     void showAndHold(const char* why, long now);  // Open row, entry button: Android Auto to the front, blank at once
@@ -174,6 +194,7 @@ private:
     void backFromOptionPanel();
     void flushGear(const char* why);
     void leaveParkAssist(const char* why);
+    void sendParkMode();
     void updatePopupPeek(bool covered, long now);
     void beginWait(long now);
     void askWithoutHold(long now);
@@ -220,12 +241,18 @@ private:
     bool reverseHeld_;  // the reverse camera interrupted Android Auto
     bool gearPending_;  // the service still sees reverse until the camera lets go
     long gearPendingSince_;
-    int pdc_;             // sensors.PDCStatus, kPdcUnknown before the first value
-    bool parkDismissed_;  // the driver chose Android Auto during this park assist
-    long driveModeAt_;    // last driving mode change, 0: none
-    int screen_;          // iDrive screen reported since the blank state last showed, kScreenUnknown: none
-    int radioBacks_;      // radio pages won back since radioSince_
-    long radioSince_;     // first radio page won back in the current window, 0: none
+    int pdc_;               // sensors.PDCStatus, kPdcUnknown before the first value
+    bool parkDismissed_;    // the driver chose Android Auto during this park assist
+    long driveModeAt_;      // last driving mode change, 0: none
+    int screen_;            // iDrive screen reported since the blank state last showed, kScreenUnknown: none
+    int radioBacks_;        // radio pages won back since radioSince_
+    long radioSince_;       // first radio page won back in the current window, 0: none
+    bool parkSplitWanted_;  // the park-split file was there when park assist last changed
+    bool parkVetoed_;       // iDrive showed another screen than its park view during this episode: no strip
+    int parkScreen_;        // the episode's park view as first reported, kScreenUnknown: not yet
+    int lastScreen_;        // the last screen reported, never forgotten (screen_ is, when the blank state shows)
+    long lastScreenAt_;     // when it was reported, -1: not known
+    int parkSent_;          // the last "pdc N" sent
 
     // The service, as told about the car
     int servicePid_;

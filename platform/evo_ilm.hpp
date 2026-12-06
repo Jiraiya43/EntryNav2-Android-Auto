@@ -54,6 +54,10 @@ public:
     bool setSurfaceOpacity(uint32_t surfaceId, float opacity);  // "set surface <id> opacity <0..1>"
     // Removes our surface from the layer, the other surfaces keeping their order. Called on stop.
     bool detachSurface(uint32_t surfaceId, uint32_t layerId);
+    // Our surface's source region (the part of its picture shown) and destination region (where on the layer), as
+    // attachSurface sets them at the start. Only for our own surface, hidden while they change (EvoVideo::setStrip).
+    bool setSurfaceRegions(uint32_t surfaceId, uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dx,
+                           uint32_t dy, uint32_t dw, uint32_t dh);
 
     // Read-only.
     bool surfacesOnLayer(uint32_t layerId, std::vector<uint32_t>& out);

@@ -37,6 +37,7 @@ EvoVideo::EvoVideo()
       running_(false),
       visible_(false),
       opacity_(1.f),
+      strip_(0),
       ready_(false),
       started_(false),
       configSent_(false),
@@ -188,8 +189,9 @@ bool EvoVideo::start() {
         stop();
         return false;
     }
-    // A reconnect creates a new surface: do not reuse the previous surface's opacity cache.
+    // A reconnect creates a new surface: do not reuse the previous surface's opacity cache, nor its strip.
     opacity_ = 1.f;
+    strip_ = 0;  // attachSurface set the whole picture's regions
     ready_ = true;
     ELOG("Video", "started (handle %p)", (void*)h_);
     return true;
@@ -258,6 +260,41 @@ void EvoVideo::setVisible(bool visible) {
         visible_ = visible;
     }
 }
+namespace {
+const uint32_t kStripUnknown = 0xFFFFFFFFu;  // a change refused half-way: the regions are not known
+}
+
+bool EvoVideo::setStrip(uint32_t width) {
+    if (!started_) {
+        return false;
+    }
+    if (width == strip_) {
+        return true;
+    }
+    if (width && (width > cfg_.displayWidth || cfg_.sourceWidth != cfg_.displayWidth ||
+                  cfg_.sourceHeight != cfg_.displayHeight)) {
+        return false;  // a stretched picture would need its own source arithmetic: not offered
+    }
+    if (visible_) {
+        if (!ilm_.setSurfaceVisibility(cfg_.surfaceId, false)) {
+            return false;
+        }
+        visible_ = false;
+    }
+    const bool ok = width ? ilm_.setSurfaceRegions(cfg_.surfaceId, 0, 0, width, cfg_.sourceHeight,
+                                                   cfg_.displayWidth - width, 0, width, cfg_.displayHeight)
+                          : ilm_.setSurfaceRegions(cfg_.surfaceId, 0, 0, cfg_.sourceWidth, cfg_.sourceHeight, 0, 0,
+                                                   cfg_.displayWidth, cfg_.displayHeight);
+    strip_ = ok ? width : kStripUnknown;
+    ELOG("Video", "%s: %s", width ? "picture as a strip at the right edge" : "whole picture again",
+         ok ? "regions set" : "refused, the picture stays hidden");
+    if (ok && width) {
+        ELOG("Video", "strip: the stream's left %u columns at x=%u, %u px wide", width, cfg_.displayWidth - width,
+             width);
+    }
+    return ok;
+}
+
 bool EvoVideo::setOpacity(float opacity) {
     if (!started_) {
         return false;

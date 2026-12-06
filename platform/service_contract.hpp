@@ -25,6 +25,10 @@ constexpr char kKombiOff[] = "/var/local/data/AA/kombi-off";          // present
 constexpr char kKombiShown[] = "/var/local/data/AA/kombi-nav.shown";  // an arrow may still be on the cluster
 constexpr char kPhoneGps[] = "/var/local/data/AA/gps-telephone";      // present: the phone keeps its own GPS
 constexpr char kVehicle[] = "/var/local/data/AA/vehicle";             // model= year= side= fuel=, told to the phone
+// Optional, written by hand from a photo of the car's park view: "width=NNN", Android Auto as a strip of that width
+// beside iDrive's park view during park assist (platform/park_split.hpp). Read by the service and, for its presence,
+// by the iDrive app.
+constexpr char kParkSplit[] = "/var/local/data/AA/park-split";
 // An Android Auto picture may still be on the cluster of an F-series car (over MOST, kombi_most.hpp).
 constexpr char kKombiMostShown[] = "/var/local/data/AA/kombi-most.shown";
 // That cluster's address and the fields the BMW navigation uses on it, learned while it guides (kombi_most_layout.hpp).

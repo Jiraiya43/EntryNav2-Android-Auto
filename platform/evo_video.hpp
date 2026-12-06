@@ -181,6 +181,12 @@ public:
 
     void setVisible(bool visible);
     bool setOpacity(float opacity);  // our surface only; cached (no CLI call when unchanged)
+    // Park assist beside Android Auto (park_split.hpp): width > 0 shows the stream's left `width` columns 1:1 at the
+    // panel's right edge, 0 the whole picture again. Only for a picture shown 1:1 (not stretched). The regions change
+    // with the surface hidden: the caller shows it again. Cached; false when refused (the surface then stays hidden and
+    // the next call tries again).
+    bool setStrip(uint32_t width);
+    uint32_t strip() const { return strip_; }
     bool isVisible() const { return visible_; }
     bool isReady() const { return ready_; }  // start() completed: the surface is attached and can be shown
     bool firstFrameSeen();                   // compositor frame callback after H.264; not a visual confirmation
@@ -223,6 +229,7 @@ private:
     std::atomic<bool> running_;
     std::atomic<bool> visible_;
     float opacity_;
+    uint32_t strip_;  // the strip's width, 0 the whole picture, kStripUnknown after a refused change
     bool ready_;
     bool started_;
     bool configSent_;

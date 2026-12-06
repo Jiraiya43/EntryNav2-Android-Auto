@@ -18,6 +18,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's address and the fields the BMW navigation uses on it, learned during guidance ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is learned again at the next BMW guidance; damaged, it is ignored then written again |
 | `kombi-single-maneuver` | Present at start: graph limited to the next maneuver, for a cluster that refuses the full route (see below). Without this file: historical graph |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box) |
+| `park-split` | `width=NNN` (160 to 400): during park assist, a strip of Android Auto that wide at the right edge, beside iDrive's park view (see [Park assist](#park-assist-beside-android-auto)). Without this file: Android Auto steps aside, as before |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
 | `update-pending` | Present during the few seconds when an update from a USB stick puts its files in place, or after a power cut at that moment: the next update reads it to finish. Do not touch it, except after a reinstallation over SSH, which makes it useless |
@@ -28,6 +29,36 @@ Example, turn the guidance on the cluster off, then back on:
 touch /var/local/data/AA/kombi-off
 rm /var/local/data/AA/kombi-off
 ```
+
+### Park assist beside Android Auto
+
+Without a setting, park assist (PDC) takes the whole screen and Android Auto steps aside. With the `park-split`
+file, iDrive's park view stays as it is and a strip of Android Auto stays at the right edge: the left columns of the
+phone's picture (its rail and the start of its navigation or media card), at scale 1, with nothing of iDrive's view
+moved or shrunk.
+
+1. Take a photo of the car's park view (park assist on, car standing still), if possible with a sensor message shown.
+2. Measure the rightmost pixel it uses (the screen's width is in the service's log, line `screen`, for example 800 on
+   a 6.5-inch screen and 1280 on a wide screen), then:
+
+```sh
+echo width=240 > /var/local/data/AA/park-split
+```
+
+with the screen's width minus that pixel, minus a margin (160 to 400). There is no default width: without a valid
+line, nothing changes. The change applies at the next start of Android Auto.
+
+- Never in reverse: iDrive's view takes the whole screen.
+- The strip is view-only: the knob, the keys, the touchscreen and the volume act on iDrive's park view, and the first
+  of them gives the whole screen back to that view until park assist ends.
+- Any other iDrive screen during park assist (a warning, a call, a menu) does the same, reported at once. The strip
+  only comes beside the park view itself: screen 692 or 693, or the first screen reported out of reverse; never
+  during a call.
+- Limit: an iDrive window that opens over the park view without changing the screen (some warnings, for example) is
+  not seen; the strip may hide its right edge until the first input. Hence a width measured with a sensor message
+  shown, and the smallest one that is enough.
+- The iDrive app confirms the strip every second (`pdc 2`); without a confirmation for 3 s, it goes.
+- The service's log says `park assist: Android Auto as a strip beside iDrive's park view`, then `strip ended`.
 
 ### Graph limited to the next maneuver
 

@@ -20,6 +20,7 @@ namespace evo {
 
 ServiceApp::ServiceApp(uint16_t p, bool v, std::atomic<int>* quit)
     : knob(nullptr),
+      touchInput(nullptr),
       server(p),
       port(p),
       videoEnabled(v),
@@ -30,6 +31,8 @@ ServiceApp::ServiceApp(uint16_t p, bool v, std::atomic<int>* quit)
       tcpPreparing(false),
       reverse(false),
       parkAssist(false),
+      parkStripWidth(0),
+      stripShown(false),
       inCall(false),
       awaitShow(false),
       asking(false),
@@ -153,20 +156,35 @@ ServiceApp::Turn ServiceApp::turn(bool service) {
     t.asks = t.active && asking && !focus;
     const uint32_t nowMs = monoMs();
     const PeekTiming::Picture picture = peek.turn(nowMs, t.onScreen);
-    t.shown = picture.shown;
-    if (!t.shown) {
-        pill.hide();  // camera, menu, popup: the pill never stays over iDrive
+    // Park assist beside Android Auto: the strip, view-only; the iDrive app is still told "not on screen", so it holds
+    // nothing over iDrive's park view.
+    t.split = videoEnabled && t.active && focus && !inCall && parkSplit.wanted(nowMs, parkStripWidth, reverse);
+    t.shown = picture.shown || t.split;
+    if (!picture.shown || t.split) {
+        pill.hide();  // camera, menu, popup, park assist: the pill never stays over iDrive
     }
+    const bool stripChanged = t.split != stripShown;
+    stripShown = t.split;
+    const bool revealed = parkSplit.revealed();
     t.focusMsg = pendingFocus;
     pendingFocus = 0;
     t.idleForAdvert = !tcpPreparing && !t.active && (service || (!sppLinks && !tcpLinks));
     pthread_mutex_unlock(&mu);
+    if (stripChanged) {
+        ELOG("ServiceApp", "park assist: Android Auto %s",
+             t.split    ? "as a strip beside iDrive's park view"
+             : revealed ? "aside: an input went to iDrive's park view, which keeps the whole screen"
+                        : "strip ended");
+    }
     t.pictureUp = false;
     t.pictureStarted = false;
     if (videoEnabled) {
         pthread_mutex_lock(&videoMu);
-        video.setVisible(t.shown);
-        const bool opacityRefused = t.shown && !video.setOpacity(picture.opacity) && picture.opacity < 1.f;
+        // The regions change with the picture hidden; a refused change keeps it hidden this turn (tried again next).
+        const bool placed = video.setStrip(t.split ? parkStripWidth : 0);
+        video.setVisible(t.shown && placed);
+        const float opacity = t.split ? 1.f : picture.opacity;
+        const bool opacityRefused = t.shown && placed && !video.setOpacity(opacity) && opacity < 1.f;
         t.pictureUp = video.isVisible();
         t.pictureStarted = video.isReady();
         pthread_mutex_unlock(&videoMu);
@@ -229,6 +247,7 @@ void ServiceApp::volumeEvent(unsigned steps, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);
     const uint32_t now = monoMs();
+    a->parkSplit.reveal(a->stripShown);  // iDrive's volume bar shows over its park view: the strip goes
     a->volume.volumeKey(now);
     const bool start = a->peek.volumeKey(now, a->pill.ready());
     const bool refused = a->peek.dimRefused();
@@ -261,6 +280,7 @@ void ServiceApp::volumeLevel(const VolumeLevel& level, void* user) {
 void ServiceApp::audioButton(void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);
+    a->parkSplit.reveal(a->stripShown);
     const VolumeState::Shown shown = a->volume.audioButton(monoMs());
     if (shown.show && a->peek.volumeLevel(a->pill.ready())) {
         a->pill.show(shown.level.value, shown.level.min, shown.level.max);
@@ -315,6 +335,13 @@ void ServiceApp::hardKey(const char* name, void* user) {
         ELOG("ServiceApp",
              "key %s: AA picture aside, iDrive takes the screen back (the Android Auto row brings it back)", name);
     }
+}
+
+void ServiceApp::inputSeen(void* user) {
+    ServiceApp* a = static_cast<ServiceApp*>(user);
+    pthread_mutex_lock(&a->mu);
+    a->parkSplit.reveal(a->stripShown);  // logged by the next turn, which ends the strip
+    pthread_mutex_unlock(&a->mu);
 }
 
 void ServiceApp::knobEvent(const aa::CcsEvent& ev, void* user) {
@@ -401,15 +428,26 @@ void ServiceApp::command(const ControlCommand& c, void* user) {
         }
         a->reverse = r;
     } else if (c.verb == "pdc") {
-        // The iDrive app decides: park assist on, and the driver has not chosen Android Auto over it.
+        // The iDrive app decides: park assist on, and the driver has not chosen Android Auto over it; 2: the strip
+        // beside iDrive's park view is allowed (re-sent at each of its polls, park_split.hpp).
         const bool owns = c.arg != 0;
         if (owns != a->parkAssist) {
             ELOG("ServiceApp", "park assist %s: AA picture %s", owns ? "on" : "off",
-                 owns         ? "hidden"
+                 owns ? (c.arg == 2 && a->parkStripWidth ? "hidden, a strip of it beside the park view" : "hidden")
                  : a->reverse ? "still hidden by the reverse gear"
                               : "back");
         }
+        if (owns && !a->parkAssist) {
+            // From now on the inputs are iDrive's park view's: not only once the next turn has placed the picture.
+            if (a->knob) {
+                a->knob->setOwned(false);
+            }
+            if (a->touchInput) {
+                a->touchInput->setOwned(false);
+            }
+        }
         a->parkAssist = owns;
+        a->parkSplit.command(c.arg, monoMs());
     } else if (c.verb == "call") {  // iDrive app (CDS communication.callStatus): phone keys go to iDrive's call screen
         a->inCall = c.arg != 0;
         a->volume.call(a->inCall);  // during a call the pill shows the call's volume (volume_state.hpp)
