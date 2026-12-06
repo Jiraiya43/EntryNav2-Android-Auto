@@ -81,15 +81,21 @@ void normalizePushButtons(const uint8_t* in, size_t n, uint8_t* prev, uint8_t* o
     }
 }
 
+bool isWheelButtonStatus(const VmostMsgView& m, uint16_t fkt) {
+    return m.fblock == kVolumeFblock && m.inst == kVolumeMflInstance && m.fkt == fkt && m.op == 0xC && m.data &&
+           m.len >= 1;
+}
 static int decodeMflButton(const VmostMsgView& m, uint16_t fkt) {
-    if (m.fblock != kVolumeFblock || m.inst != kVolumeMflInstance || m.fkt != fkt || m.op != 0xC || !m.data ||
-        m.len < 1) {
+    if (!isWheelButtonStatus(m, fkt)) {
         return -1;
     }
     return m.data[0] == 1 ? 1 : m.data[0] == 0 ? 0 : -1;
 }
 int decodeTelephoneButton(const VmostMsgView& m) {
     return decodeMflButton(m, kMflTelephoneFkt);
+}
+int decodeVoiceButton(const VmostMsgView& m) {
+    return decodeMflButton(m, kMflVoiceFkt);
 }
 
 bool isAppKey(uint32_t k) {
@@ -138,6 +144,8 @@ EvoKnob::EvoKnob()
       telDown_(false),
       volumeSteps_(0),
       otherProtocolLogged_(false),
+      clock_(nullptr),
+      voiceDown_(false),
       messages_(0),
       e5_(0),
       events_(0),
@@ -259,6 +267,70 @@ void EvoKnob::forwardKey(uint32_t keycode, const char* what) {
     sent_ += 2;
 }
 
+void EvoKnob::settleOther(int button) {
+    if (press_.active() && press_.button() != button) {
+        // Another button pressed while one waits for its release: the waiting one was a short press, sent first.
+        endPress(press_.button(), mode_ == INPUT_FORWARD && owned_ && cb_);
+    }
+}
+
+void EvoKnob::beginPress(int button, uint32_t shortKey) {
+    settleOther(button);
+    press_.press(button, shortKey, now());
+}
+
+void EvoKnob::endPress(int button, bool toPhone) {
+    if (!press_.release(button)) {
+        return;  // not waiting (its long press went, or the picture left), or another button
+    }
+    const uint32_t key = press_.shortKey();
+    if (toPhone && key && cb_) {
+        ELOG("Knob", "-> AA %s short press: key %u (%s)", ButtonMap::name(button), key, ButtonMap::actionName(key));
+        forwardKey(key, ButtonMap::name(button));
+    }
+}
+
+void EvoKnob::wheelPress(int button, uint32_t builtIn) {
+    settleOther(button);
+    const uint32_t shortKey = map_.shortKey(button, builtIn);
+    if (map_.hasLong(button)) {
+        beginPress(button, shortKey);
+    } else if (shortKey) {
+        forwardKey(shortKey, ButtonMap::name(button));
+    }
+    // iDrive acts on the button too: Android Auto keeps the screen. Not for a short press that stays iDrive's (the
+    // voice button with only a long press): reported when the long press goes.
+    if (shortKey && appKeyCb_) {
+        appKeyCb_(ButtonMap::name(button), appKeyUser_);
+    }
+}
+
+void EvoKnob::pollTurn() {
+    if (!owned_ || phoneToIdrive_) {
+        if (!owned_) {
+            releaseHeldKeys("picture gone");  // within 100 ms of the picture leaving
+        }
+        if (press_.active()) {
+            ELOG("Knob", "%s held: nothing sent (%s)", ButtonMap::name(press_.button()),
+                 owned_ ? "call in progress" : "picture gone");
+            press_.cancel();
+        }
+        return;
+    }
+    if (press_.active() && press_.due(now(), map_.longMsFor(press_.button()))) {
+        const int button = press_.button();
+        const uint32_t key = map_.longKey(button);
+        if (mode_ == INPUT_FORWARD && cb_ && key) {
+            ELOG("Knob", "-> AA %s: key %u (%s), held %u ms", ButtonMap::longName(button), key,
+                 ButtonMap::actionName(key), static_cast<unsigned>(map_.longMsFor(button)));
+            forwardKey(key, ButtonMap::longName(button));
+            if (appKeyCb_) {
+                appKeyCb_(ButtonMap::longName(button), appKeyUser_);
+            }
+        }
+    }
+}
+
 bool EvoKnob::takeHeld(uint32_t keycode) {
     for (int i = 0; i < nHeld_; ++i) {
         if (held_[i] == keycode) {
@@ -353,24 +425,46 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
                 audioButtonCb_(audioButtonUser_);
             }
         }
+        const bool send = mode_ == INPUT_FORWARD && owned_ && cb_ && !phoneToIdrive_;
+        const char* const why =
+            phoneToIdrive_ ? "call in progress: left to iDrive" : "Android Auto not on screen: iDrive";
         const int tel = decodeTelephoneButton(m);
         if (tel == 1 && !telDown_) {
             telDown_ = true;
-            const bool send = mode_ == INPUT_FORWARD && owned_ && cb_ && !phoneToIdrive_;
             ELOG("Knob", "steering wheel phone button: %s",
-                 send             ? "-> Android Auto (phone)"
-                 : phoneToIdrive_ ? "call in progress: left to iDrive"
-                                  : "Android Auto not on screen: iDrive");
+                 !send                             ? why
+                 : map_.hasLong(kButtonWheelPhone) ? "-> Android Auto, short or long press (buttons file)"
+                                                   : "-> Android Auto (phone)");
             if (send) {
-                forwardKey(aa::AAK_TEL, "WHEEL_PHONE");
-                if (appKeyCb_) {
-                    appKeyCb_("WHEEL_PHONE", appKeyUser_);
-                }
+                wheelPress(kButtonWheelPhone, aa::AAK_TEL);
             }
         } else if (tel == 0) {
             telDown_ = false;
+            endPress(kButtonWheelPhone, send);
+        }  // 3 (and anything else): neither a press nor a release; a timed press goes on (its length decides)
+        // The steering wheel voice button stays with iDrive (it made iDrive answer "function not available" when it
+        // went to the Assistant), unless the buttons file names it: only then is it read at all.
+        if (map_.takes(kButtonWheelVoice)) {
+            const int voice = decodeVoiceButton(m);
+            if (voice == 1 && !voiceDown_) {
+                voiceDown_ = true;
+                ELOG("Knob", "steering wheel voice button: %s", send ? "-> Android Auto (buttons file)" : why);
+                if (send) {
+                    wheelPress(kButtonWheelVoice, 0);
+                }
+            } else if (voice == 0) {
+                voiceDown_ = false;
+                endPress(kButtonWheelVoice, send);
+            } else if (isWheelButtonStatus(m, kMflVoiceFkt) && m.data[0] == kWheelNoInformation) {
+                // PTTButton1 3: the press was cancelled. Nothing goes to Android Auto for it; the next 1 is a new
+                // press.
+                voiceDown_ = false;
+                if (press_.active() && press_.button() == kButtonWheelVoice) {
+                    ELOG("Knob", "steering wheel voice button: press cancelled by the car, nothing sent");
+                    press_.cancel();
+                }
+            }  // 2 (and anything else): ignored, the press goes on
         }
-        // The steering wheel voice button stays with iDrive: it does not start Android Auto's Assistant.
         return;
     }
     if (m.fblock != kControllerFblock) {
@@ -423,12 +517,23 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
             mediaCb_(MediaDoublePress::kOtherInput, mediaUser_);
         }
         const char* what = ev[i].what ? ev[i].what : "?";
+        // The key the decoder gives this button (0: left to iDrive); the buttons file may send another one instead.
+        const uint32_t builtIn = ev[i].keycode;
+        const int button = ev[i].kind == 1 && builtIn ? ButtonMap::ofController(what) : -1;
+        if (button >= 0) {
+            ev[i].keycode = map_.shortKey(button, builtIn);
+        }
+        const bool timed = button >= 0 && map_.hasLong(button);
+        const bool call = builtIn == aa::AAK_TEL && phoneToIdrive_;
+        if (timed && !ev[i].down) {  // a button with a long press: its release decides, unless its press went to iDrive
+            endPress(button, send && !call);
+            continue;
+        }
         // A release whose press reached Android Auto follows it there, before anything else is decided: COM pressed
         // just before a call started must come up on the phone, not on iDrive's call screen.
         const bool releaseToPhone = ev[i].kind == 1 && !ev[i].down && takeHeld(ev[i].keycode);
         // During a call, COM stays with iDrive's call screen (CarPlay does the same: ICallManager check).
-        const bool localKey = !releaseToPhone && ev[i].kind == 1 &&
-                              (ev[i].keycode == 0 || (ev[i].keycode == aa::AAK_TEL && phoneToIdrive_));
+        const bool localKey = !releaseToPhone && ev[i].kind == 1 && (builtIn == 0 || call);
         if (localKey) {  // hard key left to iDrive (configureHardKeys)
             if (ev[i].down) {
                 ELOG("Knob", "key %s left to iDrive (not sent to AA)", what);
@@ -438,8 +543,22 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
             }
             continue;
         }
-        if (ev[i].kind == 1 && keepsAndroidAuto(ev[i].keycode) && ev[i].down && send && appKeyCb_) {
+        if (ev[i].kind == 1 && ev[i].down && send) {
+            settleOther(button);
+        }
+        // iDrive acts on the button itself, whatever Android Auto receives for it.
+        if (ev[i].kind == 1 && keepsAndroidAuto(builtIn) && ev[i].down && send && appKeyCb_) {
             appKeyCb_(what, appKeyUser_);
+        }
+        if (timed) {  // pressed: nothing goes to Android Auto before its release or its long press
+            if (send) {
+                beginPress(button, ev[i].keycode);
+            }
+            ++events_;
+            if (events_ <= 400) {
+                ELOG("Knob", "%s %s: short or long press (buttons file)", send ? "-> AA" : "decoded (not sent)", what);
+            }
+            continue;
         }
         // A press goes to Android Auto only while it owns the screen; a release goes wherever its press went.
         bool forward = send;
@@ -599,6 +718,13 @@ void EvoKnob::run() {
                 int tr = vmost_.send(&tm);
                 ELOG("Knob", "steering wheel phone button 15.%02x function 0x%03x: read (Get) %s (%d)",
                      kVolumeMflInstance, kMflTelephoneFkt, tr == 0 ? "sent" : "not sent", tr);
+                if (map_.takes(kButtonWheelVoice)) {  // the voice button: only when the buttons file maps it
+                    VmostMsgOut pm;
+                    buildVmostGet(pm, kVolumeFblock, kVolumeMflInstance, kMflVoiceFkt, dummy);
+                    const int pr = vmost_.send(&pm);
+                    ELOG("Knob", "steering wheel voice button 15.%02x function 0x%03x: read (Get) %s (%d)",
+                         kVolumeMflInstance, kMflVoiceFkt, pr == 0 ? "sent" : "not sent", pr);
+                }
             }
         }
         // Volume level: same passive copy; the Get (record PosX 1, PosY 0, read-only) opens vmostd's filter for it.
@@ -646,9 +772,7 @@ void EvoKnob::run() {
                     break;
                 }
             }
-            if (!owned_) {
-                releaseHeldKeys("picture gone");  // within 100 ms of the picture leaving
-            }
+            pollTurn();
             if (protocol_.olderDue(monoMs())) {
                 readOlderProtocol();
             }
@@ -665,6 +789,7 @@ void EvoKnob::run() {
         fd_ = -1;
     }
     releaseHeldKeys("controller reading stopped");
+    press_.cancel();
     if (connected_ && !linkLost && dropped()) {  // at the start, or in the peer's last calls
         linkLost = true;
     }

@@ -468,6 +468,20 @@ int main(int argc, char** argv) {
                 fclose(f);
             }
         }
+        {
+            // Optional, written by hand: what the buttons send, short and long. Without it, as above.
+            evo::ButtonMap buttons;
+            int bad = 0;
+            if (buttons.load(evo::contract::kButtons, &bad)) {
+                char line[256];
+                buttons.describe(line, sizeof(line));
+                ELOG("Main", "buttons from %s: %s", evo::contract::kButtons, line);
+                if (bad) {
+                    ELOG("Main", "buttons: line %d not understood, left out (see platform/button_map.hpp)", bad);
+                }
+                knob.setButtonMap(buttons);
+            }
+        }
         knob.setPeer(&app.kombiMost);
         if (!knob.start(input, evo::ServiceApp::knobEvent, &app)) {
             ELOG("Main", "controller unavailable for this run");

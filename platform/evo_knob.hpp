@@ -30,7 +30,9 @@
 
 #include <atomic>
 
+#include "button_map.hpp"
 #include "evo_ccs.hpp"
+#include "evo_log.hpp"
 #include "input_mode.hpp"
 #include "vmost_client.hpp"
 #include "volume_state.hpp"
@@ -58,6 +60,15 @@ void normalizePushButtons(const uint8_t* in, size_t n, uint8_t* prev, uint8_t* o
 // Status = 1 byte: 0 released, 1 pressed, 3 no information. Returns 1 / 0, or -1 otherwise.
 const uint16_t kMflTelephoneFkt = 0x400;
 int decodeTelephoneButton(const VmostMsgView& m);
+// Steering wheel voice button, PTTButton1 0x15.02 fkt 0x512, same status byte. Read only when the buttons file names
+// WHEEL_VOICE (button_map.hpp): otherwise it stays iDrive's and vmostd's filter is never opened for it.
+const uint16_t kMflVoiceFkt = 0x512;
+int decodeVoiceButton(const VmostMsgView& m);
+// The status of that steering wheel function, whatever its value. PTTButton1 also sends 2 (ignored) and 3 (the press
+// cancelled, as NBT Evo's HmiMain3D reads it). TelephoneButton 3 is read as no information; the same HMI family uses
+// 2/3 for a long press on the controller's keys, so a 3 never decides a press here: its length does.
+bool isWheelButtonStatus(const VmostMsgView& m, uint16_t fkt);
+const uint8_t kWheelNoInformation = 3;
 
 // Volume buttons, as HmiMain3D's CDevVolumeControl reads them (libhmil6services):
 //   CECenterStack       MOST 0x15 instance 0x0C fkt 0xC01 AudioVolumeButtonCS, Status: AudioVolume(0..3), Steps
@@ -130,6 +141,8 @@ public:
     }
     // During a phone call (iDrive's call screen) COM and the steering wheel phone button stay with iDrive.
     void setPhoneToIdrive(bool v) { phoneToIdrive_ = v; }
+    // What the buttons send, short and long (button_map.hpp, the file contract::kButtons). Before start().
+    void setButtonMap(const ButtonMap& map) { map_ = map; }
     void stop();
     void summary() const;
     void onMessage(const VmostMsgView& m);  // called from the vMOST callback, on our thread
@@ -139,12 +152,10 @@ public:
         cb_ = cb;
         user_ = user;
     }
-    // PC tests only: what the knob thread does each poll turn while the picture is hidden.
-    void pollTurnForTest() {
-        if (!owned_) {
-            releaseHeldKeys("picture gone");
-        }
-    }
+    // PC tests only: what the knob thread does each poll turn (picture hidden, long presses due).
+    void pollTurnForTest() { pollTurn(); }
+    // PC tests only: the clock the knob reads, in monotonic milliseconds.
+    void setClockForTest(uint32_t (*clock)()) { clock_ = clock; }
     aa::CcsProtocol::Kind protocol() const { return protocol_.kind(); }
 
 private:
@@ -203,6 +214,22 @@ private:
     bool takeHeld(uint32_t keycode);
     uint32_t held_[16];
     int nHeld_;
+    // Long presses (button_map.hpp). Knob thread only.
+    uint32_t now() const { return clock_ ? clock_() : monoMs(); }
+    // Each turn of the knob thread: keys released when the picture goes, a long press sent once it is due.
+    void pollTurn();
+    // A button with a long press went down: nothing is sent yet. Another button still waiting gets its short press.
+    void beginPress(int button, uint32_t shortKey);
+    // Any button but this one (-1: a key no file maps, the tilt, the push) is waiting: its short press goes now.
+    void settleOther(int button);
+    // That button came up: its short press, if the long one has not gone and toPhone.
+    void endPress(int button, bool toPhone);
+    // A steering wheel button (phone or voice) pressed while Android Auto takes it; builtIn: its key without the file.
+    void wheelPress(int button, uint32_t builtIn);
+    ButtonMap map_;
+    PressTimer press_;
+    uint32_t (*clock_)();
+    bool voiceDown_;
     unsigned messages_, e5_, events_, sent_, rawLogged_;
 };
 

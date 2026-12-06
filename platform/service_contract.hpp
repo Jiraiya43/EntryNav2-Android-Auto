@@ -25,6 +25,8 @@ constexpr char kKombiOff[] = "/var/local/data/AA/kombi-off";          // present
 constexpr char kKombiShown[] = "/var/local/data/AA/kombi-nav.shown";  // an arrow may still be on the cluster
 constexpr char kPhoneGps[] = "/var/local/data/AA/gps-telephone";      // present: the phone keeps its own GPS
 constexpr char kVehicle[] = "/var/local/data/AA/vehicle";             // model= year= side= fuel=, told to the phone
+// Optional, written by hand: what the controller keys and steering wheel buttons send, short and long (button_map.hpp).
+constexpr char kButtons[] = "/var/local/data/AA/buttons";
 // An Android Auto picture may still be on the cluster of an F-series car (over MOST, kombi_most.hpp).
 constexpr char kKombiMostShown[] = "/var/local/data/AA/kombi-most.shown";
 // That cluster's address and the fields the BMW navigation uses on it, learned while it guides (kombi_most_layout.hpp).
