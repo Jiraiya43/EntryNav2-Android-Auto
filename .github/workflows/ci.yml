@@ -74,3 +74,38 @@ jobs:
           /usr/bin/python3 tools/verify_sdk.py
           /usr/bin/python3 -m unittest discover -s tests -p 'test_sdk*.py'
 
+  cpp-analysis:
+    name: Advisory C++ analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install analyzers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang clang-tidy clang-tools cppcheck g++-arm-linux-gnueabihf jq
+      - name: Prepare ARM compilation database
+        run: |
+          docker build -t entrynav2-tc:4.7 toolchain
+          docker run --rm --network none entrynav2-tc:4.7 tar -C /opt -cf - hdr-armhf | tar -xf - -C "$RUNNER_TEMP"
+          # Use Make's existing compiler recipes, excluding the link commands.
+          make -Bn all dev-tools 'CXX=clang++ --target=arm-linux-gnueabihf' "HDR_ROOT=$RUNNER_TEMP/hdr-armhf/usr" |
+            jq -Ren --arg directory "$PWD" \
+              '[inputs | capture("^(?<command>clang\\+\\+ .* -c (?<file>[^ ]+) -o [^ ]+)$") |
+                .directory = $directory] | select(length > 0)' > "$RUNNER_TEMP/compile_commands.json"
+      - name: cppcheck
+        run: |
+          cppcheck --project="$RUNNER_TEMP/compile_commands.json" --platform=unix32 --library=posix \
+            --enable=warning,portability -j"$(nproc)"
+      - name: clang-tidy
+        run: |
+          checks='-*,clang-analyzer-*,bugprone-sizeof-expression,bugprone-suspicious-memset-usage'
+          checks+=',bugprone-too-small-loop-variable,bugprone-use-after-move,bugprone-misplaced-widening-cast'
+          run-clang-tidy -p "$RUNNER_TEMP" -j "$(nproc)" -checks="$checks" \
+            -header-filter='/(core|platform|hmiapp|tools)/'
+
