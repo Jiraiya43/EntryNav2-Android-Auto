@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > This is a translation of the authoritative [French changelog](CHANGELOG.md), based on
-> [`v0.13.0-rc.18`](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v0.13.0-rc.18/CHANGELOG.md).
+> [`v0.13.0-rc.19`](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v0.13.0-rc.19/CHANGELOG.md).
 > It may become outdated; consult the French changelog for the source of truth.
 
 All notable changes to this project. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
@@ -12,6 +12,12 @@ Each version states whether it was **tried in a car** or only **tested on a PC**
 QEMU with the car's libraries).
 
 ## [Unreleased]
+
+## [0.13.0-rc.19] - 2026-12-06 · PC
+
+Release candidate: the Ethernet cluster's arrows go to the port the cluster announces, for the cars
+where it isn't the G20's 30502 (F44). Installs from a USB stick since 0.13.0-rc.10. Tested on PC
+and under QEMU.
 
 ### Fixed
 
