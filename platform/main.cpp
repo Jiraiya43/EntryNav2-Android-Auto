@@ -376,6 +376,8 @@ int main(int argc, char** argv) {
     app.mic.start(evo::ServiceApp::micData, &app);  // optional: without it the Assistant just hears nothing
     app.session.setNavStatusCallback(evo::ServiceApp::navStatus, &app);
     app.kombi.attachMost(&app.kombiMost);  // F-series: the cluster's MOST fields, through the controller reader
+    app.kombiOffers.open();                // the KOMBI's port as it announces it; unreadable: the G20's 30502
+    app.kombi.attachOffers(&app.kombiOffers);
     app.kombi.start(evo::kombi::probeBmwGuidance);  // HUD/cluster arrows; the BMW navigation always wins
     evo::CarGpsReader carGps;
     evo::CarGpsFeed gpsFeed;

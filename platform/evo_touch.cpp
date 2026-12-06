@@ -28,38 +28,8 @@ namespace evo {
 
 static const uint16_t kTouchPort = 30567;
 
-bool parseIpv4Udp(const uint8_t* p, size_t n, UdpView& out) {
-    if (!p || n < 20 || (p[0] >> 4) != 4) {
-        return false;
-    }
-    const size_t ihl = static_cast<size_t>(p[0] & 0x0f) * 4;
-    const size_t total = (static_cast<size_t>(p[2]) << 8) | p[3];
-    if (ihl < 20 || total < ihl + 8 || total > n || p[9] != 17) {
-        return false;
-    }
-    if (((static_cast<unsigned>(p[6]) << 8) | p[7]) & 0x3fff) {
-        return false;  // MF flag or fragment offset
-    }
-    const uint8_t* u = p + ihl;
-    const size_t ulen = (static_cast<size_t>(u[4]) << 8) | u[5];
-    if (ulen < 8 || ihl + ulen > total) {
-        return false;
-    }
-    out.src = (static_cast<uint32_t>(p[12]) << 24) | (static_cast<uint32_t>(p[13]) << 16) |
-              (static_cast<uint32_t>(p[14]) << 8) | p[15];
-    out.sport = static_cast<uint16_t>((u[0] << 8) | u[1]);
-    out.dport = static_cast<uint16_t>((u[2] << 8) | u[3]);
-    out.data = u + 8;
-    out.len = ulen - 8;
-    return true;
-}
-
 bool isTouchPdu(const uint8_t* b, size_t n) {
     return n >= 4 && b[0] == 0xB0 && b[1] == 0x04 && b[2] == 0x80 && b[3] == 0x02;
-}
-
-bool isWifiInterface(const char* name) {
-    return name && (strncmp(name, "wlan", 4) == 0 || strncmp(name, "p2p", 3) == 0);
 }
 
 TouchSource::Verdict TouchSource::judge(int ifindex, bool wired, const UdpView& u) {

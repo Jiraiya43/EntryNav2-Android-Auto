@@ -21,22 +21,11 @@
 #include "aa_input.hpp"
 #include "evo_touch_frame.hpp"
 #include "input_mode.hpp"
+#include "ipv4_udp.hpp"
 
 namespace evo {
 
-// IPv4 packet starting at the network header (AF_PACKET SOCK_DGRAM). Fragments are refused.
-struct UdpView {
-    uint32_t src;
-    uint16_t sport;
-    uint16_t dport;
-    const uint8_t* data;
-    size_t len;
-};
-bool parseIpv4Udp(const uint8_t* p, size_t n, UdpView& out);
 bool isTouchPdu(const uint8_t* b, size_t n);
-// A Wi-Fi interface by its name: the car's access point (wlan0), its Wi-Fi Direct group (wlan1, p2p-*). The
-// touchscreen is never behind one.
-bool isWifiInterface(const char* name);
 
 // Which copied datagrams to UDP 30567 are the touchscreen's, no I/O. The first touch frame from a wired interface
 // fixes that interface and its sender for the session (vbr0.73 on the G20). Nothing else fixes them: neither another

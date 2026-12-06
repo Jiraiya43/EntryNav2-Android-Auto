@@ -8,6 +8,10 @@ QEMU avec les bibliothèques de la voiture).
 
 ## [Non publié]
 
+### Corrigé
+
+- Flèches au compteur des voitures dont le compteur Ethernet n'écoute pas sur le port 30502 ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) : le service visait toujours le 30502 de la G20, mais sur une F44 le service de guidage du compteur est sur le 32502 (MGD4096). L'iDrive n'écrit ce port nulle part : ses programmes l'apprennent par l'annonce que le compteur diffuse (découverte SOME/IP, port 30490). Le service lit maintenant ces annonces sans rien envoyer et sans prendre le port 30490 à l'iDrive (une copie en lecture seule, comme pour le toucher), attend la première jusqu'à 10 s à son démarrage, puis suit le port annoncé. Sans annonce, il garde le 30502, comme avant. La ligne `[KombiNav] cluster/HUD arrows` dit le port pris et d'où il vient. Rien de nouveau n'est envoyé sur le réseau de la voiture. Testé sur PC.
+
 ## [0.13.0-rc.18] - 2026-12-05 · PC
 
 Version candidate : MENU ne ramène plus Android Auto, le toucher de l'iDrive est aussi coupé quand

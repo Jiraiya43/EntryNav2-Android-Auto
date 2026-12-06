@@ -147,6 +147,13 @@ ClusterLink::~ClusterLink() {
     disconnect();
 }
 
+void ClusterLink::setPort(uint16_t port) {
+    if (port != port_) {
+        disconnect();
+        port_ = port;
+    }
+}
+
 void ClusterLink::disconnect() {
     if (fd_ >= 0) {
         ::close(fd_);

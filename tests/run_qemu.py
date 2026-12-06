@@ -36,6 +36,7 @@ CASES = [
     ("kombi-nav", "tests/test-kombi-nav-arm", [], None),
     ("kombi-golden", "tests/test-kombi-golden-arm", [], None),
     ("kombi-most", "tests/test-kombi-most-arm", [], None),
+    ("kombi-offer", "tests/test-kombi-offer-arm", [], None),
     ("no-inherit", "tests/test-no-inherit-arm", [], None),
     ("usb-accessory", "tests/test-usb-accessory-arm", [], None),
     ("usb-bridge", "tests/test-usb-bridge-arm", [], None),

@@ -45,6 +45,9 @@ public:
 
     void disconnect();
     void setTimeoutMs(int ms) { timeoutMs_ = ms; }
+    // Another port for the next connections (the cluster announced it); the shared connection closes.
+    void setPort(uint16_t port);
+    uint16_t port() const { return port_; }
 
     // Writes the bytes emergencyCancel() sends; once the graph is known, never at the same time as itself.
     void armEmergencyCancel(const RouteGraph& graph);

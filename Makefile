@@ -36,7 +36,7 @@ CORE_OBJ = $(CORE_SRC:.cpp=.o)
 # The cluster guidance (platform/kombi_*), in the service and in its tests.
 KOMBI_SRC = platform/kombi_phone.cpp platform/kombi_display.cpp platform/kombi_someip.cpp platform/kombi_graph.cpp \
             platform/kombi_client.cpp platform/kombi_guide.cpp platform/kombi_nav.cpp platform/kombi_most.cpp \
-            platform/kombi_most_layout.cpp
+            platform/kombi_most_layout.cpp platform/kombi_offer.cpp
 KOMBI_OBJ = $(KOMBI_SRC:.cpp=.o)
 # Android Auto over a USB cable: the kernel's usbfs, the accessory switch, the bridge to the session, the loop.
 USB_SRC = platform/usb_devfs.cpp platform/usb_accessory.cpp platform/usb_bridge.cpp platform/usb_loop.cpp
@@ -376,6 +376,8 @@ test-kombi-core-host:
 	./tests/test-kombi-golden
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_kombi_most.cpp $(KOMBI_SRC) -o tests/test-kombi-most
 	./tests/test-kombi-most
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_kombi_offer.cpp $(KOMBI_SRC) -o tests/test-kombi-offer
+	./tests/test-kombi-offer
 
 test-kombi-host: test-kombi-core-host
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_bmw_guidance.cpp platform/evo_bmw_guidance.cpp $(HOST_DBUS) -o tests/test-bmw-guidance
@@ -472,6 +474,7 @@ test-kombi-arm-build: $(KOMBI_OBJ) core/tcp_server.o core/car_inbox.o
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_kombi_nav.cpp $(KOMBI_OBJ) -o tests/test-kombi-nav-arm $(LDSHLIB) -lpthread -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_kombi_golden.cpp $(KOMBI_OBJ) -o tests/test-kombi-golden-arm $(LDSHLIB) -lpthread -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_kombi_most.cpp $(KOMBI_OBJ) -o tests/test-kombi-most-arm $(LDSHLIB) -lpthread -lrt
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_kombi_offer.cpp $(KOMBI_OBJ) -o tests/test-kombi-offer-arm $(LDSHLIB) -lpthread -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_no_inherit.cpp core/tcp_server.o core/car_inbox.o $(KOMBI_OBJ) \
 	    -o tests/test-no-inherit-arm $(LDSHLIB) -lpthread -lrt
 

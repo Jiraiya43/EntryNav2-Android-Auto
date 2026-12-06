@@ -13,6 +13,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Fixed
+
+- Arrows on the cluster in cars whose Ethernet cluster doesn't listen on port 30502 ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)): the service always aimed at the G20's 30502, but on an F44 the cluster's guidance service is on 32502 (MGD4096). iDrive has this port written nowhere: its programs learn it from the announcement the cluster sends out (SOME/IP service discovery, port 30490). The service now reads these announcements without sending anything and without taking port 30490 from iDrive (a read-only copy, as for the touchscreen), waits up to 10 s for the first one when it starts, then follows the announced port. Without an announcement it keeps 30502, as before. The `[KombiNav] cluster/HUD arrows` line says which port it took and where it came from. Nothing new is sent on the car's network. Tested on PC.
+
 ## [0.13.0-rc.18] - 2026-12-05 · PC
 
 Release candidate: MENU no longer brings Android Auto back, iDrive's touch is also switched off when

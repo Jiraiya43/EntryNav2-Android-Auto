@@ -29,6 +29,7 @@ const int kLinkTries = 5;              // failed sends in a row without ever dra
 const double kCancelRetryForS = 60.0;  // the cancel goes on through a link blip, except when quitting
 const double kCancelPauseS = 5.0;
 const int kExitTimeoutMs = 1500;  // Force Stop sends SIGKILL 10 s after 'quit': a short exit cancel
+const int kOfferSliceMs = 250;    // the wait for the announced port, in slices, so stop() is quick
 
 volatile sig_atomic_t g_arrowMayBeUp = 0;  // read by the fatal-signal handler
 
@@ -44,6 +45,7 @@ void doze(double seconds, bool (*quitting)(void*), void* self) {
 ArrowsConfig::ArrowsConfig()
     : clusterAddress("160.48.199.96"),
       clusterPort(30502),
+      offerWaitS(10.0),
       handle(0xC8),
       offFile(evo::contract::kKombiOff),
       markerFile(evo::contract::kKombiShown),
@@ -80,6 +82,8 @@ Arrows::Arrows(const ArrowsConfig& config)
       marked_(false),
       most_(nullptr),
       mostOwns_(false),
+      offers_(nullptr),
+      port_(config_.clusterPort),
       bmwGuiding_(false),
       watching_(false) {
     pthread_mutex_init(&mu_, nullptr);
@@ -110,14 +114,7 @@ void Arrows::start(BmwProbe probe) {
     }
     probe_ = probe;
     link_.armEmergencyCancel(graph_);
-    const GuideSettings& s = config_.guide;
     ELOG(kTag, "route graph: %s", singleManeuver_ ? "next maneuver only (14 requests)" : "whole captured route");
-    ELOG(kTag,
-         "cluster/HUD arrows %s; KOMBI %s:%u handle 0x%X, approach %g mi, bar %s, BMW-guidance yield %s, lanes %s, "
-         "in-place %d",
-         settingOn() ? "ON" : "off (kombi-off)", config_.clusterAddress.c_str(),
-         static_cast<unsigned>(config_.clusterPort), config_.handle, s.approachMiles, s.hideBar ? "hidden" : "factory",
-         probe_ ? "on" : "off", s.lanes ? "on" : "off", s.inPlace);
     if (pthread_create(&worker_, nullptr, &Arrows::workerMain, this) != 0) {
         ELOG(kTag, "cannot start the worker thread: arrows disabled");
         return;
@@ -224,7 +221,45 @@ void* Arrows::workerMain(void* self) {
     return nullptr;
 }
 
+// The port the link uses: the announced one, else the configured one; says which and why.
+std::string Arrows::resolvePort() {
+    if (!offers_) {
+        return "configured";
+    }
+    const std::string unreadable = offers_->unreadable();
+    if (!unreadable.empty()) {
+        return "configured, the announcements can't be read: " + unreadable;
+    }
+    const double end = upSec() + config_.offerWaitS;
+    do {
+        const uint16_t announced = offers_->offeredPort(kOfferSliceMs);
+        if (announced) {
+            usePort(announced);
+            return "announced by the cluster";
+        }
+    } while (upSec() < end && !quitting(this));
+    char why[64];
+    snprintf(why, sizeof(why), "configured, no announcement in %g s", config_.offerWaitS);
+    return why;
+}
+
+// Later connections, and the emergency cancel, go to this port.
+void Arrows::usePort(uint16_t port) {
+    port_ = port;
+    link_.setPort(port);
+    link_.armEmergencyCancel(graph_);
+}
+
 void Arrows::work() {
+    // The guidance service's port before anything is sent, the cancel of a killed run's arrow included.
+    const std::string portFrom = resolvePort();
+    const GuideSettings& s = config_.guide;
+    ELOG(kTag,
+         "cluster/HUD arrows %s; KOMBI %s:%u (%s) handle 0x%X, approach %g mi, bar %s, BMW-guidance yield %s, lanes "
+         "%s, in-place %d",
+         settingOn() ? "ON" : "off (kombi-off)", config_.clusterAddress.c_str(), static_cast<unsigned>(port_),
+         portFrom.c_str(), config_.handle, s.approachMiles, s.hideBar ? "hidden" : "factory", probe_ ? "on" : "off",
+         s.lanes ? "on" : "off", s.inPlace);
     // An arrow left up by a killed service (SIGKILL after Force Stop, or the head unit alone losing power): one cancel.
     if (access(config_.markerFile.c_str(), F_OK) == 0) {
         std::string why;
@@ -249,6 +284,14 @@ void Arrows::work() {
 }
 
 void Arrows::tick(double now) {
+    // The cluster announced another port (it restarted, or its first offer came late): the whole graph goes there.
+    const uint16_t announced = offers_ ? offers_->offeredPort(0) : 0;
+    if (announced && announced != port_) {
+        usePort(announced);
+        guide_.restartOnNewLink();
+        linkFailures_ = 0;
+        retryAt_ = 0;
+    }
     if (now - settingCheckedAt_ >= kSettingEveryS) {
         settingCheckedAt_ = now;
         const bool on = settingOn();
@@ -339,7 +382,7 @@ void Arrows::tick(double now) {
         guide_.resumeAfterStop();
         if (++linkFailures_ >= kLinkTries) {
             ELOG(kTag, "no KOMBI at %s:%u after %d tries: arrows off until the next Android Auto session",
-                 config_.clusterAddress.c_str(), static_cast<unsigned>(config_.clusterPort), linkFailures_);
+                 config_.clusterAddress.c_str(), static_cast<unsigned>(port_), linkFailures_);
             offUntilNextSession_ = true;
         } else {
             // From the end of the send: it may have waited seconds for the connection (now is the tick's start).

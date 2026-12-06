@@ -67,6 +67,9 @@ public:
     void clear(const char* why);
     // The BMW navigation guides: forget the arrow without a cancel, its graph replaces ours.
     void yieldToFactory();
+    // The cluster moved to another port (it restarted): what it shows is unknown, the next step draws the whole graph
+    // again, without a cancel.
+    void restartOnNewLink() { forget(); }
 
     bool showing() const { return showing_; }
     bool sentAny() const { return sentAny_; }

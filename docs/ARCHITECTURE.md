@@ -1,3 +1,5 @@
+| `tests/test_kombi_offer.cpp` | Annonces du compteur : offre de la G20 et ports d'une F44, fin d'offre, messages coupés ou abîmés ; copie réelle sur la boucle locale quand le test tourne en root |
+| `kombi_offer` | Port du service de guidage tel que le compteur l'annonce (découverte SOME/IP, port 30490), lu par une copie en lecture seule comme le toucher ; sans annonce, le 30502 de la G20 (testé sur PC) |
 # Architecture
 
 ## Vue d'ensemble
@@ -60,6 +62,7 @@ Le protocole Android Auto côté voiture, sans rien de propre à BMW.
 | `evo_pill`, `volume_pill.hpp` | Pastille du volume au-dessus d'Android Auto : client Wayland, dessin |
 | `volume_state.hpp` | Ce que montre la pastille, comme la barre de l'iDrive : niveau de l'écran avant, changement ou touche de volume, sourdine par le bouton audio |
 | `evo_knob`, `evo_touch`, `input_mode.hpp` | Entrées : molette, touches, tactile |
+| `ipv4_udp.hpp` | Datagrammes des copies en lecture seule (toucher, annonces du compteur) et interfaces Wi-Fi à écarter |
 | `media_recall.hpp` | Double appui sur MEDIA : geste, conditions, demande à usage unique lue par l'appli de l'iDrive |
 | `vmost_client` | Accès au bus vMOST de la voiture (molette, touches, Wi-Fi, redémarrage), chargé à l'exécution |
 | `evo_ccs.hpp`, `evo_touch_frame.hpp` | Messages de la molette BMW (deux générations de contrôleur) et trames du tactile |

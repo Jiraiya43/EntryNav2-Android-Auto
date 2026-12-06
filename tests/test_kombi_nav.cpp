@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -377,6 +378,123 @@ void ethernetLeftToMost() {
     close(closed);
 }
 
+// The cluster's announcements, as the test sets them.
+class FakeOffers : public OfferSource {
+public:
+    explicit FakeOffers(uint16_t port = 0, const std::string& unreadable = "") : port_(port), unreadable_(unreadable) {}
+    uint16_t offeredPort(int waitMs) override {
+        if (!port_.load() && waitMs > 0) {
+            usleep(static_cast<useconds_t>(waitMs) * 1000);
+        }
+        return port_.load();
+    }
+    std::string unreadable() const override { return unreadable_; }
+    void announce(uint16_t port) { port_.store(port); }
+
+private:
+    std::atomic<uint16_t> port_;
+    const std::string unreadable_;
+};
+
+// A local port that refuses every connection: the configured port when the cluster announces another one.
+struct ClosedPort {
+    int fd;
+    uint16_t port;
+    ClosedPort() : fd(socket(AF_INET, SOCK_STREAM, 0)), port(0) {
+        struct sockaddr_in a;
+        memset(&a, 0, sizeof(a));
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t size = sizeof(a);
+        CHECK(fd >= 0 && bind(fd, reinterpret_cast<struct sockaddr*>(&a), sizeof(a)) == 0 &&
+              getsockname(fd, reinterpret_cast<struct sockaddr*>(&a), &size) == 0);  // bound, not listening
+        port = ntohs(a.sin_port);
+    }
+    ~ClosedPort() { close(fd); }
+};
+
+std::string startLine(uint16_t port, const char* from) {
+    char line[160];
+    snprintf(line, sizeof(line), "KOMBI 127.0.0.1:%u (%s)", static_cast<unsigned>(port), from);
+    return line;
+}
+
+// The cluster announces its port (an F44 serves on 32502, not the G20's 30502): everything goes there, the cancel of a
+// killed run's arrow first. The configured port is never tried.
+void announcedPort() {
+    FakeKombi k;
+    Place p;
+    ClosedPort configured;
+    FakeOffers offers(k.port());
+    touch(p.marker);  // left by a killed run
+    Arrows arrows(p.config(configured.port));
+    arrows.attachOffers(&offers);
+    LogCapture log;
+    arrows.start();
+    CHECK(k.waitFor(6));
+    tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+    CHECK(k.waitFor(6 + 97));
+    arrows.stop();
+    CHECK(k.count() == 6 + 97 + 6 && !exists(p.marker));
+    const std::string text = log.stop();
+    CHECK(text.find(startLine(k.port(), "announced by the cluster")) != std::string::npos);
+    CHECK(text.find("arrow possibly left by the previous run: cancel OK") != std::string::npos);
+    CHECK(text.find("KOMBI link failed") == std::string::npos);
+}
+
+// A new announcement while the arrows run (the cluster restarted): the whole graph again on the new port, then the
+// cancel there.
+void portFollowsOffers() {
+    FakeKombi first, second;
+    Place p;
+    FakeOffers offers(first.port());
+    Arrows arrows(p.config(first.port()));
+    arrows.attachOffers(&offers);
+    arrows.start();
+    tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+    CHECK(first.waitFor(97));
+    offers.announce(second.port());  // the next tick draws the arrow there, without a new message from the phone
+    CHECK(second.waitFor(97));
+    usleep(600000);  // a few more ticks: nothing else goes anywhere
+    arrows.stop();
+    CHECK(first.count() == 97 && second.count() == 97 + 6);
+}
+
+// No announcement within the wait, or announcements that can't be read: the configured port, as before.
+void configuredPort() {
+    for (int unreadable = 0; unreadable < 2; ++unreadable) {
+        FakeKombi k;
+        Place p;
+        FakeOffers offers(0, unreadable ? "AF_PACKET: Operation not permitted" : "");
+        ArrowsConfig config = p.config(k.port());
+        config.offerWaitS = 0.5;
+        Arrows arrows(config);
+        arrows.attachOffers(&offers);
+        LogCapture log;
+        const double started = kombitest::secondsNow();
+        arrows.start();
+        CHECK(log.waitFor("KOMBI 127.0.0.1"));
+        const double waited = kombitest::secondsNow() - started;
+        CHECK(unreadable ? waited < 0.4 : waited >= 0.5);
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        CHECK(k.waitFor(97));
+        arrows.stop();
+        const std::string text = log.stop();
+        CHECK(text.find(startLine(k.port(), unreadable ? "configured, the announcements can't be read: AF_PACKET: "
+                                                         "Operation not permitted"
+                                                       : "configured, no announcement in 0.5 s")) != std::string::npos);
+    }
+    // Without announcements attached (the other tests): the configured port at once.
+    FakeKombi k;
+    Place p;
+    Arrows arrows(p.config(k.port()));
+    LogCapture log;
+    arrows.start();
+    CHECK(log.waitFor(startLine(k.port(), "configured"), 1.0));
+    arrows.stop();
+    log.stop();
+}
+
 }  // namespace
 
 int main() {
@@ -386,8 +504,12 @@ int main() {
     offUntilNextSession();
     mostAloneWithEthernet();
     ethernetLeftToMost();
+    announcedPort();
+    portFollowsOffers();
+    configuredPort();
     puts(
         "PASS kombi nav: route mode and log, menu setting, session end, exit, marker of a killed run, BMW navigation, "
-        "refusal, MOST cluster left alone by an Ethernet KOMBI, Ethernet KOMBI left once the MOST fields answered");
+        "refusal, MOST cluster left alone by an Ethernet KOMBI, Ethernet KOMBI left once the MOST fields answered, "
+        "port announced by the cluster, followed, configured without announcement");
     return 0;
 }

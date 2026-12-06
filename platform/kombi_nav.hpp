@@ -5,6 +5,9 @@
 // The phone's navigation messages (channel 10, from the session's nav-status callback) drive the guide
 // (kombi_guide.hpp), whose requests go from the head unit straight to the cluster (kombi_client.hpp), on the address,
 // service and instance handle seen on the car. A worker thread ticks every 0.25 s.
+//   - The port is the one the cluster announces for its guidance service (kombi_offer.hpp): waited for up to 10 s
+//     when the worker starts, then followed while it runs. Without an announcement, the configured port (30502, the
+//     G20's), as before.
 //   - On by default; the off file (written by the iDrive app's menu) turns the arrows off, checked once a second.
 //   - Cleared when the guidance stops for 8 s, the Android Auto session ends, the setting goes off, the service exits,
 //     or a fatal signal arrives (async-signal-safe cancel).
@@ -30,6 +33,7 @@
 #include "kombi_client.hpp"
 #include "kombi_graph.hpp"
 #include "kombi_guide.hpp"
+#include "kombi_offer.hpp"
 #include "kombi_phone.hpp"
 
 namespace evo {
@@ -38,7 +42,8 @@ namespace kombi {
 // Where the arrows go and where their files are; the defaults are the car's.
 struct ArrowsConfig {
     std::string clusterAddress;  // the KOMBI on the car's network
-    uint16_t clusterPort;        // its route-guidance service
+    uint16_t clusterPort;        // its route-guidance service when the cluster announces no port
+    double offerWaitS;           // how long the worker waits for the announced port when it starts
     uint32_t handle;             // the guidance instance, 0xC8 on every boot seen
     std::string offFile;         // present: the arrows are off
     std::string markerFile;      // present: an arrow may be up
@@ -59,6 +64,8 @@ public:
 
     // The MOST cluster of the F-series cars, told what concerns it; before start().
     void attachMost(MostHud* most) { most_ = most; }
+    // The cluster's announcements of its guidance port; before start(). Without them, the configured port.
+    void attachOffers(OfferSource* offers) { offers_ = offers; }
     // Starts the worker, idle while the setting is off. probe: null never gives way. Once, from main().
     void start(BmwProbe probe = nullptr);
     // Stops the threads and clears the arrow, one quick attempt. Safe to call twice.
@@ -92,6 +99,8 @@ private:
     void watchBmwGuidance();
     void tick(double now);
     void markArrow(bool up, bool force = false);
+    std::string resolvePort();
+    void usePort(uint16_t port);
 
     const ArrowsConfig config_;
     const bool singleManeuver_;
@@ -123,6 +132,8 @@ private:
     bool marked_;
     MostHud* most_;
     bool mostOwns_;  // the MOST cluster's fields answered: the Ethernet KOMBI is not tried again this run
+    OfferSource* offers_;
+    uint16_t port_;  // where the link connects: announced, else configured
 
     // The BMW navigation watch, under watchMu_
     pthread_mutex_t watchMu_;

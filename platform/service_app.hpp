@@ -107,9 +107,10 @@ public:
     AlpsSppLink bt;
     EvoVideo video;
     aa::AASession session;
-    EvoMic mic;                     // car mic for the Assistant (stopped before the session it posts to)
-    evo::kombi::MostHud kombiMost;  // F-series cluster over MOST, on the controller reader (destroyed after kombi)
-    evo::kombi::Arrows kombi;       // AA turn-by-turn -> HUD/cluster arrows, SOME/IP 0xB006 to the KOMBI
+    EvoMic mic;                        // car mic for the Assistant (stopped before the session it posts to)
+    evo::kombi::MostHud kombiMost;     // F-series cluster over MOST, on the controller reader (destroyed after kombi)
+    evo::kombi::OfferTap kombiOffers;  // the KOMBI's announced guidance port (destroyed after kombi)
+    evo::kombi::Arrows kombi;          // AA turn-by-turn -> HUD/cluster arrows, SOME/IP 0xB006 to the KOMBI
     aa::TcpServer server;
     aa::ApInfo ap;
     EvoVideoConfig videoConfig;
