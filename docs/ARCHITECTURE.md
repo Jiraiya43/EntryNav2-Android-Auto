@@ -131,7 +131,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `make test-host` | Logic, on the PC |
 | `tests/run_qemu.py` | ARM programs with the car's libraries, under QEMU |
 | `tests/test_sdr_g20.cpp` | Bytes of the car's description sent to the phone, fixed |
-| `tests/test_session_phone.cpp` | Full session against a fake phone: every message sent, compared with a fixed capture |
+| `tests/test_session_phone.cpp` | Full session against a fake phone: every message sent, compared with a fixed capture; the session's time limits (silence and pings, TLS, keyframe) on a clock the test moves (`tests/session_clock.hpp`) |
 | `tests/test_wireless_phone.cpp` | Bluetooth exchange of the Wi-Fi, byte by byte, compared with a fixed capture |
 | `tests/test_kombi_golden.cpp` | Every frame sent to the cluster, byte by byte, compared with a fixed capture |
 | `tests/test_kombi_most.cpp` | F-series cluster over MOST against a fake vmostd: registry, sizes, drawing, late answers, silent cluster, refusals, other client, exit |

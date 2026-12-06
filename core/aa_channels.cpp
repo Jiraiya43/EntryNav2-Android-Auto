@@ -273,7 +273,7 @@ void AASession::onSetup(uint8_t channel) {
     if (channel == channel::kVideo) {
         sendVideoFocus(true, false);
         videoReady_ = true;
-        keyframe_.videoStarted(locationClockMs());
+        keyframe_.videoStarted(nowMs());
         const FocusRequest deferred = inbox_.takeFocus();
         if (deferred != kFocusNone && (deferred == kFocusProjected) != projected_) {
             sendCarFocus(deferred);

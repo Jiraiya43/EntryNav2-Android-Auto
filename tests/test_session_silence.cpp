@@ -11,49 +11,49 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #include <string>
 
 #include "aa_session.hpp"
 #include "crash_handler.hpp"
+#include "session_clock.hpp"
 
-static double nowS() {
-    timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec + t.tv_nsec / 1e9;
-}
 static volatile int g_ended = 0;
 static void ended(void*) {
     g_ended = 1;
 }
 
-// Runs a silent phone, with or without wake-ups, and returns how long the session lasted (or -1 after max_s).
+// Runs a silent phone, with or without wake-ups, on the session's clock moved 100 ms at a time by the test, and
+// returns how long the session lasted on it in seconds (or -1 after max_s).
 static double silentPhone(bool wakes, double max_s) {
     int peers[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, peers) == 0);
     aa::AASession session;
+    fake::SessionClock clock;
+    clock.attach(session);
     g_ended = 0;
     session.setDisconnectCallback(ended, 0);
-    const double t0 = nowS();
     assert(session.start(peers[0]));
+    assert(clock.seen(session));  // the session started at this time
+    const uint64_t t0 = clock.nowMs();
     double lasted = -1;
-    while (nowS() - t0 < max_s) {
+    while (clock.nowMs() - t0 < max_s * 1000) {
         if (wakes) {
             session.postVideoFocus(true);  // same wake pipe as postCarLocation, every main loop tick
         }
         if (!session.isActive()) {
-            lasted = nowS() - t0;
+            lasted = (clock.nowMs() - t0) / 1000.0;
             break;
         }
-        usleep(100000);
+        clock.advance(100);
+        assert(clock.seen(session));
     }
-    const int ended_now = g_ended;
+    // The session clears its running flag before it calls the ended callback: joined first.
     session.stop();
     close(peers[1]);
     if (lasted >= 0) {
-        assert(ended_now);  // the disconnect callback ran: the picture leaves, the menu comes back
+        assert(g_ended);  // the disconnect callback ran: the picture leaves, the menu comes back
     }
     return lasted;
 }
