@@ -851,17 +851,16 @@ int main(int argc, char** argv) {
         ELOG("Supervisor", "cannot start entry-aad: %s", strerror(rc));
     }
     int status = 0;
-    bool ended = rc != 0, forced = false;
+    bool forced = false;
     uint32_t stopping = 0;
     ELOG("Supervisor",
          "%s Android Auto: service with no time limit (stopped by the iDrive app); iDrive inputs: controller and "
          "touchscreen forwarded to AA",
          usb ? "USB" : "wireless");
     uint32_t lastBound = evo::monoMs();
-    while (!ended) {
+    while (rc == 0) {
         pid_t done = waitpid(child, &status, WNOHANG);
         if (done == child) {
-            ended = true;
             break;
         }
         if (done < 0 && errno != EINTR) {

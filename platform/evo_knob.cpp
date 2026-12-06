@@ -473,7 +473,7 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
             ELOG("Knob", "%s %s code=%u down=%d delta=%d", forward ? "-> AA" : "decoded (not sent)",
                  ev[i].what ? ev[i].what : "?", ev[i].keycode, ev[i].down, ev[i].delta);
         }
-        if (forward) {
+        if (forward && cb_) {
             cb_(ev[i], user_);
             ++sent_;
         }

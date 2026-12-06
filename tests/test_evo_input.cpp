@@ -675,6 +675,22 @@ int main(int argc, char** argv) {
             rec.n = beforeHold;  // the recorder keeps 16 events
             rec.apps = appsBefore;
         }
+        {
+            const int beforeHold = rec.n, appsBefore = rec.apps;
+            pv.data = kNav;
+            kk.onMessage(pv);
+            CHECK(rec.n == beforeHold + 1);
+            kk.attachForTest(evo::INPUT_FORWARD, nullptr, nullptr);
+            pv.data = k0;
+            kk.onMessage(pv);  // the callback is gone when the held key is released
+            kk.attachForTest(evo::INPUT_FORWARD, &Rec::ev, &rec);
+            kk.setOwned(false);
+            kk.pollTurnForTest();
+            CHECK(rec.n == beforeHold + 1);  // no stale release after reattaching
+            kk.setOwned(true);
+            rec.n = beforeHold;
+            rec.apps = appsBefore;
+        }
         // COM held when a call starts: its press went to Android Auto, so its release goes there too instead of
         // iDrive's call screen, or the phone keeps the key down. A COM pressed during the call stays iDrive's.
         {
