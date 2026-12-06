@@ -35,6 +35,9 @@ static unsigned height = 0, opacityCommands = 0;
 static std::atomic<unsigned> decodeFailures(0);  // how many of the next frames the fake decoder refuses
 static bool visible = false;
 static float opacity = 1.f;
+static std::string regions;           // every setSurfaceRegions, in order
+static bool regionsVisible = true;    // false once regions changed while the surface was visible
+static bool refuseRegions = false;    // the compositor refuses the regions
 static bool decoderHoldsAll = false;  // a stalled decoder: no buffer ever comes back
 static const unsigned kFakeBuffers = 4;
 static const uint32_t kBufBytes = 8192;  // room for a codec config of kMaxCodecConfig and an IDR
@@ -124,6 +127,14 @@ bool EvoIlm::setSurfaceOpacity(uint32_t, float v) {
     ++opacityCommands;
     opacity = v;
     return true;
+}
+bool EvoIlm::setSurfaceRegions(uint32_t, uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dx, uint32_t dy,
+                               uint32_t dw, uint32_t dh) {
+    char text[96];
+    snprintf(text, sizeof(text), "src %u %u %u %u dst %u %u %u %u;", sx, sy, sw, sh, dx, dy, dw, dh);
+    regions += text;
+    regionsVisible = regionsVisible && !visible;  // every change made with the surface hidden
+    return !refuseRegions;
 }
 }  // namespace evo
 // The decoder's event queue, a pipe as in the car's library: [0] read by the event thread, [1] written by the test.
@@ -733,6 +744,44 @@ static void usbUnchanged(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
     video.stop();
 }
 
+// Park assist beside Android Auto (park_split.hpp): the stream's left columns 1:1 at the panel's right edge, the
+// regions always changed with the surface hidden; the whole picture again; a refusal keeps it hidden and is retried.
+static void parkStrip(evo::EvoVideo& video, const evo::EvoVideoConfig& cfg) {
+    assert(!video.setStrip(240));  // not started: nothing
+    assert(video.init(cfg) && video.start() && video.strip() == 0);
+    video.setVisible(true);
+    regions.clear();
+    regionsVisible = true;
+    assert(video.setStrip(240) && video.strip() == 240 && !visible && !video.isVisible());
+    assert(regions == "src 0 0 240 480 dst 1040 0 240 480;" && regionsVisible);
+    video.setVisible(true);
+    assert(visible && video.setStrip(240) && regions == "src 0 0 240 480 dst 1040 0 240 480;" && visible);  // cached
+    assert(video.setStrip(0) && video.strip() == 0 && !visible);
+    assert(regions == "src 0 0 240 480 dst 1040 0 240 480;src 0 0 1280 480 dst 0 0 1280 480;" && regionsVisible);
+    video.setVisible(true);
+    regions.clear();
+    refuseRegions = true;
+    assert(!video.setStrip(240) && !visible && video.strip() != 240 && video.strip() != 0);
+    refuseRegions = false;
+    assert(video.setStrip(0) && video.strip() == 0 &&
+           regions == "src 0 0 240 480 dst 1040 0 240 480;src 0 0 1280 480 dst 0 0 1280 480;");
+    assert(!video.setStrip(1281) && video.strip() == 0);  // wider than the panel
+    video.stop();
+    // A stretched picture (a 1440x540 panel from a 1280x720 stream's top 1280x480): no strip offered.
+    evo::EvoVideoConfig wide = cfg;
+    wide.setDisplay(1280, 720, 1440, 540, 1280, 480);
+    assert(video.init(wide) && video.start());
+    regions.clear();
+    assert(!video.setStrip(240) && regions.empty() && video.strip() == 0);
+    assert(video.setStrip(0));  // the whole picture is what it already shows
+    video.stop();
+    // A new start: the whole picture's regions again, whatever the strip was.
+    assert(video.init(cfg) && video.start() && video.setStrip(300) && video.strip() == 300);
+    video.stop();
+    assert(video.init(cfg) && video.start() && video.strip() == 0);
+    video.stop();
+}
+
 int main() {
     typedef evo::FrameFate Fate;
     evo::EvoVideoConfig cfg;
@@ -766,6 +815,8 @@ int main() {
     assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) == Fate::kDecoding && configThenIdr());  // SPS/PPS again
     video.stop();
     puts("PASS video presentation: visibility, opacity cache, camera hide, SPS/PPS after a refused IDR, reconnect");
+    parkStrip(video, cfg);
+    puts("PASS video presentation: park assist strip, regions changed hidden, cached, refused then restored");
     oversizedCodecConfig(video, cfg);
     puts("PASS video presentation: a codec config over 4 KiB is refused, so that IDR frames keep their room");
 

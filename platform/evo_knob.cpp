@@ -91,6 +91,9 @@ static int decodeMflButton(const VmostMsgView& m, uint16_t fkt) {
 int decodeTelephoneButton(const VmostMsgView& m) {
     return decodeMflButton(m, kMflTelephoneFkt);
 }
+bool isWheelIdrivePress(const VmostMsgView& m) {
+    return decodeMflButton(m, 0x512) == 1 || decodeMflButton(m, 0x513) == 1;
+}
 
 bool isAppKey(uint32_t k) {
     return k == aa::AAK_TEL || k == aa::AAK_NAVIGATION || k == aa::AAK_MEDIA;
@@ -142,7 +145,9 @@ EvoKnob::EvoKnob()
       e5_(0),
       events_(0),
       sent_(0),
-      rawLogged_(0) {
+      rawLogged_(0),
+      activityCb_(nullptr),
+      activityUser_(nullptr) {
     nHeld_ = 0;
     memset(held_, 0, sizeof(held_));
     memset(pushPrev_, 0, sizeof(pushPrev_));
@@ -356,6 +361,9 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
         const int tel = decodeTelephoneButton(m);
         if (tel == 1 && !telDown_) {
             telDown_ = true;
+            if (activityCb_) {
+                activityCb_(activityUser_);
+            }
             const bool send = mode_ == INPUT_FORWARD && owned_ && cb_ && !phoneToIdrive_;
             ELOG("Knob", "steering wheel phone button: %s",
                  send             ? "-> Android Auto (phone)"
@@ -371,6 +379,9 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
             telDown_ = false;
         }
         // The steering wheel voice button stays with iDrive: it does not start Android Auto's Assistant.
+        if (activityCb_ && isWheelIdrivePress(m)) {
+            activityCb_(activityUser_);  // iDrive's voice dialog or source change: it ends the park assist strip
+        }
         return;
     }
     if (m.fblock != kControllerFblock) {
@@ -418,6 +429,9 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
     const int n = decoder_.feed(m.fblock, m.inst, m.fkt, static_cast<uint8_t>(m.op), data, m.len, ev, 8);
     const bool send = mode_ == INPUT_FORWARD && owned_ && cb_;
     for (int i = 0; i < n; ++i) {
+        if (activityCb_ && (ev[i].kind == 2 || (ev[i].kind == 1 && ev[i].down))) {
+            activityCb_(activityUser_);  // whoever the input goes to: it ends the park assist strip
+        }
         if (mediaCb_ && mode_ == INPUT_FORWARD &&
             (ev[i].kind == 2 || (ev[i].kind == 1 && ev[i].down && ev[i].keycode != aa::AAK_MEDIA))) {
             mediaCb_(MediaDoublePress::kOtherInput, mediaUser_);

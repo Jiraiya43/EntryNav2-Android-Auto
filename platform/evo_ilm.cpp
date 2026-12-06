@@ -467,6 +467,14 @@ bool EvoIlm::setRegion(uint32_t surfaceId, const char* which, uint32_t x, uint32
     return exec(a, nullptr);
 }
 
+bool EvoIlm::setSurfaceRegions(uint32_t surfaceId, uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dx,
+                               uint32_t dy, uint32_t dw, uint32_t dh) {
+    if (!surfaceId || !sw || !sh || !dw || !dh || dx + dw > 1920 || dy + dh > 1080) {
+        return false;
+    }
+    return setRegion(surfaceId, "source", sx, sy, sw, sh) && setRegion(surfaceId, "destination", dx, dy, dw, dh);
+}
+
 bool EvoIlm::attachOverlay(uint32_t surfaceId, uint32_t layerId, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     bool topFirst = false;
     if (!surfaceId || !w || !h || w > 1920 || h > 1080 || x > 1920 || y > 1080 || !renderOrderTopFirst(topFirst)) {

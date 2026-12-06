@@ -126,6 +126,12 @@ private:
 
 static void ignoreKey(const aa::CcsEvent&, void*) {}
 
+// Inputs seen by the activity callback (park assist strip, park_split.hpp).
+static int gActivity = 0;
+static void countActivity(void*) {
+    ++gActivity;
+}
+
 struct LinkCase {
     const char* name;
     const char* how;    // how vmostd leaves (FAKE_VMOST_GONE_HOW)
@@ -753,6 +759,45 @@ int main(int argc, char** argv) {
         tv.data = t1;
         kk.onMessage(tv);
         CHECK(rec.n == beforeHidden);  // AA not on screen: iDrive's
+        tv.data = t0;
+        kk.onMessage(tv);
+        // Park assist strip (park_split.hpp): any controller input, or a steering wheel phone, voice or MODE press,
+        // reaches the activity callback whoever the input goes to (here iDrive: not owned); releases do not.
+        {
+            kk.setActivityCallback(&countActivity, nullptr);
+            gActivity = 0;
+            pv.data = kNav;
+            kk.onMessage(pv);
+            pv.data = k0;
+            kk.onMessage(pv);
+            CHECK(gActivity == 1);  // the press only
+            tv.data = t1;
+            kk.onMessage(tv);
+            tv.data = t0;
+            kk.onMessage(tv);
+            CHECK(gActivity == 2);
+            evo::VmostMsgView wv = tv;
+            uint8_t w1[1] = {1}, w0[1] = {0}, w3[1] = {3};
+            wv.fkt = 0x512;  // voice
+            wv.data = w1;
+            kk.onMessage(wv);
+            wv.data = w0;
+            kk.onMessage(wv);
+            wv.data = w3;
+            kk.onMessage(wv);
+            CHECK(gActivity == 3);
+            wv.fkt = 0x513;  // MODE
+            wv.data = w1;
+            kk.onMessage(wv);
+            wv.data = w0;
+            kk.onMessage(wv);
+            CHECK(gActivity == 4);
+            wv.fkt = 0x511;  // anything else of the wheel: not an input of its own here
+            wv.data = w1;
+            kk.onMessage(wv);
+            CHECK(gActivity == 4 && rec.n == beforeHidden);
+            kk.setActivityCallback(nullptr, nullptr);
+        }
     }
     // Volume level, AudioMaster 20.00.C08 Status [PosX, PosY, value, min, max], and the Get that opens the filter.
     {

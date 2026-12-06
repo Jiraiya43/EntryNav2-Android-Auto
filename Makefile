@@ -170,6 +170,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	./tests/test-peek-timing
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_volume_state.cpp -o tests/test-volume-state
 	./tests/test-volume-state
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_park_split.cpp -o tests/test-park-split
+	./tests/test-park-split
 	$(HOST_CXX) $(HOST_FLAGS) -Icore/include tests/test_sdr_g20.cpp core/sdr_builder.cpp platform/evo_sdr_sensors.cpp -o tests/test-sdr-g20
 	./tests/test-sdr-g20
 	$(HOST_CXX) $(HOST_FLAGS) -Icore/include tests/test_evo_sdr.cpp core/sdr_builder.cpp platform/evo_sdr_sensors.cpp -o tests/test-evo-sdr
@@ -497,6 +499,7 @@ test-presentation-arm-build: tests/fake-vmostclient-arm.so
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_video_presentation.cpp platform/evo_video.cpp -o tests/test-video-presentation-arm $(LDSHLIB) -lpthread -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_evo_input.cpp platform/evo_touch.cpp platform/evo_knob.cpp platform/vmost_client.cpp \
 	    -o tests/test-evo-input-arm $(LDSHLIB) -lpthread -ldl -lrt
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_park_split.cpp -o tests/test-park-split-arm $(LDSHLIB)
 
 # service_app and wireless_loop are compiled here in sections: what the test never calls (the SPP refresh) drops out.
 test-wireless-lifecycle-arm-build: $(CORE_OBJ) $(LIFECYCLE_OBJ)

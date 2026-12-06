@@ -147,6 +147,11 @@ public:
     void setOwned(bool owned);
     // Main loop: whether the Android Auto picture has started. A gesture begun before stays ignored until it lifts.
     void setPictureStarted(bool started) { pictureStarted_ = started; }
+    // Any touch decoded, owned or not: the park assist strip ends on it (park_split.hpp). Touch thread. Before start().
+    void setActivityCallback(void (*cb)(void*), void* user) {
+        activityCb_ = cb;
+        activityUser_ = user;
+    }
     void stop();
     void summary() const;  // one summary log line
 private:
@@ -169,6 +174,8 @@ private:
     TouchTracker tracker_;
     unsigned tapped_, touchPdus_, otherPdus_, events_, sent_, stolen_, rawLogged_, eventsLogged_;
     PhoneFingers phone_;  // touch thread only
+    void (*activityCb_)(void*);
+    void* activityUser_;
 };
 
 }  // namespace evo

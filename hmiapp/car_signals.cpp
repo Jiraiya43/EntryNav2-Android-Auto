@@ -7,6 +7,7 @@
 #include <cxxabi.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "../platform/atomic_file.hpp"
 #include "../platform/service_contract.hpp"
@@ -81,7 +82,9 @@ bool onPdcChanged(void*, const bmw::BasicString<unsigned short>& value) {
         if (pdc != g_lastPdc) {
             alog("CDS %s = '%s' -> park assist %d", kPdcProperty, text, pdc);
             g_lastPdc = pdc;
-            g_hold->pdcChanged(pdc);
+            // The strip beside the park view is allowed by the file's presence; its width is the service's business.
+            g_hold->setParkSplit(access(contract::kParkSplit, F_OK) == 0);
+            g_hold->pdcChanged(pdc, monoSeconds());
         }
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
@@ -105,7 +108,7 @@ bool onScreenChanged(void*, const bmw::BasicString<unsigned short>& value) {
         if (screen != g_lastScreen) {
             g_lastScreen = screen;
             alog("CDS %s = '%s'", kScreenProperty, text);
-            g_hold->screenChanged(screen);
+            g_hold->screenChanged(screen, monoSeconds());
         }
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled

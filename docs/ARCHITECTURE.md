@@ -60,6 +60,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `evo_pill`, `volume_pill.hpp` | Volume overlay above Android Auto: Wayland client, drawing |
 | `volume_state.hpp` | What the overlay shows, like iDrive's bar: level of the front screen, change or volume key, mute by the audio button |
 | `evo_knob`, `evo_touch`, `input_mode.hpp` | Input: controller, keys, touchscreen |
+| `park_split.hpp` | `park-split` file: a strip of Android Auto beside iDrive's park view (`pdc 2`), its lease and its end on an input (tested on PC) |
 | `ipv4_udp.hpp` | Datagrams of the read-only copies (touch, cluster announcements) and Wi-Fi interfaces to leave out |
 | `media_recall.hpp` | Double press on MEDIA: gesture, conditions, single-use request read by the iDrive app |
 | `vmost_client` | Access to the car's vMOST bus (controller, keys, Wi-Fi, restart), loaded at run time |
@@ -145,6 +146,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `tests/test_phone_audio_recall.cpp` | The phone's calls and audio asked again, on the timelines of real logs: phone in the car, driver out for 3 minutes, car that connects them again by itself, phone's Bluetooth turned off then on, chosen drop, outside a session, phone back in range, clock that wraps around |
 | `tests/test_hold_machine.cpp` | iDrive's blank page: opening, automatic start, popups, modes, calls, keys |
 | `tests/test_media_recall.cpp` | Double press on MEDIA: gesture read by the real decoder, conditions, single-use request |
+| `tests/test_park_split.cpp` | `park-split` file, modes `pdc 0/1/2`, 3 s lease, the strip ended by an input, a new episode |
 | `tests/test_aa_frame.cpp`, `tests/test_aa_messages.cpp`, `tests/test_tcp_server.cpp` | Hostile frames, built messages, TCP listening |
 | `tests/test_no_inherit.cpp` | The service's connections and pipes closed for the programs it starts: a program started while listening does not keep the port |
 | `tests/test_update_package.cpp`, `tests/test_update_release.py` | Update archive: versions, hostile tar archives, list, signatures, the project's key; archive written by `package_release.py` read back by the car's code |

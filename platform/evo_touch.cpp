@@ -282,7 +282,9 @@ EvoTouch::EvoTouch()
       sent_(0),
       stolen_(0),
       rawLogged_(0),
-      eventsLogged_(0) {}
+      eventsLogged_(0),
+      activityCb_(nullptr),
+      activityUser_(nullptr) {}
 
 EvoTouch::~EvoTouch() {
     stop();
@@ -530,6 +532,9 @@ void EvoTouch::handle(const UdpView& u, int ifindex, uint32_t now) {
         ELOG("Touch", "touch frame incomplete or not recognised");
     }
     if (n > 0) {
+        if (activityCb_) {
+            activityCb_(activityUser_);  // owned or not: it ends the park assist strip
+        }
         emit(ev, n);
     }
 }

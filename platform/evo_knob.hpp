@@ -58,6 +58,10 @@ void normalizePushButtons(const uint8_t* in, size_t n, uint8_t* prev, uint8_t* o
 // Status = 1 byte: 0 released, 1 pressed, 3 no information. Returns 1 / 0, or -1 otherwise.
 const uint16_t kMflTelephoneFkt = 0x400;
 int decodeTelephoneButton(const VmostMsgView& m);
+// A press (status 1) of the steering wheel's voice button (PTTButton1 0x512) or MODE (SpecialFunction 0x513, most
+// probably), both iDrive's: iDrive's voice dialog or its audio source shows over the park view, so either ends the park
+// assist strip. Nothing is decoded or sent for them here.
+bool isWheelIdrivePress(const VmostMsgView& m);
 
 // Volume buttons, as HmiMain3D's CDevVolumeControl reads them (libhmil6services):
 //   CECenterStack       MOST 0x15 instance 0x0C fkt 0xC01 AudioVolumeButtonCS, Status: AudioVolume(0..3), Steps
@@ -130,6 +134,13 @@ public:
     }
     // During a phone call (iDrive's call screen) COM and the steering wheel phone button stay with iDrive.
     void setPhoneToIdrive(bool v) { phoneToIdrive_ = v; }
+    // Any controller input (a turn, a tilt, a push, a key down) or a steering wheel phone, voice or MODE press,
+    // whoever it goes to: the park assist strip ends on it (park_split.hpp). vMOST thread; before start().
+    using ActivityCallback = void (*)(void*);
+    void setActivityCallback(ActivityCallback cb, void* user) {
+        activityCb_ = cb;
+        activityUser_ = user;
+    }
     void stop();
     void summary() const;
     void onMessage(const VmostMsgView& m);  // called from the vMOST callback, on our thread
@@ -204,6 +215,8 @@ private:
     uint32_t held_[16];
     int nHeld_;
     unsigned messages_, e5_, events_, sent_, rawLogged_;
+    ActivityCallback activityCb_;
+    void* activityUser_;
 };
 
 }  // namespace evo

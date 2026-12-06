@@ -8,6 +8,7 @@
 // the USB half of a wired one in usb_loop.
 // clang-format off
 #include "alps_spp.hpp"
+#include "atomic_file.hpp"
 #include "car_brand.hpp"
 #include "car_series.hpp"
 #include "driver_side.hpp"
@@ -408,7 +409,8 @@ int main(int argc, char** argv) {
         app.wifiLink.setAppsProbe(readAppsSlot, &alpsReader);  // same thread as the refreshes that use the reader
     }
     if (input != evo::INPUT_OFF) {
-        app.knob = &knob;  // before the control thread, which reads it ("call" command)
+        app.knob = &knob;         // before the control thread, which reads it ("call" command)
+        app.touchInput = &touch;  // the same ("pdc": the inputs go back to iDrive at once)
     }
     // The state file is read by the iDrive app (hmiapp/).
     if (service &&
@@ -426,6 +428,7 @@ int main(int argc, char** argv) {
              "inputs %s: touchscreen UDP 30567 and controller vMOST E5 (nothing sent to iDrive or the controller)",
              evo::inputModeName(input));
         // Optional: a failure leaves the projection running without that input.
+        touch.setActivityCallback(evo::ServiceApp::inputSeen, &app);
         if (!touch.start(input, evo::ServiceApp::touchEvent, &app)) {
             ELOG("Main", "touchscreen unavailable for this run");
         }
@@ -437,6 +440,7 @@ int main(int argc, char** argv) {
                                      app.videoConfig.displayHeight)) {
             ELOG("Main", "volume pill not started: the volume dims the picture");
         }
+        knob.setActivityCallback(evo::ServiceApp::inputSeen, &app);
         knob.setVolumeCallback(evo::ServiceApp::volumeEvent, &app);
         knob.setVolumeLevelCallback(evo::ServiceApp::volumeLevel, &app);
         knob.setAudioButtonCallback(evo::ServiceApp::audioButton, &app);
@@ -468,6 +472,22 @@ int main(int argc, char** argv) {
                 fclose(f);
             }
         }
+        {
+            // Optional, written by hand from a photo of the park view: the park assist strip's width (park_split.hpp).
+            char text[256];
+            const ssize_t got = evo::readRegularTextFile(evo::contract::kParkSplit, text, sizeof(text), true);
+            uint32_t width = 0;
+            if (got > 0 && evo::parseParkSplit(text, width)) {
+                pthread_mutex_lock(&app.mu);  // the control thread already runs
+                app.parkStripWidth = width;
+                pthread_mutex_unlock(&app.mu);
+                ELOG("Main", "park assist: Android Auto as a %u px strip beside iDrive's park view (%s)", width,
+                     evo::contract::kParkSplit);
+            } else if (got >= 0) {
+                ELOG("Main", "park assist: %s holds no width=160..400 line: Android Auto aside as before",
+                     evo::contract::kParkSplit);
+            }
+        }
         knob.setPeer(&app.kombiMost);
         if (!knob.start(input, evo::ServiceApp::knobEvent, &app)) {
             ELOG("Main", "controller unavailable for this run");
@@ -492,8 +512,9 @@ int main(int argc, char** argv) {
         app.session.postCarLocation(gpsFeed.next(carGps));
         const evo::ServiceApp::Turn turn = app.turn(service);
         failed = turn.failed;
-        // Inputs reach the phone only while its picture covers the screen; otherwise they stay with iDrive.
-        const bool owned = input == evo::INPUT_FORWARD && turn.shown && turn.pictureUp;
+        // Inputs reach the phone only while its picture covers the screen; otherwise they stay with iDrive (the park
+        // assist strip is view-only: they act on iDrive's park view, and end the strip).
+        const bool owned = input == evo::INPUT_FORWARD && turn.shown && turn.pictureUp && !turn.split;
         touch.setPictureStarted(turn.pictureStarted);
         touch.setOwned(owned);
         knob.setOwned(owned);
