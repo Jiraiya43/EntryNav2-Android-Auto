@@ -16,6 +16,10 @@ QEMU with the car's libraries).
 
 - The project is now in English: documentation, contribution guide, templates and commit titles. This changelog and the installation guide are the references; [README.fr.md](README.fr.md) and [docs/INSTALLATION.fr.md](docs/INSTALLATION.fr.md) are French translations, and [CHANGELOG.fr.md](CHANGELOG.fr.md) keeps the French changelog up to 0.13.0-rc.19. Pull requests no longer edit the changelog: the maintainer writes the entry.
 
+### Fixed
+
+- Black screen after the phone came back while reversing: the unit's video decoder, which the reversing camera also uses, may refuse to start while the camera is on. It then gives its stream up (`[Video] stream aborted`), every picture from the phone fails, and Android Auto stayed connected on a black screen until it was stopped and started again (reference G20, 0.13.0-rc.19). Such a decoder now gets nothing more, and once the Android Auto picture is back on screen the session ends, as for a stalled decoder: the phone comes back within seconds to a new decoder. Tested on PC.
+
 ## [0.13.0-rc.19] - 2026-12-06 · PC
 
 Release candidate: the Ethernet cluster's arrows go to the port the cluster announces, for the cars

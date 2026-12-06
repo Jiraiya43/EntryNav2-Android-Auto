@@ -243,6 +243,8 @@ private:
     bool submitting_;     // the submit thread hands a frame to the decoder, outside the lock
     uint32_t lastDueMs_;  // when the latest queued frame goes to the decoder, while frames wait
     bool refusedLater_;   // a queued frame was refused by the decoder: the next call says kLost
+    bool aborted_;        // the decoder gave its stream up (XSV_EVENT_ABORTED): only a new one plays again
+    bool abortReported_;  // the caller was told, once, with the picture on screen
     bool seenFirstFrame_;
     uint64_t framesIn_, framesDropped_, idrSeen_, framesAtStart_;
 };

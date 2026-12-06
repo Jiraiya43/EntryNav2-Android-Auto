@@ -346,6 +346,40 @@ static void stalledDecoder(evo::EvoVideo& video, const evo::EvoVideoConfig& cfg)
 
 // The decoder's events reach EvoVideo; once its queue has hung up, the event thread ends instead of asking it again
 // and again, each call returning at once without an event (a core at 100 %).
+// libxsvideo gave its stream up (XSV_EVENT_ABORTED): seen on the reference car when the decoder was started while
+// the reversing camera was on, every frame then failed and the picture stayed black. Nothing more goes to it; hidden
+// (by the camera), the frames are only dropped; once on screen, a frame says so once, as for a stalled decoder. A new
+// start() feeds a decoder again.
+static void abortedDecoder(evo::EvoVideo& video, const evo::EvoVideoConfig& cfg) {
+    typedef evo::FrameFate Fate;
+    assert(video.init(cfg) && video.start());
+    forgetHanded();
+    video.setVisible(false);
+    decoderEvent(XSV_EVENT_ABORTED);
+    const long long since = nowMs();
+    Fate fate = Fate::kDecoding;
+    while (fate == Fate::kDecoding && nowMs() - since < 2000) {  // until the event thread has read it
+        usleep(1000);
+        fate = video.postVideoFrame(kIdr, sizeof(kIdr), 0);
+    }
+    assert(fate == Fate::kLost);
+    const unsigned handedBefore = handedSoFar();
+    for (int i = 0; i < 5; ++i) {
+        assert(video.postVideoFrame(kSlice, sizeof(kSlice), 0) == Fate::kLost);  // hidden: dropped, nothing said
+    }
+    video.setVisible(true);
+    assert(video.postVideoFrame(kSlice, sizeof(kSlice), 0) == Fate::kStalled);
+    for (int i = 0; i < 5; ++i) {
+        assert(video.postVideoFrame(kSlice, sizeof(kSlice), 0) == Fate::kLost);  // said once
+    }
+    assert(handedSoFar() == handedBefore);  // nothing went to the decoder that gave up
+    video.stop();
+    assert(video.init(cfg) && video.start());
+    video.setVisible(true);
+    assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) == Fate::kDecoding);  // a new decoder takes frames again
+    video.stop();
+}
+
 static void brokenEventQueue(evo::EvoVideo& video, const evo::EvoVideoConfig& cfg) {
     assert(video.init(cfg) && video.start());
     assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) == evo::FrameFate::kDecoding && !video.firstFrameSeen());
@@ -772,6 +806,8 @@ int main() {
     decoderStallRule();
     stalledDecoder(video, cfg);
     puts("PASS video presentation: a decoder that keeps every buffer 3 s on screen is reported once, then no waiting");
+    abortedDecoder(video, cfg);
+    puts("PASS video presentation: a decoder that aborted its stream gets nothing more, reported once on screen");
     brokenEventQueue(video, cfg);
     puts("PASS video presentation: decoder events read from its queue; a queue that hung up ends the event thread");
     frameGapRule();

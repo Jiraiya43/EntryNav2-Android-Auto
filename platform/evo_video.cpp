@@ -48,6 +48,8 @@ EvoVideo::EvoVideo()
       submitting_(false),
       lastDueMs_(0),
       refusedLater_(false),
+      aborted_(false),
+      abortReported_(false),
       seenFirstFrame_(false),
       framesIn_(0),
       framesDropped_(0),
@@ -156,6 +158,7 @@ bool EvoVideo::start() {
     gap_.restart(cfg_.holdCloseFrames);  // its counts are taken by the main loop
     waitingHead_ = waitingCount_ = 0;
     submitting_ = refusedLater_ = false;
+    aborted_ = abortReported_ = false;
     subRunning_ = cfg_.holdCloseFrames;  // over USB nothing is held: every frame goes on the session thread
     pthread_mutex_unlock(&mu_);
     if (pthread_create(&evThread_, nullptr, eventStub, this) == 0) {
@@ -314,6 +317,18 @@ FrameFate EvoVideo::postVideoFrame(const uint8_t* data, size_t len, uint64_t pts
     }
 
     pthread_mutex_lock(&mu_);
+    if (aborted_) {
+        // The decoder gave its stream up: whatever it gets is refused, the picture stays black, and only a new
+        // decoder plays again. Seen on the reference car when it was started while the reversing camera, which
+        // decodes on the same hardware, was on. Hidden, the frames are dropped; on screen, the caller is told once, as
+        // for a stalled decoder, so that the next connection starts a new one.
+        ++framesDropped_;
+        refusedLater_ = false;
+        const bool report = visible_ && !abortReported_;
+        abortReported_ = abortReported_ || report;
+        pthread_mutex_unlock(&mu_);
+        return report ? FrameFate::kStalled : FrameFate::kLost;
+    }
     // A frame right behind the previous one waits for the rest of kFrameGapMs (FrameGap), in its buffer, while this
     // thread goes back to the phone. It cannot go to the decoder before the frames still waiting: FrameGap gets the
     // time it would go at the earliest, so that a burst is spread as when this thread waited for each hold itself
@@ -555,6 +570,9 @@ void EvoVideo::eventLoop() {
                 ELOG("Video", "video watchdog");
                 break;
             case XSV_EVENT_ABORTED:
+                pthread_mutex_lock(&mu_);
+                aborted_ = true;
+                pthread_mutex_unlock(&mu_);
                 ELOG("Video", "stream aborted");
                 break;
             default:
