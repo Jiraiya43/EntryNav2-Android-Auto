@@ -158,8 +158,14 @@ void parsing() {
     CHECK(w.parse(longLine.c_str(), &bad) == 0 && bad == 1 && w.empty());
     evo::ButtonMap none;
     none.describe(line, sizeof(line));
-    CHECK(!strcmp(line, "no change long-ms=700"));
+    CHECK(!strcmp(line, "no change long-ms=700") && !none.wheelLog());
+    // wheel-log: on or off, nothing else; it maps no button.
     evo::ButtonMap wl;
+    CHECK(wl.parse("wheel-log = ON\n", &bad) == 1 && bad == 0 && wl.wheelLog() && wl.empty());
+    wl.describe(line, sizeof(line));
+    CHECK(!strcmp(line, "no change long-ms=700 wheel-log=on"));
+    CHECK(wl.parse("wheel-log = yes\n", &bad) == 0 && bad == 1 && wl.wheelLog());
+    CHECK(wl.parse("wheel-log=off\n", &bad) == 1 && !wl.wheelLog());
     // The voice button's long press: never before 1200 ms; a longer long-ms applies to it as to the others.
     CHECK(wl.longMsFor(evo::kButtonWheelVoice) == 1200 && wl.longMsFor(evo::kButtonCom) == 700 &&
           wl.longMsFor(evo::kButtonWheelPhone) == 700);
@@ -520,6 +526,69 @@ void wheelVoice() {
     v.op = 0xC;
     v.inst = 0x0C;
     CHECK(evo::decodeVoiceButton(v) == -1);
+    // Decoded control elements; every other status of FBlock 0x15 is only logged, nothing is sent for it.
+    CHECK(evo::isDecodedControlElement(0x02, 0x400) && evo::isDecodedControlElement(0x02, 0x401) &&
+          evo::isDecodedControlElement(0x02, 0x512) && evo::isDecodedControlElement(0x0C, 0xC01) &&
+          evo::isDecodedControlElement(0x0C, 0xC04));
+    CHECK(!evo::isDecodedControlElement(0x02, 0x511) && !evo::isDecodedControlElement(0x02, 0x513) &&
+          !evo::isDecodedControlElement(0x02, 0xC30) && !evo::isDecodedControlElement(0x0C, 0x400));
+}
+
+// MODE (0x513) and the thumbwheel (0xC30 position, 0xC31 press) are iDrive's: logged as not decoded, a bounded
+// number of lines, and never a key to Android Auto, with or without a buttons file.
+void wheelOthersLogged() {
+    Bench b("WHEEL_PHONE.long = assistant\nWHEEL_VOICE.long = assistant\nwheel-log = on\n");
+    b.wheel(0x513, 1);
+    b.wheel(0x513, 0);
+    b.wheel(0xC30, 0x7B);
+    b.wheel(0xC30, 0x7F);
+    b.wheel(0xC31, 1);
+    b.wheel(0xC31, 0);
+    b.wheel(0x511, 2);
+    // MODE (0x513): never a key to Android Auto.
+    CHECK(b.rec.n == 0 && b.rec.apps == 0 && b.knob.wheelStatusesLoggedForTest() == 7);
+    for (int i = 0; i < 50; ++i) {  // the same bytes again (an idle frame the car repeats): not written again
+        b.wheel(0x511, 2);
+        b.wheel(0xC30, 0x7F);
+    }
+    CHECK(b.knob.wheelStatusesLoggedForTest() == 7);
+    b.wheel(evo::kMflTelephoneFkt, 1);  // with wheel-log, the decoded ones are written too (raw bytes)
+    b.wheel(evo::kMflTelephoneFkt, 3);
+    b.wheel(evo::kMflTelephoneFkt, 0);
+    CHECK(b.knob.wheelStatusesLoggedForTest() == 10 && b.rec.n == 2);
+    for (int i = 0; i < 300; ++i) {
+        b.wheel(0xC30, static_cast<uint8_t>(0x7B + i % 8));
+    }
+    CHECK(b.knob.wheelStatusesLoggedForTest() == evo::kWheelRawLogMax && b.rec.n == 2);
+    // A long press of the phone button still works with them coming in between.
+    b.rec.clear();
+    b.wheel(evo::kMflTelephoneFkt, 1);
+    b.wheel(0xC30, 0x7C);
+    b.wheel(0x513, 1);
+    b.wait(700);
+    CHECK(b.rec.n == 2 && b.rec.tap(0, aa::AAK_SEARCH));
+    b.wheel(evo::kMflTelephoneFkt, 0);
+    {
+        // Without wheel-log: only what the service does not decode is written; the decoded buttons act as before.
+        Bench q(nullptr);
+        q.wheel(evo::kMflTelephoneFkt, 1);
+        q.wheel(evo::kMflTelephoneFkt, 0);
+        q.wheel(evo::kMflVoiceFkt, 1);
+        q.wheel(evo::kMflVoiceFkt, 0);
+        CHECK(q.knob.wheelStatusesLoggedForTest() == 0 && q.rec.n == 2 && q.rec.tap(0, aa::AAK_TEL));
+        q.wheel(0x513, 1);
+        q.wheel(0x513, 1);
+        q.wheel(0x513, 0);
+        CHECK(q.knob.wheelStatusesLoggedForTest() == 2 && q.rec.n == 2);
+    }
+    {
+        // wheel-log alone reads the voice button for the log: nothing goes to Android Auto for it, short or long.
+        Bench v("wheel-log = on\n");
+        v.wheel(evo::kMflVoiceFkt, 1);
+        v.wait(3000);
+        v.wheel(evo::kMflVoiceFkt, 0);
+        CHECK(v.rec.n == 0 && v.rec.apps == 0 && v.knob.wheelStatusesLoggedForTest() == 2);
+    }
 }
 
 void ignoreKey(const aa::CcsEvent&, void*) {}
@@ -583,6 +652,15 @@ void voiceRead(const char* lib) {
     CHECK(startReads(lib, "COM.long = assistant\nWHEEL_PHONE.long = assistant\n").find("15.02.512") ==
           std::string::npos);
     CHECK(startReads(lib, "WHEEL_VOICE.long = assistant\n").find("send addr=ffff 15.02.512 op=1") != std::string::npos);
+    // wheel-log = on: MODE and the thumbwheel are read too (and only then).
+    const char* const others[] = {"15.02.511", "15.02.513", "15.02.c30", "15.02.c31"};
+    const std::string plain = startReads(lib, "WHEEL_VOICE.long = assistant\n");
+    const std::string logged = startReads(lib, "wheel-log = on\n");
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
+        CHECK(plain.find(others[i]) == std::string::npos);
+        CHECK(logged.find(std::string("send addr=ffff ") + others[i] + " op=1") != std::string::npos);
+    }
+    CHECK(logged.find("send addr=ffff 15.02.512 op=1") != std::string::npos);  // the voice button, for the log only
 }
 
 }  // namespace
@@ -597,6 +675,7 @@ int main(int argc, char** argv) {
     shortRemap();
     wheelPhone();
     wheelVoice();
+    wheelOthersLogged();
     if (argc > 1) {
         voiceRead(argv[1]);
     }

@@ -66,6 +66,11 @@ EOF
 - *MODE* and the thumbwheel of an F-series steering wheel are not buttons here: iDrive changes the audio source and
   drives the cluster's lists with them (with Bluetooth audio, the thumbwheel already skips Android Auto's tracks over
   AVRCP); sent to Android Auto as well, both would act.
+- The messages of the steering wheel and centre console controls that the service does not decode go to the log
+  (`control element not decoded: 15.02 fkt=…`), only when they change, 200 lines at most per start. `wheel-log = on`
+  also reads *MODE*, the thumbwheel and the voice button (read only: nothing is sent for them; read requests on the
+  car's MOST bus, nothing written) and writes the bytes of the decoded buttons too (`control element status: …`): a
+  way to record what a car's steering wheel sends.
 - A line that is not understood is ignored and named in the service's log (`buttons: line N not understood`); the
   `buttons from …` line of the log says what was read.
 

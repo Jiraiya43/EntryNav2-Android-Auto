@@ -9,6 +9,7 @@
 //   WHEEL_PHONE.long = assistant held steering wheel phone button: Google Assistant
 //   WHEEL_VOICE.long = assistant held steering wheel voice button (at least 1200 ms): Google Assistant (see below)
 //   long-ms = 700                how long a press must last to be a long press (300 to 3000)
+//   wheel-log = on               also read the wheel's MODE and thumbwheel functions, only to log their statuses
 //
 // Buttons: COM, MEDIA, NAV, MAP, BACK (the controller keys that already reach Android Auto), WHEEL_PHONE, WHEEL_VOICE.
 // MENU and OPTION stay iDrive's: they are how one leaves Android Auto. Actions: assistant, playpause, next, previous,
@@ -57,7 +58,7 @@ public:
     static const uint32_t kLongMinMs = 300, kLongMaxMs = 3000, kLongDefaultMs = 700, kVoiceLongMinMs = 1200;
     static const size_t kMaxFileBytes = 4096;
 
-    ButtonMap() : longMs_(kLongDefaultMs) {
+    ButtonMap() : longMs_(kLongDefaultMs), wheelLog_(false) {
         for (int i = 0; i < kButtonCount; ++i) {
             short_[i] = long_[i] = kBuiltIn;
         }
@@ -154,6 +155,8 @@ public:
         }
         return longMs_;
     }
+    // wheel-log = on: the wheel's other functions are read too, for the log only (evo_knob.hpp, kWheelObservedFkts).
+    bool wheelLog() const { return wheelLog_; }
     bool empty() const {
         for (int i = 0; i < kButtonCount; ++i) {
             if (takes(i)) {
@@ -223,7 +226,10 @@ public:
         if (!used) {
             used = append(out, room, used, "no change ");
         }
-        append(out, room, used, "long-ms=%u", static_cast<unsigned>(longMs_));
+        used = append(out, room, used, "long-ms=%u", static_cast<unsigned>(longMs_));
+        if (wheelLog_) {
+            append(out, room, used, " wheel-log=on");
+        }
     }
 
 private:
@@ -283,6 +289,13 @@ private:
         *eq = 0;
         char* key = trim(s);
         char* value = trim(eq + 1);
+        if (sameWord(key, "wheel-log")) {
+            if (sameWord(value, "on") || sameWord(value, "off")) {
+                wheelLog_ = sameWord(value, "on");
+                return 1;
+            }
+            return -1;
+        }
         if (sameWord(key, "long-ms")) {
             char* stop = nullptr;
             const unsigned long ms = strtoul(value, &stop, 10);
@@ -320,6 +333,7 @@ private:
 
     uint32_t short_[kButtonCount], long_[kButtonCount];
     uint32_t longMs_;
+    bool wheelLog_;
 };
 
 // One gesture at a time: a button with a long press, held until its release or until the long press is due.

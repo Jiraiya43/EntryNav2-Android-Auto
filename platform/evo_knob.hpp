@@ -69,6 +69,18 @@ int decodeVoiceButton(const VmostMsgView& m);
 // 2/3 for a long press on the controller's keys, so a 3 never decides a press here: its length does.
 bool isWheelButtonStatus(const VmostMsgView& m, uint16_t fkt);
 const uint8_t kWheelNoInformation = 3;
+// The other steering wheel functions of an F-series wheel, read only when the buttons file says wheel-log = on, so that
+// their statuses reach the log ("control element not decoded"): nothing is decoded or sent for them. wheel-log also
+// reads the voice button (0x512) for the log alone when the file does not map it. 0x511
+// SearchSwitch1 and 0x513 SpecialFunction are bound by libhmil6services (0x513 is probably MODE, by FEM's wake-up
+// reasons); 0xC30 (thumbwheel position around 0x7F) and 0xC31 (its press) were seen on NBT Evo F30 and F82 wheels.
+// iDrive owns all of them: MODE changes the audio source, the thumbwheel drives the cluster's lists and, with
+// Bluetooth audio, already skips tracks over AVRCP.
+const uint16_t kWheelObservedFkts[] = {0x511, 0x513, 0xC30, 0xC31};
+// The control elements the service decodes (centre stack C01/C04, wheel 400/401/512); every other status is only
+// logged.
+bool isDecodedControlElement(uint8_t inst, uint16_t fkt);
+const unsigned kWheelRawLogMax = 200;
 
 // Volume buttons, as HmiMain3D's CDevVolumeControl reads them (libhmil6services):
 //   CECenterStack       MOST 0x15 instance 0x0C fkt 0xC01 AudioVolumeButtonCS, Status: AudioVolume(0..3), Steps
@@ -156,6 +168,8 @@ public:
     void pollTurnForTest() { pollTurn(); }
     // PC tests only: the clock the knob reads, in monotonic milliseconds.
     void setClockForTest(uint32_t (*clock)()) { clock_ = clock; }
+    // PC tests only: how many control element statuses were logged as not decoded.
+    unsigned wheelStatusesLoggedForTest() const { return wheelRaw_; }
     aa::CcsProtocol::Kind protocol() const { return protocol_.kind(); }
 
 private:
@@ -226,10 +240,21 @@ private:
     void endPress(int button, bool toPhone);
     // A steering wheel button (phone or voice) pressed while Android Auto takes it; builtIn: its key without the file.
     void wheelPress(int button, uint32_t builtIn);
+    // A status of 0x15 for the log (logWheelStatus in evo_knob.cpp), at most kWheelRawLogMax lines per run.
+    void logWheelStatus(const VmostMsgView& m);
     ButtonMap map_;
     PressTimer press_;
     uint32_t (*clock_)();
     bool voiceDown_;
+    unsigned wheelRaw_;
+    struct WheelLast {  // the last bytes logged for one control element function
+        uint8_t inst;
+        uint16_t fkt;
+        uint16_t len;
+        uint8_t bytes[8];
+    };
+    WheelLast wheelLast_[16];
+    int nWheelLast_;
     unsigned messages_, e5_, events_, sent_, rawLogged_;
 };
 

@@ -146,6 +146,8 @@ EvoKnob::EvoKnob()
       otherProtocolLogged_(false),
       clock_(nullptr),
       voiceDown_(false),
+      wheelRaw_(0),
+      nWheelLast_(0),
       messages_(0),
       e5_(0),
       events_(0),
@@ -154,6 +156,7 @@ EvoKnob::EvoKnob()
     nHeld_ = 0;
     memset(held_, 0, sizeof(held_));
     memset(pushPrev_, 0, sizeof(pushPrev_));
+    memset(wheelLast_, 0, sizeof(wheelLast_));
     configureHardKeys(decoder_);
 }
 
@@ -265,6 +268,55 @@ void EvoKnob::forwardKey(uint32_t keycode, const char* what) {
     e.down = 0;
     cb_(e, user_);
     sent_ += 2;
+}
+
+bool isDecodedControlElement(uint8_t inst, uint16_t fkt) {
+    if (inst == kVolumeCsInstance) {
+        return fkt == kVolumeCsFkt || fkt == kAudioButtonFkt;
+    }
+    return inst == kVolumeMflInstance && (fkt == kMflTelephoneFkt || fkt == kVolumeMflFkt || fkt == kMflVoiceFkt);
+}
+
+// A status of the steering wheel or the centre stack, for the log only: those the service does not decode (the MODE
+// button, the thumbwheel...), and with wheel-log = on the decoded ones too (raw bytes: what the phone button sends
+// while held, the volume direction, the voice button's 2 and 3). Only a change of a function's bytes is written, so
+// idle frames repeated by the car never fill the kWheelRawLogMax lines of a run.
+void EvoKnob::logWheelStatus(const VmostMsgView& m) {
+    if (m.op != 0xC || !m.data || wheelRaw_ >= kWheelRawLogMax ||
+        (m.inst != kVolumeMflInstance && m.inst != kVolumeCsInstance) ||
+        (!map_.wheelLog() && isDecodedControlElement(m.inst, m.fkt))) {
+        return;
+    }
+    const size_t n = m.len < sizeof(wheelLast_[0].bytes) ? m.len : sizeof(wheelLast_[0].bytes);
+    WheelLast* slot = nullptr;
+    for (int i = 0; i < nWheelLast_ && !slot; ++i) {
+        if (wheelLast_[i].inst == m.inst && wheelLast_[i].fkt == m.fkt) {
+            slot = &wheelLast_[i];
+        }
+    }
+    if (slot && slot->len == m.len && !memcmp(slot->bytes, m.data, n)) {
+        return;  // the same bytes again
+    }
+    const int capacity = static_cast<int>(sizeof(wheelLast_) / sizeof(wheelLast_[0]));
+    if (!slot && nWheelLast_ < capacity) {
+        slot = &wheelLast_[nWheelLast_++];
+        slot->inst = m.inst;
+        slot->fkt = m.fkt;
+    }
+    if (slot) {  // a function beyond the table's room: every status of it is written, within the run's lines
+        slot->len = m.len;
+        memcpy(slot->bytes, m.data, n);
+    }
+    ++wheelRaw_;
+    char hex[3 * 16 + 1];
+    size_t o = 0;
+    for (size_t i = 0; i < m.len && i < 16; ++i) {
+        o += snprintf(hex + o, sizeof(hex) - o, "%02x ", m.data[i]);
+    }
+    hex[o] = 0;
+    ELOG("Knob", "control element %s: 15.%02x fkt=0x%03x len=%u: %s(%u of %u logged)",
+         isDecodedControlElement(m.inst, m.fkt) ? "status" : "not decoded", m.inst, m.fkt, m.len, hex, wheelRaw_,
+         static_cast<unsigned>(kWheelRawLogMax));
 }
 
 void EvoKnob::settleOther(int button) {
@@ -409,6 +461,7 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
         return;
     }
     if (m.fblock == kVolumeFblock) {  // volume knob / steering wheel buttons (copies)
+        logWheelStatus(m);            // its bytes first, then what is decoded from them
         unsigned steps = 0;
         if (decodeVolumeButton(m, &steps)) {
             if (++volumeSteps_ <= 200) {
@@ -718,12 +771,21 @@ void EvoKnob::run() {
                 int tr = vmost_.send(&tm);
                 ELOG("Knob", "steering wheel phone button 15.%02x function 0x%03x: read (Get) %s (%d)",
                      kVolumeMflInstance, kMflTelephoneFkt, tr == 0 ? "sent" : "not sent", tr);
-                if (map_.takes(kButtonWheelVoice)) {  // the voice button: only when the buttons file maps it
+                if (map_.takes(kButtonWheelVoice) || map_.wheelLog()) {  // the voice button: mapped, or for the log
                     VmostMsgOut pm;
                     buildVmostGet(pm, kVolumeFblock, kVolumeMflInstance, kMflVoiceFkt, dummy);
                     const int pr = vmost_.send(&pm);
-                    ELOG("Knob", "steering wheel voice button 15.%02x function 0x%03x: read (Get) %s (%d)",
-                         kVolumeMflInstance, kMflVoiceFkt, pr == 0 ? "sent" : "not sent", pr);
+                    ELOG("Knob", "steering wheel voice button 15.%02x function 0x%03x: read (Get) %s (%d)%s",
+                         kVolumeMflInstance, kMflVoiceFkt, pr == 0 ? "sent" : "not sent", pr,
+                         map_.takes(kButtonWheelVoice) ? "" : ", for the log only");
+                }
+                for (size_t k = 0; map_.wheelLog() && k < sizeof(kWheelObservedFkts) / sizeof(kWheelObservedFkts[0]);
+                     ++k) {  // wheel-log = on: the other wheel functions, logged only
+                    VmostMsgOut om;
+                    buildVmostGet(om, kVolumeFblock, kVolumeMflInstance, kWheelObservedFkts[k], dummy);
+                    const int orc = vmost_.send(&om);
+                    ELOG("Knob", "steering wheel 15.%02x function 0x%03x (wheel-log): read (Get) %s (%d)",
+                         kVolumeMflInstance, kWheelObservedFkts[k], orc == 0 ? "sent" : "not sent", orc);
                 }
             }
         }
