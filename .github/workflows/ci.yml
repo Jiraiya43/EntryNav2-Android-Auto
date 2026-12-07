@@ -113,10 +113,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Install analyzers
+        id: tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang clang-tidy clang-tools cppcheck g++-arm-linux-gnueabihf jq
+          sudo apt-get install -y --no-install-recommends clang clang-tidy clang-tools cppcheck g++-arm-linux-gnueabihf jq shellcheck
       - name: Prepare ARM compilation database
+        id: arm-inputs
         run: |
           docker build -t entrynav2-tc:4.7 toolchain
           docker run --rm --network none entrynav2-tc:4.7 tar -C /opt -cf - hdr-armhf | tar -xf - -C "$RUNNER_TEMP"
@@ -125,14 +127,54 @@ jobs:
             jq -Ren --arg directory "$PWD" \
               '[inputs | capture("^(?<command>clang\\+\\+ .* -c (?<file>[^ ]+) -o [^ ]+)$") |
                 .directory = $directory] | select(length > 0)' > "$RUNNER_TEMP/compile_commands.json"
+          git ls-files 'core/*.cpp' 'platform/*.cpp' 'hmiapp/*.cpp' 'tools/*.cpp' | sort > "$RUNNER_TEMP/arm-sources"
+          jq -r '.[].file' "$RUNNER_TEMP/compile_commands.json" | sort | diff -u "$RUNNER_TEMP/arm-sources" -
       - name: cppcheck
+        if: ${{ !cancelled() && steps.arm-inputs.outcome == 'success' }}
         run: |
-          cppcheck --project="$RUNNER_TEMP/compile_commands.json" --platform=unix32 --library=posix \
+          check_cppcheck() {
+            cppcheck --template='{severity}: {file}:{line}:{column}: {message} [{id}]' "$@" 2>&1 |
+              awk '{ print } /^(error|internal): / { failed = 1 } END { exit failed }'
+          }
+          printf 'int main() { int *p = 0; return *p; }\n' > "$RUNNER_TEMP/analyzer-probe.cpp"
+          if check_cppcheck "$RUNNER_TEMP/analyzer-probe.cpp" > "$RUNNER_TEMP/cppcheck-probe.log"; then
+            echo "::error::cppcheck error findings did not fail validation"
+            exit 1
+          fi
+          if check_cppcheck --entrynav2-invalid-option > "$RUNNER_TEMP/cppcheck-invocation.log"; then
+            echo "::error::cppcheck invocation errors did not fail validation"
+            exit 1
+          fi
+          check_cppcheck --project="$RUNNER_TEMP/compile_commands.json" --platform=unix32 --library=posix \
             --enable=warning,portability -j"$(nproc)"
       - name: clang-tidy
+        if: ${{ !cancelled() && steps.arm-inputs.outcome == 'success' }}
         run: |
+          printf 'int main() { int *p = 0; return *p; }\n' > "$RUNNER_TEMP/analyzer-probe.cpp"
+          if clang-tidy -checks='-*,clang-analyzer-core.NullDereference' -warnings-as-errors='clang-analyzer-*' \
+              "$RUNNER_TEMP/analyzer-probe.cpp" -- -std=c++11 > "$RUNNER_TEMP/clang-tidy-probe.log" 2>&1; then
+            echo "::error::clang analyzer findings did not fail validation"
+            exit 1
+          fi
           checks='-*,clang-analyzer-*,bugprone-sizeof-expression,bugprone-suspicious-memset-usage'
           checks+=',bugprone-too-small-loop-variable,bugprone-use-after-move,bugprone-misplaced-widening-cast'
           run-clang-tidy -p "$RUNNER_TEMP" -j "$(nproc)" -checks="$checks" \
-            -header-filter='/(core|platform|hmiapp|tools)/'
+            -warnings-as-errors='clang-analyzer-*' -header-filter='/(core|platform|hmiapp|tools)/'
+      - name: ShellCheck
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          check_shell() {
+            shellcheck -S style "$@" || test "$?" -eq 1
+            shellcheck -S error "$@"
+          }
+          printf '#!/bin/sh\nif then\n' > "$RUNNER_TEMP/shellcheck-probe.sh"
+          if check_shell "$RUNNER_TEMP/shellcheck-probe.sh" > "$RUNNER_TEMP/shellcheck-probe.log" 2>&1; then
+            echo "::error::ShellCheck errors did not fail validation"
+            exit 1
+          fi
+          if check_shell --entrynav2-invalid-option > "$RUNNER_TEMP/shellcheck-invocation.log" 2>&1; then
+            echo "::error::ShellCheck invocation errors did not fail validation"
+            exit 1
+          fi
+          check_shell .githooks/pre-push toolchain/tc.sh toolchain/make-sdk-stubs.sh
 
