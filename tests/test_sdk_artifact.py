@@ -14,8 +14,8 @@ from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from verify_sdk import SDK, check_plugin_info  # noqa: E402
 from verify_binary import check_arm_elf  # noqa: E402
+from verify_sdk import SDK, check_plugin_info  # noqa: E402
 
 
 class SdkPluginArtifactTest(unittest.TestCase):
