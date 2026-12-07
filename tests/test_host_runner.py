@@ -27,7 +27,8 @@ ARM_CHECKS = """
 media-recall update-package update-install update-flow evo-reboot audio-routes played-acks car-audio car-mic pb
 spawn-attr hmiapp-load hold-machine evo-gps car-vehicle spp-snapshot evo-elf supervisor usb-accessory usb-bridge
 usb-loop wifi-link kombi-phone kombi-display kombi-graph kombi-guide kombi-client kombi-nav kombi-golden kombi-most
-kombi-offer no-inherit sdr-g20 session-phone wireless-phone session-silence video-presentation evo-input wireless-lifecycle
+kombi-offer no-inherit sdr-g20 session-phone wireless-phone session-silence video-presentation evo-input
+wireless-lifecycle
 """.split()
 
 
