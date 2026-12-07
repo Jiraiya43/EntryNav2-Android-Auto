@@ -149,13 +149,35 @@ To be checked in a car, with *Keep logs* ticked:
 Off by default, **tested on PC only**: never tried in a car yet. Ticked, the phone sends its music and its guidance
 prompts over the Android Auto link instead of Bluetooth audio, and the service plays them through the car the way BMW's
 CarPlay plays its own: it asks the car's ConnectionMaster (MOST block `0x03`) for CarPlay's routes, `0x315` for the
-music and `0x31A` for each prompt, then writes the sound to the ALSA outputs CarPlay writes to (`entertainment` and
-`carplay_alt`, `/etc/asound.conf`). Calls stay on Bluetooth. The service reads the box when it starts: changed while
-Android Auto runs, it stops Android Auto and starts it again.
+music, `0x31A` for each prompt and `0x319` for the Assistant's voice, then writes the sound to the ALSA outputs CarPlay
+writes to (`entertainment`, `carplay_alt` and `tts`, `/etc/asound.conf`). Calls stay on Bluetooth. The service reads
+the box when it starts: changed while Android Auto runs, it stops Android Auto and starts it again.
 
-The sound travels over the same 2.4 GHz Wi-Fi link as the picture, uncompressed: about 1.5 Mbit/s for the music
-(48 kHz stereo) and up to 0.8 Mbit/s more during a prompt. That is little for a good link, but it may make a link that
-already lags (see [Wi-Fi quality](#wi-fi-quality)) lag more: with a slow wireless picture, leave the box unticked.
+The sound travels over the same 2.4 GHz Wi-Fi link as the picture, uncompressed: about 1.4 Mbit/s for the music
+(44.1 kHz stereo; 1.5 Mbit/s at 48 kHz) and up to 0.8 Mbit/s more during a prompt. That is little for a good link, but
+it may make a link that already lags (see [Wi-Fi quality](#wi-fi-quality)) lag more: with a slow wireless picture,
+leave the box unticked.
+
+The music's rate. The car's DSP runs at 44.1 kHz (`pcm_slave.dirana_slave` in `/etc/asound.conf`: 8 channels, S32), and
+`entertainment` is a `plug` on its channels 0 and 1: written at 44.1 kHz it only converts the sample format, at any
+other rate it resamples with ALSA's linear converter (the car has no other). CarPlay asks for 44.1 kHz (`CARPLAY`'s
+table of streams, `?samplerate=44100&channels=2`). So the box's description offers the phone two configurations for
+its music, 44.1 kHz first, then the 48 kHz one of before for a phone that does not take it; the phone names the one it
+took when its music starts (configuration `0` is 44.1 kHz, `1` is 48 kHz), and the output opens at that rate: with
+*Keep logs*, the `music output entertainment opened (44100 Hz, 2 ch)` line says which. A configuration that was not
+offered is not played. The music's acks count in bytes of that rate. Without the box, the description is the one of
+before, byte for byte.
+
+The Assistant's voice. The phone sends it on the same channel as the navigation prompts (channel 8: the description
+has no other sink for speech). A prompt that starts while the phone's microphone is open (the Assistant listens), or
+within 5 s after it closed (its answer), is taken for the Assistant's voice: it asks `0x319`, CarPlay's route for Siri
+(source `0x86`, speech class in iDrive's table of sources), and plays on `tts` (the DSP's channel 5, mono), as Siri
+does; every other prompt asks `0x31A` and plays on `carplay_alt` as before. `0x319` is given back 1.5 s after the
+voice, as a prompt's route. A route already held keeps the prompt that starts within its 1.5 s, whichever it is. During
+a call (iDrive's call status), or when someone else holds `0x319` (an iPhone's Siri), the voice takes `0x31A`, as
+before. If the car refuses `0x319`, does not answer for it, or `tts` does not open within 10 s (another player holding
+it), the voice of the moment goes on with `0x31A` and `0x319` is not asked again until Android Auto restarts; sound
+through Android Auto itself is not refused for that.
 
 Bluetooth stays the fallback. The phone is offered its sound over Android Auto only when the car has Wi-Fi (BMW's
 CarPlay runs only there), the car's sound library loads, the controller reader runs, the ConnectionMaster has given its
@@ -165,7 +187,7 @@ without the box. One line of the service log says why, once per start of the ser
 `[CarAudio] sound through Android Auto refused: <reason>; media and guidance over Bluetooth`. A reason that holds for
 one session only (`CARPLAY` not running yet, CarPlay's routes held, the controller reader not started 5 s after the
 service) is said once too, in the same line, without taking the place of the first. For each session, the `[SDR]` line says `dropped channel 9 (media over Bluetooth)` or
-`kept channel 9 (media over Android Auto)`.
+`kept channel 9 (media over Android Auto, 44100 Hz offered, then 48000 Hz)`.
 
 With *Keep logs* ticked as well (the `maintenance` file), the service log follows the exchange with the car, one
 `[CarAudio]` line per step; without it, nothing more than the line above. Connection numbers are in hexadecimal.
@@ -174,7 +196,7 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 |---|---|
 | `table at start: 001 058`, `table at session start: 001 058` | The ConnectionMaster's table, at the service's start and at each session |
 | `table changed: 315 058` | While a route is held, when the table read every 3 s has changed (not every 3 s) |
-| `asks 0x315 (handle 0xea00)` | A route asked: `0x315` music, `0x31a` prompt |
+| `asks 0x315 (handle 0xea00)` | A route asked: `0x315` music, `0x31a` prompt, `0x319` the Assistant's voice |
 | `build of 0x315 granted after 5230 ms, 3 ProcessingAck`, `build of 0x315 refused after 40 ms: ErrorAck 41` | The car's answer, its delay, its `ProcessingAck`s or the bytes of its error |
 | `0x315: no answer 15000 ms after the request, 2 ProcessingAck`, `0x315: vmostd never took the request` | No answer in time |
 | `0x315 took the place of 0x001`, `0x315: what it took the place of is not known (2 entertainment sources left)` | The source the music replaced |
@@ -186,7 +208,9 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 | `build of 0x315 given up (handle 0xea00): granted all the same, removed again` | A build answered after it was given up |
 | `vmostd did not take the request (build): again in 500 ms` | A request `vmostd` refused to send |
 | `vMOST link lost: nothing more can be asked` | The link gone |
-| `music output entertainment opened (48000 Hz, 2 ch)`, `music output entertainment closed`, `prompt output carplay_alt opened (16000 Hz, 1 ch)`, `prompt output carplay_alt closed` | An output opened or closed |
+| `music output entertainment opened (44100 Hz, 2 ch)`, `music output entertainment closed`, `prompt output carplay_alt opened (16000 Hz, 1 ch)`, `prompt output tts opened (16000 Hz, 1 ch)`, `prompt output tts closed` | An output opened or closed, at the rate the phone took; `tts` for the Assistant's voice |
+| `0x319 not asked again: the car refused its speech route; the Assistant's voice on 0x31a` (`the car did not answer for its speech route`, `the car's speech output did not open`) | `0x319` given up until Android Auto restarts |
+| `music: the phone named configuration 2, not offered: not played` | The phone's music started at a configuration the description did not offer |
 
 During a session the sound never ends or delays Android Auto:
 
@@ -212,7 +236,8 @@ During a session the sound never ends or delays Android Auto:
   granted, its output closed) is acked a second after it came, so that the phone slows down but never stops; how many,
   with *Keep logs*, ends the `[Session]` line (below). Prompts are acked as they arrive (their route may keep them
   waiting); the picture as before.
-- A route refused or not answered (15 s for the music, 4 s for a prompt; each `ProcessingAck` gives the car that time
+- A route refused or not answered (15 s for the music, 4 s for a prompt or the Assistant's voice, whose `0x319` only
+  falls back to `0x31A` as said above; each `ProcessingAck` gives the car that time
   again, 30 s at most; a request `vmostd` keeps refusing counts from its first try), or an output that does not open
   within 10 s: what was asked is given back and the session goes on. The music stops and the phone is told it lost the
   sound; a prompt refused is not heard, nor are the next prompts of the session (the phone is not told: Android Auto
@@ -251,8 +276,9 @@ and no BMW file is changed:
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
 | `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
+| `03.00.053` StartResultAck `[handle][03 19]` | The Assistant's voice starts (the microphone open, or its answer within 5 s), not during a call, until the car refuses it once (as `CARPLAY` builds it for Siri) |
 | `03.00.053` StartResultAck `[handle][previous connection]` | End: the entertainment source `0x315` took the place of, connected again |
-| `03.00.054` StartResultAck `[handle][03 15]` or `[handle][03 1A]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt; again (3 requests at most) while the table still lists it; again when a build given up is granted late |
+| `03.00.054` StartResultAck `[handle][03 15]`, `[handle][03 1A]` or `[handle][03 19]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt or the Assistant's voice; again (3 requests at most) while the table still lists it; again when a build given up is granted late |
 
 The handles are `0xEA00` to `0xEAFF` (CarPlay's are `0xC3nn`). A request `vmostd` does not take is sent again 500 ms
 later, while the connection holds. The sound itself goes to the ALSA outputs, and the phone gets an unsolicited audio focus loss over Android Auto
@@ -277,6 +303,18 @@ To be checked in a car first, in this order, car parked:
 10. An iPhone on CarPlay in the same car: CarPlay unchanged.
 11. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
     empty screen and the cluster may show no source.
+12. The music's rate, with *Keep logs*: `kept channel 9 (media over Android Auto, 44100 Hz offered, then 48000 Hz)`,
+    then `music output entertainment opened (44100 Hz, 2 ch)`; the music at its right speed and pitch, its high notes
+    (cymbals) compared with 0.13.0-rc.23. A phone that takes 48 kHz: `(48000 Hz, 2 ch)`, the music right too; one
+    that names a configuration not offered: `music: the phone named configuration …, not offered: not played`.
+13. The Assistant, radio playing, with *Keep logs*: a question, then its answer heard; the lines `asks 0x319`, `build of
+    0x319 granted after … ms`, `prompt output tts opened (16000 Hz, 1 ch)`, then `gives back 0x319: removes it` and
+    `0x319 gone from the table`. The answer's volume (the knob during the answer) and how the radio is lowered, against
+    a navigation prompt (`asks 0x31a`, `carplay_alt`) and BMW's own voice control. A navigation prompt more than 5 s
+    after the Assistant closed: `asks 0x31a`.
+14. If `build of 0x319 refused` or `0x319 not asked again` shows: the answer still heard (`asks 0x31a`), and the music
+    and the prompts as before; the line's `ErrorAck` bytes tell why.
+15. The Assistant during a call, if the phone allows it: `asks 0x31a` only, no `0x319`, the call unchanged.
 
 To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` then stop and start Android Auto.
 

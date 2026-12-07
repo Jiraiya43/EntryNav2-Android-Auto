@@ -154,6 +154,25 @@ void checkOutput() {
         CHECK(!out.failing(evo::monoMs() + evo::EvoAudioOut::kOpenFailMs + 1));
     }
     {
+        // The prompts' output follows the device of its route: what waits plays on the one set before it opens; a
+        // change closes it, and the next sound opens the other.
+        evo::EvoAudioOut out("test-alt", 4000, true);
+        CHECK(out.start());
+        out.format(16000, 1);
+        out.device("test-tts");
+        CHECK(!strcmp(out.device(), "test-tts"));
+        const std::vector<uint8_t> voice = pcm(300, 16000, 1);
+        out.push(voice.data(), voice.size());
+        out.allow(true);
+        CHECK(within(1000, [] { return count("test-tts", kWritten) == 9600; }));
+        CHECK(count("test-tts", kRate) == 16000 && count("test-alt", kOpens) == 0);
+        out.device("test-alt");
+        CHECK(within(1000, [] { return count("test-tts", kOpenNow) == 0; }));
+        out.push(voice.data(), voice.size());
+        CHECK(within(1000, [] { return count("test-alt", kWritten) == 9600; }));
+        CHECK(count("test-tts", kOpens) == 1 && count("test-tts", kWritten) == 9600);
+    }
+    {
         // Never free: failing once allowed that long with sound waiting, and not before.
         refuseOpens("test-never", -1);
         evo::EvoAudioOut out("test-never", 1000);
@@ -301,6 +320,7 @@ public:
         s.data.assign(m.data, m.data + m.len);
         s.mediaOpen = count(evo::kMediaPcm, kOpenNow) != 0;
         s.guidanceOpen = count(evo::kGuidancePcm, kOpenNow) != 0;
+        s.voiceOpen = count(evo::kVoicePcm, kOpenNow) != 0;
         sent.push_back(s);
         return 0;
     }
@@ -324,7 +344,7 @@ public:
             }
             const uint16_t target = static_cast<uint16_t>((s.data[2] << 8) | s.data[3]);
             if (s.fkt == A::kBuildFkt) {
-                if (target != A::kGuidanceConnection) {
+                if (target != A::kGuidanceConnection && target != A::kSpeechConnection) {
                     car.erase(
                         std::remove_if(car.begin(), car.end(),
                                        [](uint16_t c) { return c == A::kMediaConnection || A::isEntertainment(c); }),
@@ -375,13 +395,32 @@ public:
         e.push_back(0x41);
         deliver(sent.back().fkt, A::kOpErrorAck, e);
     }
+    // Every build and removal sent since `from` granted, the car's table left as it is.
+    void answerAll(size_t from) {
+        for (size_t i = from; i < sent.size(); ++i) {
+            if (sent[i].fkt != A::kTableFkt) {
+                deliver(sent[i].fkt, A::kOpResultAck,
+                        std::vector<uint8_t>(sent[i].data.begin(), sent[i].data.begin() + 2));
+            }
+        }
+    }
     bool lastIsGet() const { return !sent.empty() && sent.back().fkt == A::kTableFkt; }
+    // The builds or removals (fkt) of a connection sent since `from`.
+    unsigned requests(size_t from, uint16_t fkt, uint16_t connection) const {
+        unsigned n = 0;
+        for (size_t i = from; i < sent.size(); ++i) {
+            const bool same = sent[i].fkt == fkt && sent[i].data.size() == 4 &&
+                              ((sent[i].data[2] << 8) | sent[i].data[3]) == connection;
+            n += same ? 1 : 0;
+        }
+        return n;
+    }
 
     struct Sent {
         uint16_t fkt;
         uint32_t op;
         std::vector<uint8_t> data;
-        bool mediaOpen, guidanceOpen;  // the outputs when it was sent
+        bool mediaOpen, guidanceOpen, voiceOpen;  // the outputs when it was sent
     };
     std::vector<Sent> sent;
     std::vector<uint16_t> car;
@@ -446,7 +485,7 @@ void musicHeld(evo::CarAudio& car, FakePort& port) {
     tick(car, port);
     port.table({0x001});
     evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
-    const std::vector<uint8_t> music = pcm(300, 48000, 2);
+    const std::vector<uint8_t> music = pcm(300, 44100, 2);
     evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
     tick(car, port);
     CHECK(port.lastIsGet());
@@ -457,6 +496,209 @@ void musicHeld(evo::CarAudio& car, FakePort& port) {
     tick(car, port);
     port.table({A::kMediaConnection});
     tick(car, port);
+}
+
+// A started service whose start check passed, with the radio playing, and a session that declared the sinks.
+void sessionReady(evo::CarAudio& car, FakePort& port) {
+    CHECK(car.start(onLoss, nullptr));
+    tick(car, port);
+    port.table({0x001});
+    CHECK(evo::CarAudio::pathQuery(&car));
+    tick(car, port);
+    CHECK(port.lastIsGet());
+    port.table({0x001});
+}
+
+// The music at the rate the phone's start names among those the discovery offers (aa::kMediaRates): 44.1 kHz, the
+// car's own, for configuration 0; 48 kHz for 1 (a phone that does not take 44.1 kHz); one not offered is not played.
+// The lead and the room the music's acks rest on, in bytes of the rate it plays at.
+void checkMediaRate() {
+    CHECK(aa::kMediaRateCount == 2 && aa::kMediaRates[0] == 44100 && aa::kMediaRates[1] == 48000);
+    for (uint32_t config = 0; config <= aa::kMediaRateCount; ++config) {
+        evo::CarAudio car;
+        FakePort port(car);
+        sessionReady(car, port);
+        const long long written = count(evo::kMediaPcm, kWritten), opens = count(evo::kMediaPcm, kOpens);
+        const unsigned rate = config < aa::kMediaRateCount ? aa::kMediaRates[config] : 48000;
+        const std::vector<uint8_t> music = pcm(300, rate, 2);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, config, nullptr, 0, &car);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+        uint32_t given = 0, taken = 0, perSecond = 0;
+        CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
+        const size_t before = port.sent.size();
+        if (config == aa::kMediaRateCount) {
+            // Not offered: its rate is not known. Nothing waits (each message acked as it comes), nothing is asked.
+            CHECK(given == taken);
+            tick(car, port);
+            usleep(200000);
+            tick(car, port);
+            CHECK(port.requests(before, A::kBuildFkt, A::kMediaConnection) == 0);
+            CHECK(count(evo::kMediaPcm, kOpens) == opens && count(evo::kMediaPcm, kWritten) == written);
+        } else {
+            CHECK(given == music.size() && taken == 0 && perSecond == rate * 4);
+            tick(car, port);
+            CHECK(port.lastIsGet());
+            port.table({0x001});
+            tick(car, port);
+            CHECK(port.lastConnection() == A::kMediaConnection);
+            port.grantLast();
+            tick(car, port);
+            CHECK(within(2000, [&] {
+                return count(evo::kMediaPcm, kWritten) == written + static_cast<long long>(music.size());
+            }));
+            CHECK(count(evo::kMediaPcm, kRate) == rate && count(evo::kMediaPcm, kChannels) == 2);
+            port.table({A::kMediaConnection});
+        }
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    {
+        // 44.1 kHz, in the phone's 8192-byte messages: 400 ms of lead is 70560 bytes, and the queue keeps that lead,
+        // the phone's window and the message one more ack lets in, and no more, while the route is not the car's yes.
+        evo::CarAudio car;
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        const std::vector<uint8_t> message(8192, 0x11);
+        const uint32_t second = 44100 * 2 * 2;
+        CHECK(aa::PlayedAcks::leadBytes(second) == 70560);
+        const unsigned whole = aa::PlayedAcks::kWindow + 1 + aa::PlayedAcks::leadBytes(second) / 8192;
+        for (unsigned i = 0; i < whole; ++i) {
+            evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, message.data(), message.size(), &car);
+        }
+        uint32_t given = 0, taken = 0, perSecond = 0;
+        CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
+        CHECK(perSecond == second && given == whole * message.size() && taken == 0);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, message.data(), message.size(), &car);
+        CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
+        CHECK(taken > 0 && taken < message.size());  // the oldest frames beyond that room, dropped
+    }
+    puts(
+        "PASS car audio, music rate: 44.1 kHz offered first and played at it, 48 kHz when the phone takes it, a "
+        "configuration not offered not played; lead and room in bytes of 44.1 kHz");
+}
+
+// The Assistant's voice (the prompts' channel while the phone's microphone is open, and its answer): on tts under
+// 0x319, Siri's route and output, nothing on carplay_alt; 0x319 given back once tts is closed. During a call, or once
+// the car refused 0x319 or tts never opened: carplay_alt under 0x31A, as every prompt, and the sound box goes on.
+void checkVoice() {
+    const std::vector<uint8_t> voice = pcm(400, 16000, 1);
+    {
+        evo::CarAudio car;
+        FakePort port(car);
+        sessionReady(car, port);
+        const long long onTts = count(evo::kVoicePcm, kWritten), onAlt = count(evo::kGuidancePcm, kWritten);
+        const long long altOpens = count(evo::kGuidancePcm, kOpens);
+        car.microphone(true);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, voice.data(), voice.size(), &car);
+        tick(car, port);
+        CHECK(port.sent.back().fkt == A::kBuildFkt && port.lastConnection() == A::kSpeechConnection);
+        usleep(200000);
+        CHECK(count(evo::kVoicePcm, kOpenNow) == 0);  // nothing before the car's yes
+        port.grantLast();
+        tick(car, port);
+        CHECK(within(2000, [&] { return count(evo::kVoicePcm, kWritten) == onTts + 12800; }));
+        CHECK(count(evo::kVoicePcm, kRate) == 16000 && count(evo::kVoicePcm, kChannels) == 1);
+        port.table({0x001, A::kSpeechConnection});
+        car.microphone(false);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStop, 0, nullptr, 0, &car);
+        const size_t before = port.sent.size();
+        CHECK(within(4000, [&] {
+            tick(car, port);
+            if (port.lastIsGet()) {
+                port.table({0x001, A::kSpeechConnection});
+            }
+            return port.requests(before, A::kRemoveFkt, A::kSpeechConnection) == 1;
+        }));
+        CHECK(!port.sent.back().voiceOpen && !port.sent.back().guidanceOpen);  // tts closed before it went back
+        CHECK(count(evo::kGuidancePcm, kWritten) == onAlt && count(evo::kGuidancePcm, kOpens) == altOpens);
+        port.car.assign(1, 0x001);
+        port.grantLast();
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    {
+        // During a call: carplay_alt under 0x31A, 0x319 never asked.
+        evo::CarAudio car;
+        FakePort port(car);
+        sessionReady(car, port);
+        car.callChanged(true);
+        car.microphone(true);
+        const size_t before = port.sent.size();
+        const long long onAlt = count(evo::kGuidancePcm, kWritten);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, voice.data(), voice.size(), &car);
+        tick(car, port);
+        CHECK(port.lastConnection() == A::kGuidanceConnection);
+        port.grantLast();
+        tick(car, port);
+        CHECK(within(2000, [&] { return count(evo::kGuidancePcm, kWritten) == onAlt + 12800; }));
+        CHECK(port.requests(before, A::kBuildFkt, A::kSpeechConnection) == 0);
+        port.table({0x001, A::kGuidanceConnection});  // the read the grant asked
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    {
+        // The car refuses 0x319: the same voice on carplay_alt under 0x31A, the next one too; nothing refused.
+        evo::CarAudio car;
+        FakePort port(car);
+        sessionReady(car, port);
+        const size_t before = port.sent.size();
+        const long long onAlt = count(evo::kGuidancePcm, kWritten);
+        car.microphone(true);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, voice.data(), voice.size(), &car);
+        tick(car, port);
+        CHECK(port.lastConnection() == A::kSpeechConnection);
+        port.refuseLast();
+        tick(car, port);
+        CHECK(port.sent.back().fkt == A::kBuildFkt && port.lastConnection() == A::kGuidanceConnection);
+        port.grantLast();
+        tick(car, port);
+        CHECK(within(2000, [&] { return count(evo::kGuidancePcm, kWritten) == onAlt + 12800; }));
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStop, 0, nullptr, 0, &car);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &car);  // the next one, within the tail
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, voice.data(), voice.size(), &car);
+        CHECK(within(2000, [&] { return count(evo::kGuidancePcm, kWritten) == onAlt + 2 * 12800; }));
+        CHECK(port.requests(before, A::kBuildFkt, A::kSpeechConnection) == 1);
+        port.table({0x001, A::kGuidanceConnection});  // the read the grant asked
+        CHECK(evo::CarAudio::pathQuery(&car));        // the next session still has its sound through Android Auto
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    {
+        // tts never opens (another player holds it): 0x319 given back, the voice to 0x31A; nothing refused.
+        refuseOpens(evo::kVoicePcm, -1);
+        evo::CarAudio car;
+        FakePort port(car);
+        sessionReady(car, port);
+        const size_t before = port.sent.size();
+        const long long opens = count(evo::kVoicePcm, kOpens), written = count(evo::kVoicePcm, kWritten);
+        car.microphone(true);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, voice.data(), voice.size(), &car);
+        tick(car, port);
+        port.grantLast();
+        tick(car, port);
+        usleep(300000);  // tried, refused
+        CHECK(count(evo::kVoicePcm, kOpens) == opens && count(evo::kVoicePcm, kWritten) == written);
+        car.tick(evo::monoMs() + evo::EvoAudioOut::kOpenFailMs + 100, port);
+        CHECK(port.requests(before, A::kRemoveFkt, A::kSpeechConnection) == 1);
+        CHECK(port.requests(before, A::kBuildFkt, A::kGuidanceConnection) == 1);
+        refuseOpens(evo::kVoicePcm, 0);
+        CHECK(evo::CarAudio::pathQuery(&car));
+        port.answerAll(before);
+        port.table({0x001, A::kGuidanceConnection});  // 0x319 gone, 0x31A listed
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    puts(
+        "PASS car audio, the Assistant's voice: on tts under 0x319, given back once tts is closed; during a call, "
+        "refused or tts held: carplay_alt under 0x31A, the sound box kept");
 }
 
 void checkCarAudio() {
@@ -564,9 +806,10 @@ void checkCarAudio() {
     tick(car, port);
     CHECK(port.lastIsGet());  // the session's fresh table
     port.table({0x001});
-    // The phone's music: its stream starts, its first sound asks for the route; nothing plays before the car's yes.
+    // The phone's music: its stream starts (configuration 0, 44.1 kHz), its first sound asks for the route; nothing
+    // plays before the car's yes.
     evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
-    const std::vector<uint8_t> music = pcm(300, 48000, 2);
+    const std::vector<uint8_t> music = pcm(300, 44100, 2);
     evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
     tick(car, port);
     CHECK(port.lastIsGet());
@@ -577,8 +820,8 @@ void checkCarAudio() {
     CHECK(count(evo::kMediaPcm, kOpens) == 0);
     port.grantLast();
     tick(car, port);
-    CHECK(within(2000, [] { return count(evo::kMediaPcm, kWritten) == 57600; }));
-    CHECK(count(evo::kMediaPcm, kRate) == 48000 && count(evo::kMediaPcm, kChannels) == 2);
+    CHECK(within(2000, [] { return count(evo::kMediaPcm, kWritten) == 52920; }));
+    CHECK(count(evo::kMediaPcm, kRate) == 44100 && count(evo::kMediaPcm, kChannels) == 2);
     port.table({0x315});  // the radio left: it is the one to build again
     tick(car, port);
     // A prompt (configuration 0: 16 kHz mono) over it: its own route and output.
@@ -854,7 +1097,7 @@ void checkDetails() {
             "asks 0x315 (handle 0x",
             "build of 0x315 granted after ",
             "0x315 took the place of 0x001",
-            "music output entertainment opened (48000 Hz, 2 ch)",
+            "music output entertainment opened (44100 Hz, 2 ch)",  // the rate the phone took, configuration 0
             "music output entertainment closed",
             "gives back 0x315: builds 0x001 again",
             "rebuild of 0x001 granted after ",
@@ -894,12 +1137,17 @@ int main(int argc, char** argv) {
     const int console = dup(1);
     CHECK(console >= 0 && dup2(logFd, 1) >= 0);
     checkCarAudio();
+    checkMediaRate();
+    checkVoice();
     fflush(stdout);
     dup2(console, 1);
     puts(
         "PASS car audio: Bluetooth until the table is read, music once the car grants 0x315, a prompt on 0x31A, "
         "stopped and the phone told when another source takes over, outputs closed before the routes go back, all "
         "given back and checked at the end, a lost or refusing link");
+    puts(
+        "PASS car audio: music at the rate the phone took (44.1 kHz first), the Assistant's voice on tts under 0x319, "
+        "0x31A instead during a call or once 0x319 or tts failed");
     checkLines(logPath);
     unlink(logPath);
     checkDetails();

@@ -153,6 +153,26 @@ void EvoAudioOut::format(unsigned rate, unsigned channels) {
     pthread_mutex_unlock(&mu_);
 }
 
+void EvoAudioOut::device(const char* pcm) {
+    if (!pcm) {
+        return;
+    }
+    pthread_mutex_lock(&mu_);
+    if (strcmp(pcm, name_) != 0) {
+        name_ = pcm;
+        formatChanged_ = true;  // the same sound, on the other output
+        pthread_cond_signal(&cv_);
+    }
+    pthread_mutex_unlock(&mu_);
+}
+
+const char* EvoAudioOut::device() {
+    pthread_mutex_lock(&mu_);
+    const char* name = name_;
+    pthread_mutex_unlock(&mu_);
+    return name;
+}
+
 size_t EvoAudioOut::limitBytes() const {
     const size_t perSecond = static_cast<size_t>(rate_) * channels_ * 2;
     const size_t limit = perSecond * maxMs_ / 1000;
@@ -270,9 +290,9 @@ void* EvoAudioOut::threadStub(void* arg) {
     return nullptr;
 }
 
-void* EvoAudioOut::openOutput(unsigned rate, unsigned channels) {
+void* EvoAudioOut::openOutput(const char* name, unsigned rate, unsigned channels) {
     void* pcm = nullptr;
-    int err = open_(&pcm, name_, kStreamPlayback, kOpenNonBlocking);
+    int err = open_(&pcm, name, kStreamPlayback, kOpenNonBlocking);
     if (err >= 0) {
         err = setParams_(pcm, kFormatS16LE, kAccessRwInterleaved, channels, rate, 1, kLatencyUs);
     }
@@ -335,9 +355,10 @@ void EvoAudioOut::loop() {
                 continue;
             }
             const unsigned rate = rate_, channels = channels_;
+            const char* const name = name_;
             formatChanged_ = false;
             pthread_mutex_unlock(&mu_);
-            void* pcm = openOutput(rate, channels);
+            void* pcm = openOutput(name, rate, channels);
             pthread_mutex_lock(&mu_);
             if (!pcm) {
                 retryAt_ = now + kReopenPauseMs;

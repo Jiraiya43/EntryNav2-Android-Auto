@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // One of the car's sound outputs for sound through Android Auto: the phone's PCM written to an ALSA output of the head
-// unit (/etc/asound.conf: "entertainment" for the media, "carplay_alt" for the prompts, as BMW's CarPlay writes them),
-// through the HU's own libasound.so.2 loaded with dlopen, on a thread of its own.
+// unit (/etc/asound.conf: "entertainment" for the media, "carplay_alt" for the prompts and "tts" for the Assistant's
+// voice, as BMW's CarPlay writes its music, Maps' prompts and Siri), through the HU's own libasound.so.2 loaded with
+// dlopen, on a thread of its own.
 //
 // The output opens only while the car's route behind it is ours (allow(), platform/audio_routes.hpp): before, another
 // player may hold it (the Bluetooth or USB player on the same channels of the DSP), and what is written would not be
@@ -56,6 +57,10 @@ public:
 
     // The format of what follows (a stream starts): s16le, interleaved. A change closes an open output. Any thread.
     void format(unsigned rate, unsigned channels);
+    // The ALSA output of what follows, kept as given (the prompts': tts on the speech route, carplay_alt on theirs). A
+    // change closes an open output, opened again on the new one; what waits stays. Any thread.
+    void device(const char* pcm);
+    const char* device();
     // Sound for the output, kept until played or dropped. Never blocks for long (the session thread).
     void push(const uint8_t* pcm, size_t len);
     // What waits is dropped: the session ended.
@@ -85,7 +90,7 @@ private:
     static void* threadStub(void* arg);
     void loop();
     bool load();
-    void* openOutput(unsigned rate, unsigned channels);
+    void* openOutput(const char* name, unsigned rate, unsigned channels);
     void closeOutput();
     // Under mu_: what the format allows to wait, and the 100 ms to gather.
     size_t limitBytes() const;
@@ -94,7 +99,7 @@ private:
     void dropFront(size_t bytes);  // under mu_: from the queue and its arrival times
     void dropOld(uint32_t nowMs);  // under mu_: a prompts output's sound older than kPromptMaxAgeMs
 
-    const char* name_;
+    const char* name_;  // under mu_
     unsigned maxMs_;
     bool prompts_;
     unsigned roomPushes_, roomMs_;
@@ -108,7 +113,7 @@ private:
     std::deque<std::pair<size_t, uint32_t>> arrivals_;  // bytes of the queue and when each push brought them
     unsigned rate_, channels_;
     bool allowed_;
-    bool formatChanged_;
+    bool formatChanged_;     // the format or the device: an open output closes, opened again as asked
     uint32_t failingSince_;  // allowed with sound waiting and not open since then, 0 when not
     unsigned long long played_;
     uint32_t given_;        // bytes given to push(), wrapping

@@ -57,6 +57,10 @@ bool declareTouchscreen(std::vector<uint8_t>& sdr, const DisplayPlan& display = 
 // No media sink (channel 9): media plays over the car's Bluetooth. The phone refuses the session without an audio
 // sink or without the microphone, so 8 (speech and guidance) and 14 stay. Returns the descriptors removed.
 int removeMediaChannel(std::vector<uint8_t>& sdr);
+// Sound through Android Auto: the media sink (channel 9) offers each rate of kMediaRates (aa_protocol.hpp), in that
+// order, each configuration the template's own with its rate replaced: 44.1 kHz, the car's DSP rate, then the
+// template's 48 kHz, byte for byte. False when there is no such sink or it has no configuration.
+bool offerMediaRates(std::vector<uint8_t>& sdr);
 // The channel 8 sink as SYSTEM_AUDIO instead of GUIDANCE: with neither a guidance nor a media sink the phone mixes
 // the prompts into its own audio, which plays over Bluetooth. Returns the fields changed (0 or 1).
 int retypeGuidanceSink(std::vector<uint8_t>& sdr);
@@ -73,8 +77,9 @@ void setDiscoveryTrim(DiscoveryTrim trim);
 // iDrive is coded ("MINI"); null keeps "BMW". codedSide: the driver's side as the car is coded, used unless the
 // vehicle file says "side=". codedModel: the car's series as iDrive is coded ("G20"), used unless the vehicle file
 // says "model="; null or invalid keeps "iDrive". audioOverAa: sound through Android Auto, the car plays the phone's
-// media and guidance itself: the template's media sink (channel 9) and its guidance sink (channel 8) stay as they are,
-// instead of removeMediaChannel and retypeGuidanceSink; false, the default, is the description of every car so far.
+// media and guidance itself: the template's media sink (channel 9) stays, offering 44.1 kHz first (offerMediaRates),
+// and its guidance sink (channel 8) as it is, instead of removeMediaChannel and retypeGuidanceSink; false, the default,
+// is the description of every car so far, byte for byte.
 // carFuel: the fuel the car says it runs on, used unless the vehicle file says "fuel="; null keeps the file's, or
 // petrol.
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,

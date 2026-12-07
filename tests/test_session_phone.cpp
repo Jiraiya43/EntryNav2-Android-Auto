@@ -1794,10 +1794,10 @@ void onSound(uint8_t channel, aa::AudioEvent ev, uint32_t config, const uint8_t*
     event(format("sound ch=%u %s config=%u ", channel, what, config) + (len ? hex(pcm, len) : std::string("-")));
 }
 
-// The channels a description declares, the audio type of each one's media sink (0 without one), and the key codes of
-// the input channel (7), when asked.
+// The channels a description declares, the audio type of each one's media sink (0 without one), the key codes of the
+// input channel (7) and the rates the music's sink (9) offers, in order, when asked.
 bool declared(const std::string& line, std::vector<unsigned>& channels, std::vector<unsigned>& audioTypes,
-              std::vector<unsigned>* inputKeys = nullptr) {
+              std::vector<unsigned>* inputKeys = nullptr, std::vector<unsigned>* mediaRates = nullptr) {
     const size_t at = line.find(" 0006 ");
     if (line.compare(0, 14, "hu ch=0 fl=0b ") != 0 || at == std::string::npos) {
         return false;
@@ -1843,6 +1843,9 @@ bool declared(const std::string& line, std::vector<unsigned>& channels, std::vec
     };
     channels.clear();
     audioTypes.clear();
+    if (mediaRates) {
+        mediaRates->clear();
+    }
     Reader top = {b, 0, b.size()};
     unsigned number = 0;
     uint64_t value = 0;
@@ -1859,8 +1862,17 @@ bool declared(const std::string& line, std::vector<unsigned>& channels, std::vec
                 id = static_cast<unsigned>(value);
             } else if (number == 3) {
                 Reader sink = {b, from, to};
-                while (sink.next(number, value, from, to)) {
+                size_t configFrom = 0, configTo = 0;
+                while (sink.next(number, value, configFrom, configTo)) {
                     type = number == 2 ? static_cast<unsigned>(value) : type;
+                    if (number == 3 && mediaRates && id == 9) {  // an audio configuration: its rate, field 1
+                        Reader config = {b, configFrom, configTo};
+                        uint64_t rate = 0;
+                        size_t unused = 0;
+                        while (config.next(number, rate, unused, unused) && number != 1) {
+                        }
+                        mediaRates->push_back(number == 1 ? static_cast<unsigned>(rate) : 0);
+                    }
                 }
             } else if (number == 4) {  // an input source: its key codes, field 1, packed
                 Reader source = {b, from, to};
@@ -1964,6 +1976,16 @@ std::string phoneSound() {
     if (!declared(description[2], channels, types) || audioTypeOf(channels, types, 9) != 3 ||
         audioTypeOf(channels, types, 8) != 1) {
         return "with the car's yes: channel 9 missing or the prompts not GUIDANCE: " + description[2];
+    }
+    // The music offers the car's 44.1 kHz first (the configuration a phone's start names 0), then 48 kHz.
+    std::vector<unsigned> rates;
+    if (!declared(description[2], channels, types, nullptr, &rates) ||
+        rates != std::vector<unsigned>(aa::kMediaRates, aa::kMediaRates + aa::kMediaRateCount) || rates[0] != 44100 ||
+        rates[1] != 48000) {
+        return "with the car's yes: the music does not offer 44.1 kHz, then 48 kHz: " + description[2];
+    }
+    if (!declared(description[0], channels, types, nullptr, &rates) || !rates.empty()) {
+        return "without the box: a music sink offered";
     }
     if (!sounds[0].empty() || !sounds[1].empty() || lossSent[0] || lossSent[1]) {
         return "a session on Bluetooth reached the sound callback or told the phone of a loss";

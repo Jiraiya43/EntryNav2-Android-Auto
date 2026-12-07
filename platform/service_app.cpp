@@ -423,7 +423,8 @@ void ServiceApp::command(const ControlCommand& c, void* user) {
     }
     pthread_mutex_unlock(&a->mu);
     if (c.verb == "call") {
-        a->carMic.callChanged(c.arg != 0);  // outside mu: CarMic takes its own lock only
+        a->carMic.callChanged(c.arg != 0);    // outside mu: CarMic takes its own lock only
+        a->carAudio.callChanged(c.arg != 0);  // and CarAudio its own: no speech route during a call
     }
     if (c.verb == "daynight") {
         a->applyDayNight(c.arg, "iDrive app");
@@ -465,7 +466,9 @@ void ServiceApp::videoFocus(bool projected, uint32_t reason, void* user) {
 
 // Phone opened/closed the car mic (Assistant). Session thread: non-blocking.
 void ServiceApp::micRequest(bool open, void* user) {
-    static_cast<ServiceApp*>(user)->mic.request(open);
+    ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->mic.request(open);
+    a->carAudio.microphone(open);  // its voice for the speech route: only a session with the box's sinks uses it
     ELOG("ServiceApp", "phone: microphone %s", open ? "open" : "closed");
 }
 

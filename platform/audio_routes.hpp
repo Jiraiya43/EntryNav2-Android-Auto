@@ -15,7 +15,10 @@
 //   starting with the handle. HighSyncConnectionTableExt 0xC03, the connections built: its Status is [PosX][PosY], then
 //   records {connection u16, status u8}; PosX 0 is the whole table.
 // - libhmiaudio's table of sources (0x249a0: source, connection, class) says which connections are entertainment
-//   sources (class 1, AC_ENT): kEntertainment below.
+//   sources (class 1, AC_ENT): kEntertainment below. 0x319 is source 0x86, class 5 (speech: isAudioSourceCarPlaySVS).
+// - CARPLAY's table of streams (0x49e4a8) plays Siri (speechRecognition) on pcm.tts under 0x319, built with the same
+//   BuildHighSyncConnection when Siri's speech starts (RcvAudioPrepare 0x1c664c, RcvModesChanged 0x1c5bf0) and removed
+//   when it ends (RcvModesChanged 0x1c5adc).
 //
 // Here, each route follows what is wanted of it (the phone's music since its first sound; a prompt, its tail and what
 // its output still plays), one request at a time:
@@ -25,18 +28,26 @@
 // - The music asks for 0x315: the table is read before, and once 0x315 is granted the one entertainment connection that
 //   left the table is the source it took the place of. 0x315 stays while the music pauses, as CarPlay keeps it. While a
 //   route is held the table is read every 3 s: 0x315 leaving it after it was listed, with a connection that was not
-//   there (of any class, the prompts' and ours aside), or within 5 s of the audio knob pressed, is the driver's choice:
-//   another source picked in iDrive, the sound switched off; nothing is given back, the phone is told it lost the
-//   sound. 0x315 leaving it with nothing new in its place is the car dropping it (its sound system restarted, the
-//   engine stopped and started with Android Auto connected): asked again 2 s later, 3 times a session at most, then the
-//   phone is told. Until it is asked, every table is compared the same way, the one read just before included: a
-//   choice of the driver meanwhile, or no table at all, leaves it dropped and tells the phone. Asked again, the source
-//   it took the place of stays the one built again at the end. A route not listed yet is not taken: the table is read
-//   again, and a music route never listed within 10 s is given back.
+//   there (of any class, the prompts', the Assistant's 0x319 and ours aside), or within 5 s of the audio knob pressed,
+//   is the driver's choice: another source picked in iDrive, the sound switched off; nothing is given back, the phone
+//   is told it lost the sound. 0x315 leaving it with nothing new in its place is the car dropping it (its sound system
+//   restarted, the engine stopped and started with Android Auto connected): asked again 2 s later, 3 times a session
+//   at most, then the phone is told. Until it is asked, every table is compared the same way, the one read just before
+//   included: a choice of the driver meanwhile, or no table at all, leaves it dropped and tells the phone. Asked again,
+//   the source it took the place of stays the one built again at the end. A route not listed yet is not taken: the
+//   table is read again, and a music route never listed within 10 s is given back.
 // - Giving back waits for the route's output to be closed. 0x315: the source it took the place of is built again, as
 //   when the driver picks it in iDrive; without one, 0x315 is removed. Then the table is read: a route still there is
 //   removed again, 3 requests in all.
 // - Each prompt asks for 0x31A, given back 1.5 s after the prompt's end, once its output has played what it was given.
+// - The Assistant's voice comes on the same channel as the prompts (channel 8: the discovery has no other sink for
+//   speech). A prompt that starts while the phone's microphone is open, or within kVoiceAnswerMs after it closed (the
+//   answer), is taken for it and asks 0x319 instead, given back the same way: CarPlay's route for Siri, speech class.
+//   Never during a call (iDrive's call status), nor while someone else holds 0x319: that voice takes 0x31A, as before.
+//   A route held or being asked keeps the prompt that follows within its tail, whichever it is. 0x319 refused, never
+//   answered, or its output (pcm.tts) never opening: 0x319 is not asked again for the service's life, the voice of the
+//   moment goes on with 0x31A; sound through Android Auto is not refused for it. A 0x319 held when a call begins is
+//   given back after its prompt, as any.
 // - A ProcessingAck gives the request more time, 30 s at most. A route refused or never answered (a request vmostd
 //   keeps refusing included) refuses sound through Android Auto for what follows (the next sessions keep Bluetooth);
 //   the session that runs keeps going, its sound dropped. ErrorAck's code is not read: which codes mean a passing state
@@ -68,6 +79,7 @@ const uint32_t kOpGet = 0x1, kOpStartResultAck = 0x6, kOpErrorAck = 0x9, kOpProc
                kOpResultAck = 0xD, kOpError = 0xF;
 const uint16_t kMediaConnection = 0x315;     // CarPlay's media, pcm.entertainment
 const uint16_t kGuidanceConnection = 0x31A;  // CarPlay's prompts, pcm.carplay_alt
+const uint16_t kSpeechConnection = 0x319;    // CarPlay's Siri, pcm.tts: the Assistant's voice
 // All of CarPlay's connections (CARPLAY's table of AirPlay audio types): media, call, ring, Siri, Maps' prompts.
 const uint16_t kCarPlayConnections[] = {0x315, 0x317, 0x318, 0x319, 0x31A};
 // Our requests' handles: CARPLAY's are 0xC3nn (GetSenderHandle), iDrive's low numbers; answers are told apart by them.
@@ -88,6 +100,7 @@ const unsigned kGiveBackTries = 3;      // requests to give a route back, the fi
 const uint32_t kReaskMs = 2000;         // the car dropped 0x315, no other source in its place: asked again after this
 const unsigned kReasks = 3;             // so many times a session; past that, the phone is told it lost the sound
 const uint32_t kKnobMs = 5000;          // 0x315 leaving the table this soon after the audio knob: the driver's doing
+const uint32_t kVoiceAnswerMs = 5000;   // after the microphone closed: a prompt starting this soon is the answer
 
 // The entertainment connections of iDrive's sources (class 1, AC_ENT, in libhmiaudio's table at 0x249a0), CarPlay's
 // 0x315 left out: the only ones the music's route can take the place of, so the only ones built again. A traffic
@@ -164,11 +177,18 @@ public:
           guidanceDropped_(false),
           mediaClosed_(true),
           guidanceClosed_(true),
+          micOpen_(false),
+          answering_(false),
+          answerUntil_(0),
+          inCall_(false),
+          speechRefusal_(nullptr),
+          promptSpeech_(false),
           counter_(0),
           report_(false),
           noteNextTable_(false) {
         media_.connection = kMediaConnection;
         guidance_.connection = kGuidanceConnection;
+        speech_.connection = kSpeechConnection;
     }
 
     // ---- inputs ----
@@ -198,6 +218,7 @@ public:
         inSession_ = false;
         lost_ = false;
         reasks_ = 0;
+        micOpen_ = answering_ = false;  // the microphone of a session that ended says nothing of this one's prompts
         why = nullptr;
         if (check_ != kUsable || closing_) {
             return false;
@@ -230,7 +251,7 @@ public:
             return;
         }
         const uint16_t handle = static_cast<uint16_t>((data[0] << 8) | data[1]);
-        Route* r = media_.waiting(handle) ? &media_ : guidance_.waiting(handle) ? &guidance_ : nullptr;
+        Route* r = waitingFor(handle);
         if (!r) {
             strayAnswer(handle, op, nowMs);
             return;
@@ -256,14 +277,39 @@ public:
         }
     }
 
-    // A prompt starts: its route is wanted, or kept. Its output starts afresh (the caller clears what waited).
-    void guidanceStarted(uint32_t /*nowMs*/) {
+    // A prompt starts: its route is wanted, or kept. Its output starts afresh (the caller clears what waited). A route
+    // held or being asked keeps it; otherwise the Assistant's voice is for the speech route, when it may be asked.
+    void guidanceStarted(uint32_t nowMs) {
         releasing_ = false;
         if (inSession_ && usable()) {
             promptOn_ = true;
-            guidance_.session = session_;
+            const Route& now = promptRoute();
+            if (now.phase != kAsking && now.phase != kHeld) {
+                promptSpeech_ = voice(nowMs) && speechAllowed();
+            }
+            promptRoute().session = session_;
         }
     }
+
+    // The phone's microphone opened (the Assistant listens) or closed: the prompts that start while it is open, or
+    // within kVoiceAnswerMs after it closed, are the Assistant's voice.
+    void microphone(bool open, uint32_t nowMs) {
+        if (open) {
+            micOpen_ = true;
+            answering_ = false;
+        } else if (micOpen_) {
+            micOpen_ = false;
+            answering_ = true;
+            answerUntil_ = nowMs + kVoiceAnswerMs;
+        }
+    }
+
+    // A phone call is on, or over (iDrive's call status): during one, the speech route is never asked.
+    void callChanged(bool on) { inCall_ = on; }
+
+    // The prompts' output never opened on the speech route (pcm.tts): that route is not asked again, the prompt of the
+    // moment goes on with 0x31A.
+    void speechOutputFailed() { speechFallback("the car's speech output did not open"); }
 
     // A prompt ended: its route is kept kGuidanceTailMs more, for the next one, and until its output played it all.
     void guidanceStopped(uint32_t nowMs) {
@@ -320,7 +366,7 @@ public:
         mediaWanted_ = false;
         reasking_ = false;
         promptOn_ = releasing_ = false;
-        Route* routes[2] = {&media_, &guidance_};
+        Route* routes[3] = {&media_, &guidance_, &speech_};
         for (Route* r : routes) {
             if (r->phase == kSnapshot) {
                 r->phase = kIdle;
@@ -374,7 +420,7 @@ public:
             out.len = 2;
             return true;
         }
-        Route* routes[2] = {&media_, &guidance_};
+        Route* routes[3] = {&media_, &guidance_, &speech_};
         for (Route* r : routes) {
             if (r->take(nowMs, out)) {
                 noteSent(*r);
@@ -391,7 +437,7 @@ public:
             wantTable(nowMs);
         } else {
             const uint16_t handle = static_cast<uint16_t>((request.data[0] << 8) | request.data[1]);
-            Route* r = media_.waiting(handle) ? &media_ : guidance_.waiting(handle) ? &guidance_ : nullptr;
+            Route* r = waitingFor(handle);
             if (r) {
                 r->inFlight = false;  // its time keeps running from its first asking (Route::askedAt)
                 r->toSend = true;
@@ -410,11 +456,12 @@ public:
     // conditions expire(), reconcile() and the sending act on.
     int dueInMs(uint32_t nowMs) const {
         int32_t due = 100;
-        if (mediaAction(nowMs) != kNoAction || guidanceAction(nowMs) != kNoAction) {
+        if (mediaAction(nowMs) != kNoAction || promptAction(guidance_, nowMs) != kNoAction ||
+            promptAction(speech_, nowMs) != kNoAction) {
             due = 0;
         }
         const bool holding = sendHold_ && static_cast<int32_t>(nowMs - sendHoldUntil_) < 0;
-        if (tableReady(nowMs) || media_.toSend || guidance_.toSend) {
+        if (tableReady(nowMs) || media_.toSend || guidance_.toSend || speech_.toSend) {
             due = std::min(due, holding ? left(sendHoldUntil_, nowMs) : 0);
         } else if (tableWanted_) {
             const int32_t dueAt = left(tableDueAt_, nowMs);
@@ -436,13 +483,13 @@ public:
         if (media_.phase == kHeld && !media_.seen) {
             due = std::min(due, left(media_.since + kLearnMs, nowMs));
         }
-        if ((media_.phase == kHeld || guidance_.phase == kHeld) && !tableWanted_) {
+        if (anyHeld() && !tableWanted_) {
             due = std::min(due, left(lastTableAsk_ + kHeldPollMs, nowMs));
         }
         if (releasing_ && static_cast<int32_t>(nowMs - releaseAt_) < 0) {
             due = std::min(due, left(releaseAt_, nowMs));
         }
-        const Route* routes[2] = {&media_, &guidance_};
+        const Route* routes[3] = {&media_, &guidance_, &speech_};
         for (const Route* r : routes) {
             if (r->inFlight) {
                 due = std::min(due, left(r->deadline, nowMs));
@@ -469,17 +516,22 @@ public:
     bool carPlayHeld() const {
         for (size_t i = 0; i < sizeof(kCarPlayConnections) / sizeof(kCarPlayConnections[0]); ++i) {
             const uint16_t c = kCarPlayConnections[i];
-            const bool ourOwn =
-                (c == kMediaConnection && ours(media_)) || (c == kGuidanceConnection && ours(guidance_));
+            const bool ourOwn = (c == kMediaConnection && ours(media_)) ||
+                                (c == kGuidanceConnection && ours(guidance_)) ||
+                                (c == kSpeechConnection && ours(speech_));
             if (contains(table_, c) && !ourOwn) {
                 return true;
             }
         }
         return false;
     }
-    // The outputs may play: the route is the car's answer and still wanted.
+    // The outputs may play: the route is the car's answer and still wanted. For the prompts', the route of the prompt
+    // of the moment: 0x319 when promptOnSpeech() (its output pcm.tts), 0x31A otherwise (pcm.carplay_alt).
     bool mediaHeld() const { return media_.phase == kHeld && mediaWanted_; }
-    bool guidanceHeld() const { return guidance_.phase == kHeld && (promptOn_ || releasing_); }
+    bool guidanceHeld() const { return promptRoute().phase == kHeld && (promptOn_ || releasing_); }
+    bool promptOnSpeech() const { return promptSpeech_; }
+    // Why the speech route is no longer asked (the Assistant's voice on 0x31A); null while it may be.
+    const char* speechRefusal() const { return speechRefusal_; }
     // Once: the music's route was taken by another source, or the sound given up, in this session; the phone is told.
     bool takeLost() {
         const bool lost = lost_;
@@ -487,7 +539,9 @@ public:
         return lost;
     }
     // Nothing asked, held or being given back, no build given up still unanswered: the service may close.
-    bool idle() const { return media_.phase == kIdle && guidance_.phase == kIdle && strays_.empty(); }
+    bool idle() const {
+        return media_.phase == kIdle && guidance_.phase == kIdle && speech_.phase == kIdle && strays_.empty();
+    }
     // The maintenance profile: each step noted for the service's log. Off by default.
     void setReporting(bool on) { report_ = on; }
     // The notes since the last call, oldest first.
@@ -508,10 +562,10 @@ private:
     enum Phase { kIdle, kSnapshot, kAsking, kHeld, kGivingBack, kVerifying };
     enum Action { kNoAction, kAsk, kGiveBack, kRelease };
 
-    // One of the two connections, and its one request in flight.
+    // One of the connections, and its one request in flight.
     struct Route {
         Phase phase;
-        uint16_t connection;  // its own: 0x315 or 0x31A
+        uint16_t connection;  // its own: 0x315, 0x31A or 0x319
         uint32_t since;       // the phase's start: the snapshot asked, the grant, the verification
         uint32_t askedAt;     // the request made (sent or not)
         uint32_t sentAt;      // and sent
@@ -578,6 +632,31 @@ private:
 
     bool usable() const { return check_ == kUsable && !closing_; }
 
+    // The route whose request has this handle, sent or to send.
+    Route* waitingFor(uint16_t handle) {
+        return media_.waiting(handle)      ? &media_
+               : guidance_.waiting(handle) ? &guidance_
+               : speech_.waiting(handle)   ? &speech_
+                                           : nullptr;
+    }
+    bool anyHeld() const { return media_.phase == kHeld || guidance_.phase == kHeld || speech_.phase == kHeld; }
+
+    // The prompts' route of the moment: 0x319 for the Assistant's voice, 0x31A otherwise.
+    Route& promptRoute() { return promptSpeech_ ? speech_ : guidance_; }
+    const Route& promptRoute() const { return promptSpeech_ ? speech_ : guidance_; }
+    // A prompt starting now is the Assistant's voice: the microphone open, or closed less than kVoiceAnswerMs ago.
+    bool voice(uint32_t nowMs) const { return micOpen_ || (answering_ && !reached(answerUntil_, nowMs)); }
+    // 0x319 may be asked: never during a call, never again once it failed.
+    bool speechAllowed() const { return !inCall_ && !speechRefusal_; }
+    // 0x319 refused, not answered or not playing: not asked again; the prompt of the moment goes on with 0x31A.
+    void speechFallback(const char* why) {
+        if (!speechRefusal_) {
+            speechRefusal_ = why;
+            note("0x319 not asked again: %s; the Assistant's voice on 0x31a", why);
+        }
+        promptSpeech_ = false;
+    }
+
     void markLost(const Route& r) {
         if (inSession_ && r.session == session_) {
             lost_ = true;
@@ -599,16 +678,19 @@ private:
         uint16_t h;
         do {
             h = static_cast<uint16_t>(kHandleBase | (counter_++ & 0xFF));
-        } while (media_.waiting(h) || guidance_.waiting(h) || stray(h) != strays_.size());
+        } while (waitingFor(h) || stray(h) != strays_.size());
         return h;
     }
 
     // A build given up while it may still be answered.
     struct Stray {
         uint16_t handle;
-        bool media;
-        uint32_t until;  // 30 s after its sending
+        uint16_t connection;  // of which route
+        uint32_t until;       // 30 s after its sending
     };
+    Route& routeOf(uint16_t connection) {
+        return connection == kMediaConnection ? media_ : connection == kSpeechConnection ? speech_ : guidance_;
+    }
     size_t stray(uint16_t handle) const {
         size_t i = 0;
         while (i < strays_.size() && strays_[i].handle != handle) {
@@ -618,7 +700,7 @@ private:
     }
     void abandon(const Route& r) {
         if (r.fkt == kBuildFkt) {
-            Stray s = {r.handle, &r == &media_, r.cap};
+            Stray s = {r.handle, r.connection, r.cap};
             strays_.push_back(s);
         }
     }
@@ -628,7 +710,7 @@ private:
         if (i == strays_.size() || op == kOpProcessingAck) {
             return;
         }
-        Route& r = strays_[i].media ? media_ : guidance_;
+        Route& r = routeOf(strays_[i].connection);
         strays_.erase(strays_.begin() + static_cast<long>(i));
         note("build of 0x%03x given up (handle 0x%04x): %s", r.connection, handle,
              op == kOpResultAck ? "granted all the same, removed again" : "refused");
@@ -692,9 +774,10 @@ private:
     }
 
     static uint32_t answerMs(const Route& r) {
-        return r.fkt == kBuildFkt && r.target == kMediaConnection      ? kMediaAnswerMs
-               : r.fkt == kBuildFkt && r.target == kGuidanceConnection ? kGuidanceAnswerMs
-                                                                       : kGiveBackAnswerMs;
+        const bool prompt = r.target == kGuidanceConnection || r.target == kSpeechConnection;
+        return r.fkt == kBuildFkt && r.target == kMediaConnection ? kMediaAnswerMs
+               : r.fkt == kBuildFkt && prompt                     ? kGuidanceAnswerMs
+                                                                  : kGiveBackAnswerMs;
     }
 
     void request(Route& r, uint16_t fkt, uint16_t target, uint32_t nowMs) {
@@ -716,7 +799,8 @@ private:
 
     // ---- what each route is to do now ----
 
-    bool guidanceWanted() const { return promptOn_ || releasing_; }
+    // A prompts' route (0x31A or 0x319) is wanted: it is the route of the prompt of the moment, or of its tail.
+    bool promptWanted(const Route& r) const { return (promptOn_ || releasing_) && &r == &promptRoute(); }
 
     Action mediaAction(uint32_t nowMs) const {
         if (media_.phase == kIdle && mediaWanted_ && (!reaskAt_ || reached(reaskAt_, nowMs))) {
@@ -728,17 +812,40 @@ private:
         return kNoAction;
     }
 
-    Action guidanceAction(uint32_t nowMs) const {
+    Action promptAction(const Route& r, uint32_t nowMs) const {
         if (releasing_ && reached(releaseAt_, nowMs) && !guidanceBusy_) {
             return kRelease;
         }
-        if (guidance_.phase == kIdle && guidanceWanted()) {
+        if (r.phase == kIdle && promptWanted(r)) {
             return kAsk;
         }
-        if (guidance_.phase == kHeld && !guidanceWanted() && guidanceClosed_) {
+        if (r.phase == kHeld && !promptWanted(r) && guidanceClosed_) {
             return kGiveBack;
         }
         return kNoAction;
+    }
+
+    // The speech route first: a voice it may not take now (a call, someone else holding 0x319) goes to 0x31A at once.
+    void reconcilePrompt(Route& r, uint32_t nowMs) {
+        switch (promptAction(r, nowMs)) {
+            case kAsk:
+                if (!usable() || !inSession_) {
+                    dropPrompt();
+                } else if (&r == &speech_ && (!speechAllowed() || contains(table_, kSpeechConnection))) {
+                    promptSpeech_ = false;  // this voice with 0x31A, as before; the next one may have 0x319
+                } else if (contains(table_, r.connection)) {
+                    dropPrompt();  // not now: this prompt is not heard
+                } else {
+                    r.phase = kAsking;
+                    request(r, kBuildFkt, r.connection, nowMs);
+                }
+                break;
+            case kGiveBack:
+                giveBack(r, kRemoveFkt, r.connection, nowMs);
+                break;
+            default:
+                break;
+        }
     }
 
     void reconcile(uint32_t nowMs) {
@@ -767,24 +874,11 @@ private:
             default:
                 break;
         }
-        if (guidanceAction(nowMs) == kRelease) {
+        if (promptAction(guidance_, nowMs) == kRelease) {
             releasing_ = false;
         }
-        switch (guidanceAction(nowMs)) {
-            case kAsk:
-                if (usable() && inSession_ && !contains(table_, kGuidanceConnection)) {
-                    guidance_.phase = kAsking;
-                    request(guidance_, kBuildFkt, kGuidanceConnection, nowMs);
-                } else {
-                    dropPrompt();  // not now: this prompt is not heard
-                }
-                break;
-            case kGiveBack:
-                giveBack(guidance_, kRemoveFkt, kGuidanceConnection, nowMs);
-                break;
-            default:
-                break;
-        }
+        reconcilePrompt(speech_, nowMs);
+        reconcilePrompt(guidance_, nowMs);
     }
 
     void onTable(uint32_t nowMs) {
@@ -792,7 +886,7 @@ private:
             note("table at %s: %s", check_ == kChecking ? "start" : "session start", list(table_).c_str());
             noteNextTable_ = false;
             noted_ = table_;
-        } else if ((media_.phase == kHeld || guidance_.phase == kHeld) && table_ != noted_) {
+        } else if (anyHeld() && table_ != noted_) {
             note("table changed: %s", list(table_).c_str());
             noted_ = table_;
         }
@@ -824,7 +918,7 @@ private:
                 reasking_ = false;
             }
         }
-        Route* routes[2] = {&media_, &guidance_};
+        Route* routes[3] = {&media_, &guidance_, &speech_};
         for (Route* r : routes) {
             const bool listed = contains(table_, r->connection);
             if (r->phase == kHeld) {
@@ -860,7 +954,7 @@ private:
                         previous_ = keptPrevious_ = 0;
                         mediaWanted_ = false;
                         markLost(media_);
-                    } else {
+                    } else if (r == &promptRoute()) {
                         dropPrompt();
                     }
                 } else {
@@ -908,15 +1002,16 @@ private:
     }
 
     // 0x315 gone from the table by the driver's doing, and why; null when not. A connection that was not there while
-    // 0x315 was listed, of any class (a source picked in iDrive, entertainment or not), other than the prompts' and
-    // ours; or the audio knob pressed within kKnobMs (the sound switched off).
+    // 0x315 was listed, of any class (a source picked in iDrive, entertainment or not), other than the prompts', the
+    // Assistant's voice and ours; or the audio knob pressed within kKnobMs (the sound switched off).
     const char* driversChoice(uint32_t nowMs) const {
         if (knobAt_ && nowMs - knobAt_ <= kKnobMs) {
             return "the audio knob was pressed";
         }
         for (size_t i = 0; i < table_.size(); ++i) {
             const uint16_t c = table_[i];
-            if (c != kMediaConnection && c != kGuidanceConnection && !contains(heldTable_, c)) {
+            if (c != kMediaConnection && c != kGuidanceConnection && c != kSpeechConnection &&
+                !contains(heldTable_, c)) {
                 return "another source took it";
             }
         }
@@ -958,6 +1053,8 @@ private:
                     refuse("the car refused its media route");
                     mediaWanted_ = false;
                     markLost(media_);
+                } else if (&r == &speech_) {
+                    speechFallback("the car refused its speech route");
                 } else {
                     refuse("the car refused its guidance route");
                     dropPrompt();
@@ -1014,7 +1111,7 @@ private:
                 ++i;
             }
         }
-        Route* routes[2] = {&media_, &guidance_};
+        Route* routes[3] = {&media_, &guidance_, &speech_};
         for (Route* r : routes) {
             // Unanswered in time, or never taken by vmostd within that time.
             const bool late =
@@ -1034,6 +1131,8 @@ private:
                         refuse("the car did not answer for its media route");
                         mediaWanted_ = false;
                         markLost(media_);
+                    } else if (r == &speech_) {
+                        speechFallback("the car did not answer for its speech route");
                     } else {
                         refuse("the car did not answer for its guidance route");
                         dropPrompt();
@@ -1063,8 +1162,7 @@ private:
                 }
             }
         }
-        if ((media_.phase == kHeld || guidance_.phase == kHeld) && !tableWanted_ &&
-            reached(lastTableAsk_ + kHeldPollMs, nowMs)) {
+        if (anyHeld() && !tableWanted_ && reached(lastTableAsk_ + kHeldPollMs, nowMs)) {
             wantTable(nowMs);
         }
     }
@@ -1106,7 +1204,13 @@ private:
     bool guidanceBusy_;
     bool guidanceDropped_;               // a prompt was dropped since takeGuidanceDropped()
     bool mediaClosed_, guidanceClosed_;  // the outputs: a route is given back once its output is closed
-    std::vector<Stray> strays_;          // builds given up, until their time is over
+    bool micOpen_;                       // the phone's microphone is open: the Assistant listens
+    bool answering_;                     // it closed: a prompt starting before answerUntil_ is the Assistant's answer
+    uint32_t answerUntil_;
+    bool inCall_;                // a phone call is on: the speech route is not asked
+    const char* speechRefusal_;  // why 0x319 is no longer asked; null while it may be
+    bool promptSpeech_;          // the prompt of the moment is on 0x319 (speech_), not 0x31A (guidance_)
+    std::vector<Stray> strays_;  // builds given up, until their time is over
     unsigned counter_;
     static const size_t kMaxEvents = 64;  // notes kept between two takeEvents()
     bool report_;
@@ -1115,6 +1219,7 @@ private:
     std::vector<uint16_t> noted_;  // the last table noted
     Route media_;
     Route guidance_;
+    Route speech_;
 };
 
 }  // namespace audio

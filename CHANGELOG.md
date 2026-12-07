@@ -16,6 +16,11 @@ QEMU with the car's libraries).
 
 - One guidance at a time, the phone's way too: when the phone starts guiding while the BMW navigation guides, the BMW guidance is stopped, as iDrive stops it when the iPhone starts guiding on CarPlay, and the phone keeps the navigation focus; iDrive's map key then opens Android Auto's navigation again. The stop is the D-Bus call `stopGuiding` the BMW navigation itself makes of iDrive's MOST `StopGuidance`: nothing is sent on the car's MOST network. Once per start of the phone's guidance, one more if the BMW navigation still guides 5 s later, then it is left guiding and the phone is told so. The `bmw-guidance-keep` file keeps the BMW guidance, as in 0.13.0-rc.23 ([maintenance](docs/MAINTENANCE.md#one-guidance-at-a-time)). Tested on PC only.
 
+### Changed
+
+- Android Auto sound (experimental): the phone's music is offered at 44.1 kHz first, the rate the car's DSP runs at and BMW's CarPlay plays at, then at 48 kHz as before for a phone that does not take it; the car plays it at the rate the phone says it took, without ALSA's linear resampling at 44.1 kHz. The `[SDR]` line names both rates, and with *Keep logs* the music output's line the one the phone took ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). Without the box, the description is unchanged. Tested on PC only.
+- Android Auto sound (experimental): the Assistant's voice, during a microphone session and its answer, plays on the car's speech output (`tts`, route `0x319`) as BMW's CarPlay plays Siri, instead of as a navigation prompt; never during a call, given back after the answer, and on the prompts' route as before when the car refuses it. Tested on PC only.
+
 ## [0.13.0-rc.23] - 2026-12-07 · PC
 
 Release candidate: what BMW's CarPlay reads from the car, now for Android Auto too. The car's wheel speed
