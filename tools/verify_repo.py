@@ -51,6 +51,27 @@ def files_of(revisions, staged):
     return list(found)
 
 
+def read_blobs(files):
+    with subprocess.Popen(
+        ["git", "cat-file", "--batch"], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as process:
+        with process.stdin as requests, process.stdout as replies:
+            for path, sha in files:
+                oid = sha.encode("ascii")
+                requests.write(oid + b"\n")
+                requests.flush()
+                header = replies.readline().split()
+                if len(header) != 3 or header[:2] != [oid, b"blob"]:
+                    raise ValueError(f"{path}: expected a Git blob for {sha}")
+                size = int(header[2])
+                data = replies.read(size)
+                if len(data) != size or replies.read(1) != b"\n":
+                    raise ValueError(f"{path}: incomplete Git blob {sha}")
+                yield path, sha, data
+        if process.wait():
+            raise subprocess.CalledProcessError(process.returncode, process.args)
+
+
 def problems_in(path, data, secret, key_lines=()):
     if path.startswith(FORBIDDEN_PREFIXES):
         yield "this folder stays local"
@@ -86,8 +107,7 @@ def main():
     key_lines = signing_key_lines()
     files = files_of(revisions, staged=not pre_push)
     problems = []
-    for path, sha in files:
-        data = git("cat-file", "blob", sha)
+    for path, sha, data in read_blobs(files):
         problems.extend(f"{path} ({sha[:8]}): {problem}" for problem in problems_in(path, data, secret, key_lines))
     if problems:
         print("\n".join(f"FAIL {problem}" for problem in sorted(set(problems))))
