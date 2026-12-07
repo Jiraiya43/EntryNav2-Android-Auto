@@ -790,6 +790,79 @@ int main(int argc, char** argv) {
             rec.apps = appsBefore;
             rec.locals = localsBefore;
         }
+        // While the BMW navigation guides, iDrive's map key stays with iDrive (its map, as iDrive keeps it from
+        // CarPlay): MAP on a G controller, whose NAV still opens Android Auto's navigation. A MAP held when the
+        // guidance starts is released to Android Auto, where its press went. Otherwise MAP opens Android Auto's
+        // navigation.
+        {
+            const int before = rec.n, appsBefore = rec.apps, localsBefore = rec.locals;
+            uint8_t kMap[7] = {0, 0, 0, 0, 0, 0, 1};
+            pv.data = kMap;
+            kk.onMessage(pv);
+            pv.data = k0;
+            kk.onMessage(pv);
+            CHECK(rec.n == before + 2 && rec.e[before].keycode == aa::AAK_NAVIGATION && rec.e[before].down == 1 &&
+                  rec.apps == appsBefore + 1 && !strcmp(rec.appKey, "MAP") && rec.locals == localsBefore);
+            kk.setMapToIdrive(true);
+            pv.data = kMap;
+            kk.onMessage(pv);
+            pv.data = k0;
+            kk.onMessage(pv);
+            CHECK(rec.n == before + 2 && rec.apps == appsBefore + 1 && rec.locals == localsBefore + 1 &&
+                  !strcmp(rec.localKey, "MAP"));
+            pv.data = kNav;
+            kk.onMessage(pv);
+            pv.data = k0;
+            kk.onMessage(pv);
+            CHECK(rec.n == before + 4 && rec.e[before + 2].keycode == aa::AAK_NAVIGATION &&
+                  rec.apps == appsBefore + 2 && !strcmp(rec.appKey, "NAV") && rec.locals == localsBefore + 1);
+            kk.setMapToIdrive(false);
+            pv.data = kMap;
+            kk.onMessage(pv);
+            kk.setMapToIdrive(true);  // the guidance starts while MAP is held
+            pv.data = k0;
+            kk.onMessage(pv);
+            CHECK(rec.n == before + 6 && rec.e[before + 4].down == 1 && rec.e[before + 5].down == 0 &&
+                  rec.e[before + 5].keycode == aa::AAK_NAVIGATION && rec.locals == localsBefore + 1);
+            kk.setMapToIdrive(false);  // it ended: MAP opens Android Auto's navigation again
+            pv.data = kMap;
+            kk.onMessage(pv);
+            pv.data = k0;
+            kk.onMessage(pv);
+            CHECK(rec.n == before + 8 && rec.e[before + 6].keycode == aa::AAK_NAVIGATION &&
+                  rec.e[before + 6].down == 1 && rec.locals == localsBefore + 1 && !strcmp(rec.appKey, "MAP"));
+            rec.n = before;
+            rec.apps = appsBefore;
+            rec.locals = localsBefore;
+        }
+        // An F controller: iDrive's map key is its NAV (iDrive's code 17), left to iDrive the same way.
+        {
+            Rec fr;
+            memset(&fr, 0, sizeof(fr));
+            evo::EvoKnob kf;
+            aa::ControllerCoding f = aa::defaultControllerCoding();
+            f.known = true;
+            f.gStyle = false;
+            kf.setCoding(f);
+            kf.attachForTest(evo::INPUT_FORWARD, &Rec::ev, &fr);
+            kf.setOwned(true);
+            kf.setHardKeyCallback(&Rec::local, &fr);
+            kf.setAppKeyCallback(&Rec::app, &fr);
+            kf.setMapToIdrive(true);
+            pv.data = k0;
+            kf.onMessage(pv);
+            pv.data = kNav;
+            kf.onMessage(pv);
+            pv.data = k0;
+            kf.onMessage(pv);
+            CHECK(fr.n == 0 && fr.apps == 0 && fr.locals == 1 && !strcmp(fr.localKey, "NAV"));
+            kf.setMapToIdrive(false);
+            pv.data = kNav;
+            kf.onMessage(pv);
+            pv.data = k0;
+            kf.onMessage(pv);
+            CHECK(fr.n == 2 && fr.e[0].keycode == aa::AAK_NAVIGATION && fr.apps == 1 && fr.locals == 1);
+        }
         // An ignored controller instance must not change the state retained for status 7 (no information).
         const int beforeForeign = rec.n;
         pv.inst = 5;

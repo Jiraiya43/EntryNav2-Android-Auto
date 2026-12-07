@@ -262,10 +262,20 @@ int main() {
     }
     {  // Hard keys iDrive acts on: the picture steps aside, the phone is told NATIVE
         onScreen(app, true);
-        evo::ServiceApp::hardKey("NAV", &app);  // an Android Auto app: not this callback's business
+        evo::ServiceApp::hardKey("MEDIA", &app);  // an Android Auto app: not this callback's business
         assert(app.focus && !app.pendingFocus);
         evo::ServiceApp::hardKey("MENU", &app);
         assert(!app.focus && app.pendingFocus == 2);
+        // iDrive's map key, left to iDrive only while the BMW navigation guides (MAP on a G controller, NAV on an F
+        // one): iDrive opens its map, the picture steps aside as for MENU.
+        const char* const mapKeys[] = {"MAP", "NAV"};
+        for (unsigned i = 0; i < sizeof(mapKeys) / sizeof(mapKeys[0]); ++i) {
+            app.focus = true;
+            app.pendingFocus = 0;
+            onScreen(app, true);
+            evo::ServiceApp::hardKey(mapKeys[i], &app);
+            assert(!app.focus && app.pendingFocus == 2);
+        }
         app.focus = true;
         app.pendingFocus = 0;
         onScreen(app, false);

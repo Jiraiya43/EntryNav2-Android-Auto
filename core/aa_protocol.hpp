@@ -138,8 +138,9 @@ const uint32_t kNative = 2;
 const uint32_t kAudioRelease = 4;
 const uint32_t kAudioGain = 1;
 const uint32_t kAudioLoss = 3;
-// Navigation focus granted: the phone's guidance, this head unit runs none of its own.
-const uint32_t kNavigationProjected = 2;
+// Navigation focus, asked by the phone and told by the head unit with the same two values.
+const uint32_t kNavigationNative = 1;     // the car's own navigation guides
+const uint32_t kNavigationProjected = 2;  // the phone's guidance
 }  // namespace focus
 
 // Sound through Android Auto: what the phone does on one of its audio streams, channel 8 (guidance, speech) or 9

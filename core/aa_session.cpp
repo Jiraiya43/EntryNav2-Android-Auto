@@ -95,6 +95,7 @@ AASession::AASession()
       videoReady_(false),
       audioOverAa_(false),
       projected_(false),
+      navigationFocus_(0),
       unreadableInARow_(0),
       sendBroken_(false),
       mediaMessages_(0),
@@ -194,6 +195,10 @@ void AASession::postNightMode(bool night) {
     inbox_.postNight(night);
 }
 
+void AASession::postCarGuidance(bool guiding) {
+    inbox_.postCarGuidance(guiding);
+}
+
 void AASession::postCarLocation(const CarLocation& location) {
     inbox_.postLocation(location);
 }
@@ -283,6 +288,7 @@ bool AASession::start(int client_fd) {
     videoReady_ = false;
     audioOverAa_ = false;
     projected_ = false;
+    navigationFocus_ = 0;
     keyframe_.reset();
     playedAcks_.reset();
     unreadableInARow_ = 0;
@@ -749,7 +755,7 @@ void AASession::sendCarFocus(FocusRequest focus) {
 }
 
 // Everything the car posted since the last turn, in a fixed order: location, microphone, night mode, video focus,
-// keys, touches.
+// navigation focus, keys, touches.
 void AASession::sendCarInput() {
     CarBatch batch;
     inbox_.take(batch);
@@ -774,6 +780,9 @@ void AASession::sendCarInput() {
         inbox_.deferFocus(batch.focus);
     } else if (batch.focus != kFocusNone) {
         sendCarFocus(batch.focus);
+    }
+    if (batch.guidanceChanged) {
+        onCarGuidance();
     }
     if (batch.keyframe) {
         askKeyframe();
@@ -855,6 +864,30 @@ bool AASession::sendVideoFocus(bool projected, bool unrequested) {
                unrequested ? ", unrequested" : "", channel::kVideo);
     }
     return sent;
+}
+
+bool AASession::sendNavigationFocus(bool projected) {
+    const bool sent = sendSealed(channel::kControl, message::navigationFocus(projected));
+    if (sent) {
+        navigationFocus_ = projected ? focus::kNavigationProjected : focus::kNavigationNative;
+    }
+    return sent;
+}
+
+// One guidance at a time, as iDrive keeps it with CarPlay: it tells the iPhone when its own navigation starts or stops
+// guiding. A phone given the navigation focus in this session is told NATIVE at once, unrequested; the end sends
+// nothing, the phone's next request gets PROJECTED. One line when the phone's focus changes for it, none otherwise.
+void AASession::onCarGuidance() {
+    const bool guides = inbox_.carGuides();
+    const uint32_t held = guides ? focus::kNavigationProjected : focus::kNavigationNative;
+    if (navigationFocus_ != held) {
+        return;
+    }
+    const bool sent = !guides || sendNavigationFocus(false);
+    printf("[AASession] the car's navigation %s: navigation focus %s\n", guides ? "guides" : "stopped guiding",
+           !guides ? "PROJECTED again at the phone's next request"
+           : sent  ? "NATIVE, told to the phone unrequested"
+                   : "NATIVE, SEND FAILED");
 }
 
 // A lost frame leaves the picture broken until the phone's next keyframe: the focus is taken away and given back at

@@ -80,6 +80,9 @@ public:
 
     // On unless the off file exists.
     bool settingOn() const;
+    // The BMW navigation guides, as the watch last read it (every 2 s): false when unknown, or without a probe. Any
+    // thread; the service also leaves the phone's navigation focus and iDrive's map key to iDrive meanwhile.
+    bool bmwGuiding();
 
 private:
     class Output : public GuideOutput {

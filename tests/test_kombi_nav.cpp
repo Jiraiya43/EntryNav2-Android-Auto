@@ -240,7 +240,8 @@ void endToEnd() {
 }
 
 // While the BMW navigation guides nothing is written and nothing cancelled; when it ends the arrow comes back whole.
-// Unknown never stops the arrows.
+// Unknown never stops the arrows. What the watch last read is what the service gives the phone's navigation focus and
+// iDrive's map key: guiding only on the probe's yes, never without a probe.
 void bmwNavigationWins() {
     FakeKombi k;
     Place p;
@@ -250,15 +251,26 @@ void bmwNavigationWins() {
         arrows.start(&bmwProbe);
         tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
         CHECK(k.waitFor(97) && k.count() == 97);
+        CHECK(!arrows.bmwGuiding());  // unknown
         g_bmw = 1;
         usleep(2600000);
+        CHECK(arrows.bmwGuiding());
         tell(arrows, Step(7, "TEST ST"), 700, "0.4", kUnitMilesTenths);
         usleep(600000);
         CHECK(k.count() == 97 && !exists(p.marker));  // the factory graph owns the models
         g_bmw = 0;
         CHECK(k.waitFor(97 * 2, 5.0) && k.count() == 97 * 2);
+        CHECK(!arrows.bmwGuiding());
         arrows.stop();
         CHECK(k.count() == 97 * 2 + 6 && !exists(p.marker));
+    }
+    g_bmw = 1;
+    {
+        Arrows arrows(p.config(k.port()));
+        arrows.start();  // no probe: never guiding
+        usleep(300000);
+        CHECK(!arrows.bmwGuiding());
+        arrows.stop();
     }
     g_bmw = -1;
 }

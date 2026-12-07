@@ -131,6 +131,14 @@ inline int slotOfIdriveCode(int code, bool gStyle) {
     }
 }
 
+// iDrive's map key, code 17: the one it keeps from CarPlay while its own navigation guides (HmiMain3D
+// CCarPlayActivity::handleControllerInput: no "maps:", CarPlay left, iDrive's map). Its slot: MAP on a G controller,
+// NAV on an F one. A G controller's NAV (code 7) is handled there without looking at the guidance.
+const int kIdriveMapCode = 17;
+inline int mapKeySlot(bool gStyle) {
+    return slotOfIdriveCode(kIdriveMapCode, gStyle);
+}
+
 inline int olderSensorSlot(unsigned sensor, const ControllerCoding& c) {
     return slotOfIdriveCode(olderSensorCode(sensor, c), c.gStyle);
 }

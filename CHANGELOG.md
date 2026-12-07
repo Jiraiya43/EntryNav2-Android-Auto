@@ -12,6 +12,8 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+- One guidance at a time, as iDrive keeps it with CarPlay: while the BMW navigation guides, the phone is told the car's navigation holds the navigation focus, and iDrive's map key (MAP, or NAV on an F-style controller) opens the BMW map instead of Android Auto's navigation; once the BMW guidance ends, the phone's next request gets the focus back. Without a BMW guidance nothing changes. Tested on PC only: what Google Maps or Waze then does is to be seen in a car ([maintenance](docs/MAINTENANCE.md#one-guidance-at-a-time)).
+
 ## [0.13.0-rc.22] - 2026-12-07 · PC
 
 Release candidate replacing 0.13.0-rc.21, withdrawn: the experimental *Android Auto sound* box can be

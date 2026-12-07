@@ -518,6 +518,11 @@ int main(int argc, char** argv) {
         if (turn.focusMsg && turn.active) {
             app.session.postVideoFocus(turn.focusMsg == 1);
         }
+        // One guidance at a time, as iDrive keeps it with CarPlay: while the BMW navigation guides (the arrows' watch),
+        // the phone's navigation focus is the car's and iDrive's map key stays with iDrive.
+        const bool bmwGuides = app.kombi.bmwGuiding();
+        knob.setMapToIdrive(bmwGuides);
+        app.session.postCarGuidance(bmwGuides);
         app.wifiLink.turn(evo::monoMs(), turn.active);
         if (logsKept) {
             // Wireless or USB: how long the phone went without sending anything. It pings and reports its media

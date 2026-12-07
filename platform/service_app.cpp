@@ -271,10 +271,10 @@ void ServiceApp::audioButton(void* user) {
     ELOG("ServiceApp", "audio knob: %s, as iDrive", muted ? "muted" : "sound back");
 }
 
-// Hard key iDrive acts on (MENU and OPTION, COM during a call; not forwarded to the phone): the picture steps aside at
-// once, so the result does not depend on timing (observed on the car otherwise: iDrive sometimes came back,
-// sometimes not). If iDrive stays on the blank Android Auto page the iDrive app opens its main menu. The Android
-// Auto row brings the phone back.
+// Hard key iDrive acts on (MENU and OPTION, COM during a call, the map key while the BMW navigation guides; not
+// forwarded to the phone): the picture steps aside at once, so the result does not depend on timing (observed on the
+// car otherwise: iDrive sometimes came back, sometimes not). If iDrive stays on the blank Android Auto page the iDrive
+// app opens its main menu. The Android Auto row brings the phone back.
 // A key file for the iDrive app: one line, renamed into place so it is never read half written; its time is the
 // file's own.
 static void writeKeyFile(const char* path, const char* word, const char* name) {
@@ -290,8 +290,9 @@ void ServiceApp::hardKey(const char* name, void* user) {
     // from iDrive raising one of its screens by itself (its radio page, when the tuner follows the station, #138).
     writeKeyFile(contract::kHardKeyFile, "hardkey", name);
     // OPTION opens the Android Auto menu of the iDrive app (Stop, start automatically): see the app's hold logic.
-    // NAV, MAP and MEDIA always go to Android Auto (appKey); COM reaches here only during a call.
-    static const char* const leave[] = {"MENU", "COM", "OPTIONS"};
+    // MEDIA always goes to Android Auto (appKey); COM reaches here only during a call, and MAP or NAV only as iDrive's
+    // map key while the BMW navigation guides (EvoKnob::setMapToIdrive): iDrive opens its map, as it leaves CarPlay.
+    static const char* const leave[] = {"MENU", "COM", "OPTIONS", "MAP", "NAV"};
     bool match = false;
     for (unsigned i = 0; i < sizeof(leave) / sizeof(leave[0]); ++i) {
         if (!strcmp(name, leave[i])) {

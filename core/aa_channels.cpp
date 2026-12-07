@@ -217,13 +217,16 @@ void AASession::onAudioFocus(const Message& message) {
     sendSealed(channel::kControl, message::audioFocusResponse(granted));
 }
 
-// Maps asks when guidance starts and ends; without an answer it never gets it. Always granted: this head unit runs no
-// guidance of its own.
+// Maps asks when guidance starts and ends; without an answer it never gets it. Granted PROJECTED, whatever it asks:
+// this head unit runs no guidance of its own. NATIVE only while the car's own navigation guides (postCarGuidance): one
+// guidance at a time, as iDrive keeps it with CarPlay.
 void AASession::onNavigationFocus(const Message& message) {
     const uint32_t asked = bodyField(message, 1);
-    const bool sent = sendSealed(channel::kControl, message::navigationFocusResponse());
-    printf("[AASession] >>> NavigationFocusRequest (type=%d) -> NavigationFocusResponse(PROJECTED) %s\n",
-           signedOrMinusOne(asked), sent ? "sent" : "SEND FAILED");
+    const bool projected = !inbox_.carGuides();
+    const bool sent = sendNavigationFocus(projected);
+    printf("[AASession] >>> NavigationFocusRequest (type=%d) -> NavigationFocusResponse(%s) %s\n",
+           signedOrMinusOne(asked), projected ? "PROJECTED" : "NATIVE, the car's navigation guides",
+           sent ? "sent" : "SEND FAILED");
 }
 
 // The phone ends the session: answered, then the session ends here. Left unanswered while waiting for the phone to

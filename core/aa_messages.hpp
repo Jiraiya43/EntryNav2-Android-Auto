@@ -36,7 +36,9 @@ Message pingRequest(uint64_t timestampUs);
 Message audioFocusResponse(uint32_t state);
 // The car takes the sound back by itself (another source chosen in iDrive): LOSS, unsolicited.
 Message audioFocusLoss();
-Message navigationFocusResponse();
+// The navigation focus, as the answer to the phone's request or unrequested: the same message, the focus alone.
+// PROJECTED for the phone's guidance, NATIVE while the car's own navigation guides.
+Message navigationFocus(bool projected);
 Message byeByeResponse();
 
 // Audio, video and microphone channels.

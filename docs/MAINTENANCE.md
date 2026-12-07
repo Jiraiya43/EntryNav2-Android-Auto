@@ -64,6 +64,48 @@ The service log, in the maintenance profile, writes `double MEDIA: guarded iDriv
 the app writes `double MEDIA` in its log when it handles the request. The gesture was tried in a car on
 the reference G20, an X3 G01, an F20 with the older controller and an F22. NAV and the native CarLife button are not part of this shortcut.
 
+## One guidance at a time
+
+**Tested on PC only.** iDrive lets CarPlay and the BMW navigation guide one at a time: it tells the iPhone when a BMW
+guidance starts or ends, its map key does not open the iPhone's maps during a BMW guidance, and it stops the BMW
+guidance when the iPhone's starts. The service does the first two the Android Auto way, from the read-only question the
+cluster arrows already ask the BMW navigation every 2 s (D-Bus `getGuidanceActiveAttribute`). While the BMW
+navigation guides:
+
+- The phone's navigation focus requests (Google Maps and Waze ask when their guidance starts and ends) are answered
+  *native*: the car's navigation guides. A phone given the focus during this session is told so once, unrequested,
+  when the BMW guidance starts. Whether it then ends its own guidance, or carries on, is not known yet.
+- iDrive's map key stays with iDrive, which opens the BMW map; Android Auto steps aside as for MENU, and its row in
+  iDrive's menu brings it back. That key is MAP on a G-style controller and NAV on an F-style one, as iDrive decides
+  for CarPlay; a G-style NAV still opens Android Auto's navigation.
+- The cluster arrows give way, as before.
+
+When the BMW guidance ends, nothing is sent: the phone's next request gets the focus back, and the map key opens
+Android Auto's navigation again. The service never stops a BMW guidance (iDrive does it with a MOST request to the
+navigation, not imitated). An unknown state (the navigation does not answer) counts as no guidance: everything is as
+before. Nothing new is sent on the car's network; only the phone gets the navigation focus message.
+
+| Line | When |
+|---|---|
+| `[KombiNav] BMW navigation: guiding, Android Auto arrows paused`, `[KombiNav] BMW navigation: not guiding` | The BMW guidance starts or ends (read every 2 s) |
+| `[AASession] the car's navigation guides: navigation focus NATIVE, told to the phone unrequested` | It starts while the phone holds the focus |
+| `[AASession] >>> NavigationFocusRequest (type=2) -> NavigationFocusResponse(NATIVE, the car's navigation guides) sent` | A request of the phone during the BMW guidance (`PROJECTED` otherwise, as before) |
+| `[AASession] the car's navigation stopped guiding: navigation focus PROJECTED again at the phone's next request` | It ends after the phone was told `NATIVE` |
+| `[Knob] key MAP left to iDrive (not sent to AA)`, then `[ServiceApp] key MAP: AA picture aside, iDrive takes the screen back (the Android Auto row brings it back)` | The map key pressed during the BMW guidance (`NAV` on an F-style controller) |
+
+To be checked in a car, with *Keep logs* ticked:
+
+1. A Google Maps guidance, then a BMW route started in iDrive: the `told to the phone unrequested` line within a few
+   seconds. Does Maps end its guidance and its voice prompts, or carry on?
+2. The same with Waze.
+3. A BMW route, then a guidance started in Maps, then in Waze: the `NATIVE, the car's navigation guides` lines. Does
+   the phone refuse to guide, or guide anyway (two voices)?
+4. The map key during a BMW guidance: the BMW map, Android Auto aside; Android Auto's row brings it back. A G-style NAV
+   still opens Android Auto's navigation.
+5. The BMW route ended or cancelled: a guidance started in Maps gets `NavigationFocusResponse(PROJECTED)`, and the map
+   key opens Android Auto's navigation again.
+6. No BMW route during the whole drive: only `PROJECTED` answers, the map key as before.
+
 ## Android Auto sound (experimental)
 
 Off by default, **tested on PC only**: never tried in a car yet. Ticked, the phone sends its music and its guidance

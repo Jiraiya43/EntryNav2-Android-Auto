@@ -100,6 +100,13 @@ bool Arrows::settingOn() const {
     return access(config_.offFile.c_str(), F_OK) != 0;
 }
 
+bool Arrows::bmwGuiding() {
+    pthread_mutex_lock(&watchMu_);
+    const bool guiding = bmwGuiding_;
+    pthread_mutex_unlock(&watchMu_);
+    return guiding;
+}
+
 bool Arrows::quitting(void* self) {
     Arrows* a = static_cast<Arrows*>(self);
     pthread_mutex_lock(&a->mu_);
@@ -348,10 +355,7 @@ void Arrows::tick(double now) {
     if (offUntilNextSession_ || now < retryAt_) {
         return;
     }
-    pthread_mutex_lock(&watchMu_);
-    const bool bmwGuiding = bmwGuiding_;
-    pthread_mutex_unlock(&watchMu_);
-    if (bmwGuiding) {
+    if (bmwGuiding()) {
         guide_.yieldToFactory();
         markArrow(false, true);
         return;

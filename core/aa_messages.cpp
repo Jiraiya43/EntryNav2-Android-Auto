@@ -132,8 +132,9 @@ Message audioFocusLoss() {
     return m;
 }
 
-Message navigationFocusResponse() {
-    return statusOnly(msg::kNavigationFocusResponse, focus::kNavigationProjected);
+Message navigationFocus(bool projected) {
+    return statusOnly(msg::kNavigationFocusResponse,
+                      projected ? focus::kNavigationProjected : focus::kNavigationNative);
 }
 
 Message byeByeResponse() {

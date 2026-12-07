@@ -117,6 +117,11 @@ public:
     void postKeyframeRequest();
     // The car's day or night, kept across sessions: a NIGHT_MODE event once the phone started that sensor.
     void postNightMode(bool night);
+    // The car's own navigation guides (true) or not, kept across sessions: one guidance at a time. While it guides,
+    // the phone's navigation focus requests are answered NATIVE, and a phone given the focus in this session is told
+    // NATIVE once, unrequested; once it stops, the phone's next request is answered PROJECTED again. Never posted:
+    // every request answered PROJECTED.
+    void postCarGuidance(bool guiding);
     // The car's latest fix (monotonic capture time); an invalid one when the car's feed expired.
     void postCarLocation(const CarLocation& location);
     // Car microphone PCM, 16 kHz mono S16LE: sent while the phone keeps the microphone open, dropped otherwise.
@@ -167,6 +172,8 @@ private:
     bool sendLocation();
     bool sendSensorEvent(uint32_t type);
     bool sendVideoFocus(bool projected, bool unrequested);
+    bool sendNavigationFocus(bool projected);
+    void onCarGuidance();  // the car's own navigation started or stopped guiding
     void askKeyframe();
 
     // One handler per route (aa_channels.cpp); dispatch() is false when the session must end.
@@ -228,6 +235,8 @@ private:
     bool videoReady_;   // the phone set the video channel up: a focus can go
     bool audioOverAa_;  // this session's discovery declared the media and guidance sinks (sound through Android Auto)
     bool projected_;    // the last video focus sent was FOCUSED
+    // The last navigation focus told to the phone in this session (focus::kNavigation*), 0 before any.
+    uint32_t navigationFocus_;
     KeyframeRequest keyframe_;
     PlayedAcks playedAcks_;        // the music's messages not acked yet (sound through Android Auto)
     unsigned unreadableInARow_;    // encrypted frames that did not decrypt since the last one that did

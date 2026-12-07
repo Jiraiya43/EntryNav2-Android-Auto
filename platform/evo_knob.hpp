@@ -183,6 +183,9 @@ public:
     }
     // During a phone call (iDrive's call screen) COM and the steering wheel phone button stay with iDrive.
     void setPhoneToIdrive(bool v) { phoneToIdrive_ = v; }
+    // While the BMW navigation guides, iDrive's map key (MAP on a G controller, NAV on an F one: mapKeySlot) stays with
+    // iDrive, as iDrive keeps it from CarPlay then: its map, not the phone's navigation. Any thread.
+    void setMapToIdrive(bool v) { mapToIdrive_ = v; }
     void stop();
     void summary() const;
     void onMessage(const VmostMsgView& m);  // called from the vMOST callback, on our thread
@@ -244,6 +247,8 @@ private:
     MediaCallback mediaCb_;
     void* mediaUser_;
     std::atomic<bool> phoneToIdrive_;
+    std::atomic<bool> mapToIdrive_;
+    const char* mapKey_;  // the slot name of iDrive's map key on this car's controller (setCoding)
     bool telDown_;
     TrackKeysQuery trackQuery_;
     void* trackUser_;

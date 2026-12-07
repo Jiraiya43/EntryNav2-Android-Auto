@@ -2122,6 +2122,162 @@ std::string musicAckedAsPlayed() {
     return std::string();
 }
 
+// One guidance at a time (postCarGuidance, the car's own navigation), with three phones in turn on one session object,
+// as the service's. Never posted, or posted as not guiding: every request answered PROJECTED, whatever it asks, nothing
+// unrequested, as the golden. While the car guides: a phone given the focus is told NATIVE once, unrequested, and its
+// requests are answered NATIVE; when it stops nothing is sent, the next request is answered PROJECTED. The car's state
+// outlives a session; a new phone never given the focus is told nothing when it changes. One line of the session's log
+// when the phone's focus changes for it, however often the car posts its state. Kept out of the golden. An empty
+// verdict: passed.
+unsigned focusTold(const std::vector<std::string>& log, bool native) {
+    return static_cast<unsigned>(linesStarting(log, native ? "hu ch=0 fl=0b 000e 0801" : "hu ch=0 fl=0b 000e 0802"));
+}
+
+// What the session prints (its log, on stdout) from construction to text(), caught in a temporary file.
+class PrintedLines {
+public:
+    PrintedLines() : file_(tmpfile()), saved_(-1) {
+        fflush(stdout);
+        saved_ = file_ ? dup(1) : -1;
+        if (saved_ >= 0 && dup2(fileno(file_), 1) < 0) {
+            close(saved_);
+            saved_ = -1;
+        }
+    }
+    ~PrintedLines() {
+        text();
+        if (file_) {
+            fclose(file_);
+        }
+    }
+    // Everything printed so far; stdout goes back where it went before.
+    std::string text() {
+        fflush(stdout);
+        if (saved_ >= 0) {
+            dup2(saved_, 1);
+            close(saved_);
+            saved_ = -1;
+        }
+        std::string out;
+        if (file_) {
+            rewind(file_);
+            char buf[4096];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), file_)) > 0) {
+                out.append(buf, n);
+            }
+        }
+        return out;
+    }
+    bool caught() const { return saved_ >= 0; }
+
+private:
+    FILE* file_;
+    int saved_;
+};
+
+unsigned occurrences(const std::string& text, const char* what) {
+    unsigned n = 0;
+    for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) {
+        ++n;
+    }
+    return n;
+}
+
+std::string carGuidance() {
+    const Bytes asks = bytes({0x00, 0x0d, 0x08, 0x02}), releases = bytes({0x00, 0x0d, 0x08, 0x01});
+    aa::AASession session;
+    watch(session, true);
+    std::string verdict;
+    for (int run = 0; run < 3 && verdict.empty(); ++run) {
+        int pair[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0 || !session.start(pair[0])) {
+            return format("phone %d: no session", run + 1);
+        }
+        std::vector<std::string> log;
+        Phone phone(pair[1], log);
+        phone.handshake();
+        phone.discover();
+        if (run == 0) {
+            session.postCarGuidance(false);  // as the service posts it every 100 ms while the car does not guide
+            phone.send(0, kSealed, asks);
+            phone.send(0, kSealed, releases);
+            session.postCarGuidance(false);
+            phone.settle();
+            if (focusTold(log, false) != 2 || focusTold(log, true) != 0) {
+                verdict = format("without the car's guidance: %u PROJECTED and %u NATIVE, want 2 and 0",
+                                 focusTold(log, false), focusTold(log, true));
+            }
+            PrintedLines printed;
+            session.postCarGuidance(true);  // the phone holds the focus: told once
+            phone.settle();
+            session.postCarGuidance(true);
+            session.postAudioLoss();  // another turn of car input (nothing sent without the sound box)
+            phone.settle();
+            if (verdict.empty() && (focusTold(log, true) != 1 || focusTold(log, false) != 2)) {
+                verdict = format("the car's guidance started: %u NATIVE told, want 1", focusTold(log, true));
+            }
+            phone.send(0, kSealed, asks);
+            phone.send(0, kSealed, releases);
+            phone.settle();
+            if (verdict.empty() && (focusTold(log, true) != 3 || focusTold(log, false) != 2)) {
+                verdict = format("requests while the car guides: %u NATIVE and %u PROJECTED, want 3 and 2",
+                                 focusTold(log, true), focusTold(log, false));
+            }
+            session.postCarGuidance(false);
+            phone.settle();
+            session.postCarGuidance(false);
+            session.postAudioLoss();
+            phone.settle();
+            if (verdict.empty() && (focusTold(log, true) != 3 || focusTold(log, false) != 2)) {
+                verdict = "the end of the car's guidance told the phone a navigation focus";
+            }
+            phone.send(0, kSealed, asks);
+            phone.settle();
+            if (verdict.empty() && focusTold(log, false) != 3) {
+                verdict = "the request after the car's guidance was not answered PROJECTED";
+            }
+            const bool caught = printed.caught();
+            const std::string text = printed.text();
+            const unsigned started = occurrences(text, "navigation focus NATIVE, told to the phone unrequested");
+            const unsigned ended = occurrences(text, "navigation focus PROJECTED again at the phone's next request");
+            if (verdict.empty() && (!caught || started != 1 || ended != 1)) {
+                verdict =
+                    format("the session's log: %u line(s) for the start, %u for the end, want 1 and 1", started, ended);
+            }
+        } else if (run == 1) {
+            phone.settle();
+            const unsigned told = focusTold(log, true) + focusTold(log, false);
+            phone.send(0, kSealed, asks);
+            phone.settle();
+            if (told != 0) {
+                verdict = "a change of the car's guidance before this phone came was told to it";
+            } else if (focusTold(log, true) != 1 || focusTold(log, false) != 0) {
+                verdict = "the car's guidance did not outlive the session: the next phone's request got PROJECTED";
+            }
+            session.postCarGuidance(false);
+            phone.send(0, kSealed, asks);  // this phone leaves holding the focus
+            phone.settle();
+        } else {
+            session.postCarGuidance(true);
+            phone.settle();
+            if (focusTold(log, true) + focusTold(log, false) != 0) {
+                verdict = "a new phone never given the focus was told NATIVE: the last phone's focus was kept";
+            }
+        }
+        phone.leave();
+        if (verdict.empty() && !waitEnded(session)) {
+            verdict = format("phone %d: the session did not end", run + 1);
+        }
+        close(pair[1]);
+        if (run == 0) {
+            session.postCarGuidance(true);  // between this phone and the next
+        }
+    }
+    session.stop();
+    return verdict;
+}
+
 void timedOut(int) {
     static const char msg[] = "FAIL test-session-phone: no progress\n";
     ssize_t w = write(2, msg, sizeof(msg) - 1);
@@ -2214,6 +2370,8 @@ int main(int argc, char** argv) {
     const std::string sound = writing ? std::string() : phoneSound();
     takeEvents();
     const std::string musicAcks = writing ? std::string() : musicAckedAsPlayed();
+    takeEvents();
+    const std::string guidance = writing ? std::string() : carGuidance();
     takeEvents();
     const bool oversized = writing || streamVideo(2);
     fflush(stdout);
@@ -2332,5 +2490,12 @@ int main(int argc, char** argv) {
     puts(
         "PASS session, music acked as played: within the lead or a second later, flushed with its own id, wider "
         "window");
+    if (!guidance.empty()) {
+        printf("FAIL session, the car's own guidance: %s\n", guidance.c_str());
+        return 1;
+    }
+    puts(
+        "PASS session, the car's own guidance: navigation focus NATIVE while it guides, told once to a phone holding "
+        "it, PROJECTED otherwise and after");
     return 0;
 }

@@ -34,6 +34,8 @@ CarInbox::CarInbox()
       night_(-1),
       nightStarted_(false),
       nightChanged_(false),
+      carGuides_(false),
+      guidanceChanged_(false),
       microphoneOpen_(false) {
     pthread_mutex_init(&mutex_, nullptr);
     // Not optional, unlike touch: keys, the microphone and the video focus all reach the session through it.
@@ -163,6 +165,19 @@ void CarInbox::postNight(bool night) {
     }
 }
 
+void CarInbox::postCarGuidance(bool guiding) {
+    bool changed;
+    {
+        MutexLock lock(mutex_);
+        changed = guiding != carGuides_;
+        carGuides_ = guiding;
+        guidanceChanged_ = guidanceChanged_ || changed;
+    }
+    if (changed) {
+        wake();
+    }
+}
+
 void CarInbox::postLocation(const CarLocation& location) {
     bool started;
     {
@@ -215,6 +230,8 @@ void CarInbox::take(CarBatch& batch) {
     audioLoss_ = false;
     batch.nightChanged = nightChanged_ && nightStarted_;
     nightChanged_ = false;
+    batch.guidanceChanged = guidanceChanged_;
+    guidanceChanged_ = false;
     batch.microphone.swap(microphone_);
 }
 
@@ -240,6 +257,11 @@ FocusRequest CarInbox::takeFocus() {
 int CarInbox::nightState() {
     MutexLock lock(mutex_);
     return night_;
+}
+
+bool CarInbox::carGuides() {
+    MutexLock lock(mutex_);
+    return carGuides_;
 }
 
 void CarInbox::bindInput() {

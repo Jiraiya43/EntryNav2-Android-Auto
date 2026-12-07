@@ -143,6 +143,8 @@ EvoKnob::EvoKnob()
       mediaCb_(nullptr),
       mediaUser_(nullptr),
       phoneToIdrive_(false),
+      mapToIdrive_(false),
+      mapKey_(aa::CcsDecoder::slotName(aa::mapKeySlot(aa::defaultControllerCoding().gStyle))),
       telDown_(false),
       trackQuery_(nullptr),
       trackUser_(nullptr),
@@ -164,7 +166,8 @@ EvoKnob::EvoKnob()
 //   NAV / MAP / MEDIA / COM  Android Auto's navigation (both NAV and MAP) / media / phone app (AA keys NAVIGATION
 //                      65538, MEDIA 65537, TEL 65540; not KEYCODE_CALL, which made the phone redial on the car). iDrive
 //                      switches screens too (it gets every key): the service keeps Android Auto up and the iDrive app
-//                      brings iDrive back at once.
+//                      brings iDrive back at once. While the BMW navigation guides, iDrive's map key is iDrive's
+//                      (setMapToIdrive).
 //   MENU               iDrive (Android Auto steps aside). OPTION: the Android Auto menu of the iDrive app.
 //   BACK               Android Auto's back.
 void configureHardKeys(aa::CcsDecoder& d) {
@@ -180,6 +183,7 @@ void configureHardKeys(aa::CcsDecoder& d) {
 
 void EvoKnob::setCoding(const aa::ControllerCoding& coding) {
     decoder_.setCoding(coding);
+    mapKey_ = aa::CcsDecoder::slotName(aa::mapKeySlot(coding.gStyle));
     ELOG("Knob",
          "controller keys as iDrive reads them on this car: %s controller (variant 0xb80 %s); older protocol "
          "0x08 = %s, 0x20 = %s, 0x40 = %s",
@@ -447,9 +451,11 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
         // A release whose press reached Android Auto follows it there, before anything else is decided: COM pressed
         // just before a call started must come up on the phone, not on iDrive's call screen.
         const bool releaseToPhone = ev[i].kind == 1 && !ev[i].down && takeHeld(ev[i].keycode);
-        // During a call, COM stays with iDrive's call screen (CarPlay does the same: ICallManager check).
+        // During a call, COM stays with iDrive's call screen (CarPlay does the same: ICallManager check); while the BMW
+        // navigation guides, iDrive's map key stays with iDrive's map (as CarPlay's "maps:" is not opened then).
         const bool localKey = !releaseToPhone && ev[i].kind == 1 &&
-                              (ev[i].keycode == 0 || (ev[i].keycode == aa::AAK_TEL && phoneToIdrive_));
+                              (ev[i].keycode == 0 || (ev[i].keycode == aa::AAK_TEL && phoneToIdrive_) ||
+                               (mapToIdrive_ && !strcmp(what, mapKey_)));
         if (localKey) {  // hard key left to iDrive (configureHardKeys)
             if (ev[i].down) {
                 ELOG("Knob", "key %s left to iDrive (not sent to AA)", what);
