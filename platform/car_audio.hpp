@@ -8,6 +8,10 @@
 // media, 0x31A for a prompt. Those requests go through the iDrive controller reader's vMOST connection (VmostPeer, as
 // the F-series cluster's fields): with the box unticked, or without that reader, nothing of this runs.
 //
+// The phone's music is acked as the media output plays it (takenQuery, core/played_acks.hpp): the phone keeps a lead
+// and its window of messages ahead of the car's clock instead of running on its own, and its prompts are acked as they
+// come.
+//
 // Bluetooth stays the fallback: a session's discovery declares the media and guidance sinks only once the start check
 // passed (a car with Wi-Fi, where BMW's CARPLAY runs; the car's libasound loads; the ConnectionMaster gave its table,
 // CarPlay's routes not in use), when the last table read does not show CarPlay's routes held, and when CARPLAY runs at
@@ -74,6 +78,8 @@ public:
     // AASession's AudioCallback.
     static void onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, const uint8_t* pcm, size_t len,
                         void* self);
+    // AASession's AudioTakenQuery: the media output's counts and format; false for the prompts, acked as they come.
+    static bool takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void* self);
     void sessionEnded();
 
     // ---- VmostPeer (the controller reader's thread) ----
@@ -83,6 +89,9 @@ public:
     void tick(uint32_t nowMs, VmostPort& port) override;
     void finish(VmostPort& port) override;
     void connectionLost() override;
+    // The audio knob pressed (EvoKnob, through ServiceApp; the same thread): iDrive mutes or switches the sound off.
+    // The music's route leaving the car's table soon after is the driver's doing: it is not asked for again.
+    void audioButton();
 
     // Tests: where the processes are looked for (a folder like /proc) and CARPLAY.service's condition file; the
     // outputs' played bytes.

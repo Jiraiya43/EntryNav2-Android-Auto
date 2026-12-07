@@ -267,6 +267,7 @@ void ServiceApp::audioButton(void* user) {
     }
     const bool muted = a->volume.muted();
     pthread_mutex_unlock(&a->mu);
+    a->carAudio.audioButton();  // outside mu: CarAudio takes its own lock only
     ELOG("ServiceApp", "audio knob: %s, as iDrive", muted ? "muted" : "sound back");
 }
 

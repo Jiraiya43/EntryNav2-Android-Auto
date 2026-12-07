@@ -401,6 +401,171 @@ void checkMediaTaken() {
         "once; read every 3 s; never listed in 10 s, given back");
 }
 
+// The car drops 0x315 with no other source in its place (its sound system restarted with the phone connected): asked
+// again 2 s later, the radio it first replaced still the one built again at the end; 3 times a session, then the phone
+// is told. A source that appears as 0x315 leaves stays the driver's choice.
+void checkMediaDropped() {
+    {
+        AudioRoutes r;
+        r.setReporting(true);
+        usable(r, 0);
+        session(r, 50, {kFm, kNavOwn});
+        const uint16_t h = handleOf(askMedia(r, {kFm, kNavOwn}, 100));
+        granted(r, h, 200, {A::kMediaConnection, kNavOwn});
+        CHECK(r.previousSource() == kFm);
+        CHECK(routesDue(r, 3200, {kNavOwn}).empty());  // read every 3 s: gone, the navigation's prompt alone left
+        CHECK(!r.mediaHeld() && !r.takeLost());
+        std::vector<std::string> notes;
+        r.takeEvents(notes);
+        CHECK(!notes.empty() && notes.back() ==
+                                    "0x315 left the table, no other source in its place: asked again in "
+                                    "2000 ms (1 of 3)");
+        CHECK(r.dueInMs(3200 + A::kReaskMs - 30) == 30);  // the reader wakes for it
+        CHECK(due(r, 3200 + A::kReaskMs - 1).empty());
+        const std::vector<std::string> snapshot = due(r, 3200 + A::kReaskMs);
+        CHECK(snapshot.size() == 1 && snapshot[0] == "get");
+        sendTable(r, {kNavOwn}, 5300);
+        const std::vector<std::string> build = due(r, 5300);
+        CHECK(build.size() == 1 && starts(build[0], "build 315 ") && handleOf(build[0]) != h);
+        granted(r, handleOf(build[0]), 6000, {A::kMediaConnection, kNavOwn});
+        CHECK(r.mediaHeld() && !r.takeLost());
+        due(r, 6000 + A::kLearnMs);  // nothing left this time: what it replaced is not learnt again
+        r.sessionEnded(17000);
+        const std::vector<std::string> back = routesDue(r, 17000, {A::kMediaConnection, kNavOwn});
+        CHECK(back.size() == 1 && starts(back[0], "build 1 "));  // the radio the music first replaced
+    }
+    {
+        AudioRoutes r;  // dropped over and over: 3 times asked again, then the phone is told
+        usable(r, 0);
+        session(r, 50, {kFm});
+        uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        granted(r, h, 200, {A::kMediaConnection});
+        uint32_t t = 1000;
+        for (unsigned i = 0; i < A::kReasks; ++i) {
+            sendTable(r, {}, t);
+            CHECK(!r.mediaHeld() && !r.takeLost());
+            t += A::kReaskMs;
+            CHECK(due(r, t).size() == 1);
+            sendTable(r, {}, t);
+            const std::vector<std::string> build = due(r, t);
+            CHECK(build.size() == 1 && starts(build[0], "build 315 "));
+            granted(r, handleOf(build[0]), t + 100, {A::kMediaConnection});
+            t += 1000;
+        }
+        sendTable(r, {}, t);
+        CHECK(!r.mediaHeld() && r.takeLost() && due(r, t + A::kReaskMs).empty());
+        // The next session may ask again 3 times.
+        r.sessionEnded(t + 3000);
+        session(r, t + 4000, {});
+        h = handleOf(askMedia(r, {}, t + 4100));
+        granted(r, h, t + 4200, {A::kMediaConnection});
+        sendTable(r, {}, t + 5000);
+        CHECK(!r.takeLost() && due(r, t + 5000 + A::kReaskMs).size() == 1);
+    }
+    {
+        AudioRoutes r;  // another source appeared as 0x315 left: the driver's choice, the phone told, nothing asked
+        usable(r, 0);
+        session(r, 50, {kFm, kNavOwn});
+        const uint16_t h = handleOf(askMedia(r, {kFm, kNavOwn}, 100));
+        granted(r, h, 200, {A::kMediaConnection, kNavOwn});
+        sendTable(r, {kFm, kNavOwn}, 3000);
+        CHECK(!r.mediaHeld() && r.takeLost() && due(r, 3000 + A::kReaskMs).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // dropped while the session ends during the wait: nothing asked, nothing to give back
+        usable(r, 0);
+        session(r, 50, {kFm});
+        const uint16_t h = handleOf(askMedia(r, {kFm}, 100));
+        granted(r, h, 200, {A::kMediaConnection});
+        sendTable(r, {}, 1000);
+        r.sessionEnded(1500);
+        CHECK(due(r, 1000 + A::kReaskMs).empty() && r.idle());
+        // The next session's music replaced nothing: 0x315 removed at its end, the radio of before not built again.
+        session(r, 4000, {});
+        granted(r, handleOf(askMedia(r, {}, 4100)), 4200, {A::kMediaConnection});
+        due(r, 4200 + A::kLearnMs);
+        r.sessionEnded(15000);
+        const std::vector<std::string> back = routesDue(r, 15000, {A::kMediaConnection});
+        CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+    }
+    puts(
+        "PASS audio routes, media: dropped by the car with no source in its place, asked again 2 s later, 3 times a "
+        "session; a source in its place is the driver's choice");
+}
+
+// 0x315 gone by the driver's doing is never taken back from them: a connection that was not there while it was listed,
+// of any class (the class-10 ones too), on the table where it went or on any table before it is asked again; the audio
+// knob pressed within 5 s; no table to compare. The phone is told, nothing is built. The prompts' 0x31A and our own
+// 0x315 do not count.
+void checkDriversChoice() {
+    // A held route, the radio before it; returns the time.
+    const auto held = [](AudioRoutes& r) {
+        usable(r, 0);
+        session(r, 50, {kFm, kNavOwn});
+        granted(r, handleOf(askMedia(r, {kFm, kNavOwn}, 100)), 200, {A::kMediaConnection, kNavOwn});
+        return 1000u;
+    };
+    const uint16_t kClass10[] = {0x103, 0x106, 0x113, 0x116, 0x203, 0x206, 0x306, 0x309, 0x31B, 0x31E};
+    for (size_t i = 0; i < sizeof(kClass10) / sizeof(kClass10[0]); ++i) {
+        AudioRoutes r;  // on the table where 0x315 went
+        const uint32_t t = held(r);
+        sendTable(r, {kNavOwn, kClass10[i]}, t);
+        CHECK(!r.mediaHeld() && r.takeLost() && due(r, t + A::kReaskMs).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // during the wait: the prompts' route does not count, another connection does
+        r.setReporting(true);
+        const uint32_t t = held(r);
+        sendTable(r, {kNavOwn}, t);
+        sendTable(r, {kNavOwn, A::kGuidanceConnection}, t + 500);
+        CHECK(!r.takeLost());
+        sendTable(r, {kNavOwn, A::kGuidanceConnection, 0x206}, t + 1000);
+        CHECK(r.takeLost() && due(r, t + A::kReaskMs).empty() && r.idle());
+        std::vector<std::string> notes;
+        r.takeEvents(notes);
+        CHECK(notes.back() == "0x315 left the table, not asked again: another source took it");
+    }
+    {
+        AudioRoutes r;  // in the table read just before asking
+        const uint32_t t = held(r);
+        sendTable(r, {kNavOwn}, t);
+        CHECK(due(r, t + A::kReaskMs).size() == 1);
+        sendTable(r, {kNavOwn, kBtAudio}, t + A::kReaskMs + 20);
+        CHECK(r.takeLost() && due(r, t + A::kReaskMs + 20).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // no answer to that read: nothing to compare, not asked
+        const uint32_t t = held(r);
+        sendTable(r, {kNavOwn}, t);
+        CHECK(due(r, t + A::kReaskMs).size() == 1);
+        CHECK(due(r, t + A::kReaskMs + A::kTableAnswerMs).empty() && r.takeLost() && r.idle());
+    }
+    {
+        AudioRoutes r;  // the audio knob pressed a second before 0x315 went: the sound switched off, left so
+        const uint32_t t = held(r);
+        r.audioButton(t - 1000);
+        sendTable(r, {kNavOwn}, t);
+        CHECK(r.takeLost() && due(r, t + A::kReaskMs).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // pressed 6 s before: unrelated, asked again
+        const uint32_t t = held(r) + 6000;
+        r.audioButton(t - 6000);
+        sendTable(r, {kNavOwn}, t);
+        CHECK(!r.takeLost() && due(r, t + A::kReaskMs).size() == 1);
+    }
+    {
+        AudioRoutes r;  // pressed during the wait: left dropped at once
+        const uint32_t t = held(r);
+        sendTable(r, {kNavOwn}, t);
+        r.audioButton(t + 1000);
+        CHECK(r.takeLost() && due(r, t + A::kReaskMs).empty() && r.idle());
+    }
+    puts(
+        "PASS audio routes, media: never taken back from the driver: a new connection of any class, on any table "
+        "before it is asked again, the audio knob within 5 s, or no table, and the phone is told");
+}
+
 // Refused or unanswered: sound through Android Auto refused for what follows, a late grant removed; a late answer of
 // a session that ended does not pause the next one.
 void checkMediaRefused() {
@@ -825,6 +990,8 @@ int main() {
     checkMediaRestored();
     checkMediaRemoved();
     checkMediaTaken();
+    checkMediaDropped();
+    checkDriversChoice();
     checkMediaRefused();
     checkGuidance();
     checkGiveBackChecked();

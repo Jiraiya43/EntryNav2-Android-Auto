@@ -50,6 +50,8 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts)
     : name_(pcm),
       maxMs_(maxMs),
       prompts_(prompts),
+      roomPushes_(0),
+      roomMs_(0),
       lib_(nullptr),
       started_(false),
       quit_(false),
@@ -59,6 +61,8 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts)
       formatChanged_(false),
       failingSince_(0),
       played_(0),
+      given_(0),
+      largestPush_(0),
       opened_(false),
       lastWriteMs_(0),
       pcm_(nullptr),
@@ -150,7 +154,10 @@ void EvoAudioOut::format(unsigned rate, unsigned channels) {
 }
 
 size_t EvoAudioOut::limitBytes() const {
-    return static_cast<size_t>(rate_) * channels_ * 2 * maxMs_ / 1000;
+    const size_t perSecond = static_cast<size_t>(rate_) * channels_ * 2;
+    const size_t limit = perSecond * maxMs_ / 1000;
+    const size_t room = perSecond * roomMs_ / 1000 + largestPush_ * roomPushes_;
+    return room > limit ? room : limit;
 }
 
 size_t EvoAudioOut::gatherBytes() const {
@@ -163,6 +170,8 @@ void EvoAudioOut::push(const uint8_t* pcm, size_t len) {
     }
     const uint32_t now = monoMs();
     pthread_mutex_lock(&mu_);
+    given_ += static_cast<uint32_t>(len);
+    largestPush_ = len > largestPush_ ? len : largestPush_;
     const size_t frame = channels_ * 2;
     len -= len % frame;  // whole frames only: a cut one would swap the channels of what follows
     queue_.insert(queue_.end(), pcm, pcm + len);
@@ -239,6 +248,14 @@ bool EvoAudioOut::busy(uint32_t nowMs) {
     const bool b = waiting || (opened_ && nowMs - lastWriteMs_ < kPlayingAfterWriteMs);
     pthread_mutex_unlock(&mu_);
     return b;
+}
+
+void EvoAudioOut::counts(uint32_t& given, uint32_t& taken, uint32_t& perSecond) {
+    pthread_mutex_lock(&mu_);
+    given = given_;
+    taken = given_ - static_cast<uint32_t>(queue_.size());  // what is not waiting any more
+    perSecond = rate_ * channels_ * 2;
+    pthread_mutex_unlock(&mu_);
 }
 
 unsigned long long EvoAudioOut::played() {

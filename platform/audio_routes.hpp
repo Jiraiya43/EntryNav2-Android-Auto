@@ -24,9 +24,15 @@
 //   session also keeps Bluetooth when the last table read shows CarPlay's routes held by someone else.
 // - The music asks for 0x315: the table is read before, and once 0x315 is granted the one entertainment connection that
 //   left the table is the source it took the place of. 0x315 stays while the music pauses, as CarPlay keeps it. While a
-//   route is held the table is read every 3 s: 0x315 leaving it after it was listed is another source picked in iDrive,
-//   the driver's choice; nothing is given back, the phone is told it lost the sound. A route not listed yet is not
-//   taken: the table is read again, and a music route never listed within 10 s is given back.
+//   route is held the table is read every 3 s: 0x315 leaving it after it was listed, with a connection that was not
+//   there (of any class, the prompts' and ours aside), or within 5 s of the audio knob pressed, is the driver's choice:
+//   another source picked in iDrive, the sound switched off; nothing is given back, the phone is told it lost the
+//   sound. 0x315 leaving it with nothing new in its place is the car dropping it (its sound system restarted, the
+//   engine stopped and started with Android Auto connected): asked again 2 s later, 3 times a session at most, then the
+//   phone is told. Until it is asked, every table is compared the same way, the one read just before included: a
+//   choice of the driver meanwhile, or no table at all, leaves it dropped and tells the phone. Asked again, the source
+//   it took the place of stays the one built again at the end. A route not listed yet is not taken: the table is read
+//   again, and a music route never listed within 10 s is given back.
 // - Giving back waits for the route's output to be closed. 0x315: the source it took the place of is built again, as
 //   when the driver picks it in iDrive; without one, 0x315 is removed. Then the table is read: a route still there is
 //   removed again, 3 requests in all.
@@ -77,6 +83,9 @@ const uint32_t kHeldPollMs = 3000;      // the table read while a route is held
 const uint32_t kRereadMs = 500;         // a route granted but not listed yet: the table read again after this
 const uint32_t kResendMs = 500;         // vmostd did not take a request: sent again after this
 const unsigned kGiveBackTries = 3;      // requests to give a route back, the first included
+const uint32_t kReaskMs = 2000;         // the car dropped 0x315, no other source in its place: asked again after this
+const unsigned kReasks = 3;             // so many times a session; past that, the phone is told it lost the sound
+const uint32_t kKnobMs = 5000;          // 0x315 leaving the table this soon after the audio knob: the driver's doing
 
 // The entertainment connections of iDrive's sources (class 1, AC_ENT, in libhmiaudio's table at 0x249a0), CarPlay's
 // 0x315 left out: the only ones the music's route can take the place of, so the only ones built again. A traffic
@@ -140,6 +149,11 @@ public:
           learnUntil_(0),
           learning_(false),
           previous_(0),
+          keptPrevious_(0),
+          reasks_(0),
+          reaskAt_(0),
+          reasking_(false),
+          knobAt_(0),
           promptOn_(false),
           releasing_(false),
           releaseAt_(0),
@@ -180,6 +194,7 @@ public:
         ++session_;
         inSession_ = false;
         lost_ = false;
+        reasks_ = 0;
         why = nullptr;
         if (check_ != kUsable || closing_) {
             return false;
@@ -269,6 +284,13 @@ public:
         inSession_ = false;
         lost_ = false;
         mediaWanted_ = false;
+        reaskAt_ = 0;
+        reasking_ = false;
+        if (media_.phase == kIdle) {
+            // Nothing held: in particular, a route the car dropped is not built again for the source it replaced.
+            // Deliberate: the driver may have switched the sound off, and silence is safer than overriding that.
+            keptPrevious_ = 0;
+        }
         promptOn_ = releasing_ = false;
         if (media_.phase == kSnapshot) {
             media_.phase = kIdle;
@@ -292,6 +314,7 @@ public:
         closing_ = true;
         inSession_ = false;
         mediaWanted_ = false;
+        reasking_ = false;
         promptOn_ = releasing_ = false;
         Route* routes[2] = {&media_, &guidance_};
         for (Route* r : routes) {
@@ -304,6 +327,15 @@ public:
                 abandon(*r);
                 giveBack(*r, kRemoveFkt, r->connection, nowMs);
             }
+        }
+    }
+
+    // The audio knob pressed: iDrive mutes, or switches the sound off. A dropped 0x315 waiting to be asked again is
+    // left dropped, and one leaving the table within kKnobMs is not asked again.
+    void audioButton(uint32_t nowMs) {
+        knobAt_ = nowMs ? nowMs : 1;
+        if (reasking_) {
+            leaveDropped("the audio knob was pressed");
         }
     }
 
@@ -390,6 +422,9 @@ public:
         }
         if (media_.phase == kSnapshot) {
             due = std::min(due, left(media_.since + kTableAnswerMs, nowMs));
+        }
+        if (media_.phase == kIdle && mediaWanted_ && reaskAt_) {
+            due = std::min(due, left(reaskAt_, nowMs));
         }
         if (learning_) {
             due = std::min(due, left(learnUntil_, nowMs));
@@ -665,8 +700,8 @@ private:
 
     bool guidanceWanted() const { return promptOn_ || releasing_; }
 
-    Action mediaAction(uint32_t /*nowMs*/) const {
-        if (media_.phase == kIdle && mediaWanted_) {
+    Action mediaAction(uint32_t nowMs) const {
+        if (media_.phase == kIdle && mediaWanted_ && (!reaskAt_ || reached(reaskAt_, nowMs))) {
             return kAsk;
         }
         if (media_.phase == kHeld && !mediaWanted_ && (closing_ || !learning_) && mediaClosed_) {
@@ -691,6 +726,7 @@ private:
     void reconcile(uint32_t nowMs) {
         switch (mediaAction(nowMs)) {
             case kAsk:
+                reaskAt_ = 0;  // asked again: reasking_ holds until the table read first says nothing changed
                 if (usable() && inSession_) {
                     media_.phase = kSnapshot;  // the table first: what 0x315 will take the place of
                     media_.since = nowMs;
@@ -702,9 +738,12 @@ private:
                 break;
             case kGiveBack: {
                 learning_ = false;
+                if (!previous_) {
+                    previous_ = keptPrevious_;  // still being learnt after it was asked again
+                }
                 const bool rebuild = previous_ && !contains(table_, previous_);
                 giveBack(media_, rebuild ? kBuildFkt : kRemoveFkt, rebuild ? previous_ : kMediaConnection, nowMs);
-                previous_ = 0;
+                previous_ = keptPrevious_ = 0;
                 break;
             }
             default:
@@ -746,6 +785,12 @@ private:
                 check_ = kUsable;
             }
         }
+        if (reasking_) {
+            const char* why = driversChoice(nowMs);
+            if (why) {
+                leaveDropped(why);  // a choice of the driver while it waited: not taken back from them
+            }
+        }
         if (media_.phase == kSnapshot) {
             before_ = table_;
             haveBefore_ = true;
@@ -758,6 +803,7 @@ private:
             } else {
                 media_.phase = kAsking;
                 request(media_, kBuildFkt, kMediaConnection, nowMs);
+                reasking_ = false;
             }
         }
         Route* routes[2] = {&media_, &guidance_};
@@ -766,13 +812,34 @@ private:
             if (r->phase == kHeld) {
                 if (listed) {
                     r->seen = true;
+                    if (r == &media_) {
+                        heldTable_ = table_;
+                    }
+                } else if (r->seen && r == &media_ && mediaWanted_ && !driversChoice(nowMs) && reasks_ < kReasks) {
+                    // The car dropped it, nothing new in its place: asked again in a moment.
+                    ++reasks_;
+                    note("0x315 left the table, no other source in its place: asked again in %u ms (%u of %u)",
+                         static_cast<unsigned>(kReaskMs), reasks_, kReasks);
+                    r->phase = kIdle;
+                    if (learning_) {
+                        learnPrevious(nowMs);  // what this table tells of it, before it goes
+                    }
+                    learning_ = false;
+                    keptPrevious_ = previous_ ? previous_ : keptPrevious_;
+                    previous_ = 0;
+                    reaskAt_ = nowMs + kReaskMs;
+                    reasking_ = true;
+                } else if (r->seen && r == &media_) {
+                    r->phase = kIdle;
+                    const char* why = driversChoice(nowMs);
+                    leaveDropped(why ? why : mediaWanted_ ? "asked again 3 times already" : "no longer wanted");
                 } else if (r->seen) {
                     // Another source took its place: the driver's choice, nothing to give back.
                     note("0x%03x left the table: another source took it", r->connection);
                     r->phase = kIdle;
                     if (r == &media_) {
                         learning_ = false;
-                        previous_ = 0;
+                        previous_ = keptPrevious_ = 0;
                         mediaWanted_ = false;
                         markLost(media_);
                     } else {
@@ -820,6 +887,37 @@ private:
             note("0x315: what it took the place of is not known (%u entertainment sources left)",
                  static_cast<unsigned>(gone.size()));
         }
+    }
+
+    // 0x315 gone from the table by the driver's doing, and why; null when not. A connection that was not there while
+    // 0x315 was listed, of any class (a source picked in iDrive, entertainment or not), other than the prompts' and
+    // ours; or the audio knob pressed within kKnobMs (the sound switched off).
+    const char* driversChoice(uint32_t nowMs) const {
+        if (knobAt_ && nowMs - knobAt_ <= kKnobMs) {
+            return "the audio knob was pressed";
+        }
+        for (size_t i = 0; i < table_.size(); ++i) {
+            const uint16_t c = table_[i];
+            if (c != kMediaConnection && c != kGuidanceConnection && !contains(heldTable_, c)) {
+                return "another source took it";
+            }
+        }
+        return nullptr;
+    }
+    // 0x315, gone, is not asked for again: the phone is told it lost the sound. Nothing is built for the source it
+    // replaced, now or at the end. Deliberate: the driver may have switched the sound off, and silence is safer than
+    // overriding that.
+    void leaveDropped(const char* why) {
+        note("0x315 left the table, not asked again: %s", why);
+        reasking_ = false;
+        reaskAt_ = 0;
+        if (media_.phase == kSnapshot) {
+            media_.phase = kIdle;
+        }
+        learning_ = false;
+        previous_ = keptPrevious_ = 0;
+        mediaWanted_ = false;
+        markLost(media_);
     }
 
     void answered(Route& r, bool granted, const std::string& code, uint32_t nowMs) {
@@ -870,6 +968,9 @@ private:
     void expire(uint32_t nowMs) {
         if (check_ == kChecking && begun_ && reached(checkSince_ + kCheckMs, nowMs)) {
             refuse("the car's ConnectionMaster did not answer");
+        }
+        if (media_.phase == kSnapshot && reached(media_.since + kTableAnswerMs, nowMs) && reasking_) {
+            leaveDropped("no table to compare");  // asked again only once a table shows nothing changed
         }
         if (media_.phase == kSnapshot && reached(media_.since + kTableAnswerMs, nowMs)) {
             haveBefore_ = false;  // asked without knowing what it will take the place of
@@ -972,8 +1073,16 @@ private:
     uint32_t learnUntil_;
     bool learning_;      // after the grant: finding out what 0x315 took the place of
     uint16_t previous_;  // that source's connection, 0 when not known
-    bool promptOn_;      // a prompt plays
-    bool releasing_;     // its tail: kept until releaseAt_, and while its output still plays
+    // The car dropped 0x315 (no source in its place): the source learnt before, built again at the end if asking
+    // again learns none; the times it was asked again in this session; when it is asked again, 0 when not waiting.
+    uint16_t keptPrevious_;
+    unsigned reasks_;
+    uint32_t reaskAt_;
+    bool reasking_;                    // dropped by the car, to be asked again: from the drop to the build sent
+    uint32_t knobAt_;                  // the audio knob last pressed, 0: never
+    std::vector<uint16_t> heldTable_;  // the last table that listed 0x315 while held
+    bool promptOn_;                    // a prompt plays
+    bool releasing_;                   // its tail: kept until releaseAt_, and while its output still plays
     uint32_t releaseAt_;
     bool guidanceBusy_;
     bool guidanceDropped_;               // a prompt was dropped since takeGuidanceDropped()

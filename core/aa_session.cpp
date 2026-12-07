@@ -36,6 +36,9 @@ const uint64_t kPingEveryMs = 1000;
 const uint64_t kTlsDeadlineMs = 10000;
 // The longest wait on the phone's socket before the clock is read again, when nothing wakes the session thread.
 const int kLookMs = 1000;
+// The same while some of the phone's music waits for its ack (PlayedAcks): the car takes it at its own pace, and the
+// phone sends the next message only once acked.
+const int kPlayedLookMs = 10;
 const unsigned kOwnPingsLogged = 5;  // then one in kOwnPingsLogEvery
 const unsigned kOwnPingsLogEvery = 300;
 const unsigned kFramesLoggedFirst = 40;  // per channel, then one frame in kFramesLoggedEvery
@@ -82,7 +85,9 @@ AASession::AASession()
       codedSide_(DriverPosition::kLeft),
       codedModel_(nullptr),
       audioPath_(nullptr),
+      audioTaken_(nullptr),
       longestSilenceMs_(0),
+      forcedAcks_(0),
       goodbye_(false),
       lastReceivedMs_(0),
       connectedMs_(0),
@@ -154,8 +159,9 @@ uint64_t AASession::nowMs() const {
     return clock_.fn ? clock_.fn(clock_.user) / 1000 : locationClockMs();
 }
 
-void AASession::setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data) {
+void AASession::setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data, AudioTakenQuery taken) {
     audioPath_ = query;
+    audioTaken_ = taken;
     audio_.fn = cb;
     audio_.user = user_data;
 }
@@ -278,6 +284,7 @@ bool AASession::start(int client_fd) {
     audioOverAa_ = false;
     projected_ = false;
     keyframe_.reset();
+    playedAcks_.reset();
     unreadableInARow_ = 0;
     sendBroken_ = false;
     microphoneChunks_ = 0;
@@ -292,6 +299,7 @@ bool AASession::start(int client_fd) {
     txRecords_.clear();
     txFrame_.clear();
     longestSilenceMs_.store(0);
+    forcedAcks_.store(0);
     goodbye_.store(false);  // after the ended callback of a session replaced above
     resetCounters();
     setRunning(true);
@@ -397,6 +405,9 @@ bool AASession::receiveExactly(uint8_t* to, size_t size) {
                 return false;
             }
         }
+        if (!sendPlayedAcks()) {
+            return false;
+        }
         if (rxPos_ < rxEnd_) {
             const size_t avail = rxEnd_ - rxPos_;
             const size_t take = (size - got) < avail ? (size - got) : avail;
@@ -420,7 +431,7 @@ bool AASession::receiveExactly(uint8_t* to, size_t size) {
             fds[1].revents = 0;
             nfds = 2;
         }
-        const int ready = poll(fds, nfds, lookMs_);
+        const int ready = poll(fds, nfds, playedAcks_.empty() || lookMs_ < kPlayedLookMs ? lookMs_ : kPlayedLookMs);
         if (ready < 0) {
             if (errno == EINTR) {
                 continue;
@@ -539,6 +550,33 @@ bool AASession::sendSealed(uint8_t channel, const Message& message, uint8_t flag
         return false;
     }
     return true;
+}
+
+// The phone's music acked as the car plays it (sound through Android Auto, core/played_acks.hpp): what came within the
+// lead of what the output took, and what waited a second. The acks carry the stream's session id, like those sent as
+// messages come.
+bool AASession::sendPlayedAcks() {
+    if (playedAcks_.empty()) {
+        return true;
+    }
+    uint32_t given = 0, taken = 0, perSecond = 0;
+    const bool counted = audioTaken_ && audioTaken_(channel::kMediaAudio, &given, &taken, &perSecond, audio_.user);
+    const unsigned forcedBefore = playedAcks_.forced();
+    unsigned due = counted ? playedAcks_.due(taken, PlayedAcks::leadBytes(perSecond), static_cast<uint32_t>(nowMs()))
+                           : playedAcks_.flush();
+    forcedAcks_ += playedAcks_.forced() - forcedBefore;
+    while (due-- > 0) {
+        if (!sendSealed(channel::kMediaAudio, message::mediaAck(mediaSessions_[channel::kMediaAudio]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void AASession::flushPlayedAcks() {
+    unsigned due = playedAcks_.flush();
+    while (due-- > 0 && sendSealed(channel::kMediaAudio, message::mediaAck(mediaSessions_[channel::kMediaAudio]))) {
+    }
 }
 
 // Encrypted, as the phone sends its own. False before the TLS handshake ended: nothing can be sealed yet, and the

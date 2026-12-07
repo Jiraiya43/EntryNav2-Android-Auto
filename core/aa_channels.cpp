@@ -71,6 +71,9 @@ bool AASession::dispatch(uint8_t channel, const Message& message) {
             break;
         case Route::kAudioStop:
             printf("[AASession] >>> Received AV STOP_INDICATION on Channel %u.\n", channel);
+            if (channel == channel::kMediaAudio) {
+                flushPlayedAcks();  // what the phone sent is acked: nothing comes until the stream starts again
+            }
             if (audioOverAa_ && audio_.fn) {
                 audio_.fn(channel, AudioEvent::kStop, 0, nullptr, 0, audio_.user);
             }
@@ -269,11 +272,14 @@ void AASession::onSensorStart(uint8_t channel, const Message& message) {
 
 // Only the main display gets the focus: focusing every display of the template makes the phone encode several
 // H.264 streams, and only channel 6 is shown.
+// The music acked as the car plays it gets the wider window that goes with it (PlayedAcks::kWindow).
 void AASession::onSetup(uint8_t channel) {
     printf("[AASession] >>> AV SETUP_REQUEST on Channel %u: SETUP_RESPONSE%s\n", channel,
            channel == channel::kVideo ? " and VIDEO_FOCUS" : "");
-    if (sendSealed(channel, message::setupResponse())) {
-        printf("[AASession] >>> Sent AV SETUP_RESPONSE on Channel %u (max_unacked=%u)!\n", channel, kMaxUnacked);
+    const uint32_t window =
+        channel == channel::kMediaAudio && audioOverAa_ && audioTaken_ ? PlayedAcks::kWindow : kMaxUnacked;
+    if (sendSealed(channel, message::setupResponse(window))) {
+        printf("[AASession] >>> Sent AV SETUP_RESPONSE on Channel %u (max_unacked=%u)!\n", channel, window);
     }
     if (channel == channel::kVideo) {
         sendVideoFocus(true, false);
@@ -290,6 +296,9 @@ void AASession::onSetup(uint8_t channel) {
 // stream stopped and started again (guidance, Assistant) gets a new one, and acks with 0 then fill the phone's window
 // of unacked messages: the stream stalls.
 void AASession::onStart(uint8_t channel, const Message& message) {
+    if (channel == channel::kMediaAudio) {
+        flushPlayedAcks();  // with the session id of the stream they came on
+    }
     const uint32_t session = bodyField(message, 1);
     if (session != kNoField) {
         mediaSessions_[channel] = session;
@@ -304,8 +313,11 @@ void AASession::onStart(uint8_t channel, const Message& message) {
 
 // Media of any channel: counted, video handed to the callbacks, everything acked. The phone counts each media message
 // it sends against its window of kMaxUnacked until acked, whether the head unit could use it or not: video cut too
-// short to hold a picture is acked too, or it would hold a slot of that window for the rest of the session.
+// short to hold a picture is acked too, or it would hold a slot of that window for the rest of the session. The music
+// played by the car (sound through Android Auto, with its output's counts) is acked as the car plays it instead
+// (PlayedAcks, sendPlayedAcks); the prompts as they come, as their route may keep them waiting a few seconds.
 void AASession::onMedia(uint8_t channel, uint16_t id, const Message& message) {
+    bool acked = true;  // as it comes
     ++mediaMessages_;
     if (mediaMessages_ % kMediaLogEvery == 1) {
         printf("[AASession] >>> Streaming Media Frame %u on Channel %u (%u bytes)\n", mediaMessages_, channel,
@@ -318,6 +330,13 @@ void AASession::onMedia(uint8_t channel, uint16_t id, const Message& message) {
             if (audioOverAa_ && audio_.fn) {
                 audio_.fn(channel, AudioEvent::kData, 0, &message[kTimestampedHeader],
                           message.size() - kTimestampedHeader, audio_.user);
+                uint32_t given = 0, taken = 0, perSecond = 0;
+                if (channel == channel::kMediaAudio && audioTaken_ &&
+                    audioTaken_(channel, &given, &taken, &perSecond, audio_.user)) {
+                    playedAcks_.add(given, static_cast<uint32_t>(nowMs()));
+                    sendPlayedAcks();  // within the lead already: acked at once
+                    acked = false;
+                }
             }
             uint32_t& count = audioMessages_[channel == channel::kMediaAudio ? 1 : 0];
             ++count;
@@ -350,7 +369,9 @@ void AASession::onMedia(uint8_t channel, uint16_t id, const Message& message) {
             g_trail.stage = kTrailHandler;
         }
     }
-    sendSealed(channel, message::mediaAck(mediaSessions_[channel]));
+    if (acked) {
+        sendSealed(channel, message::mediaAck(mediaSessions_[channel]));
+    }
 }
 
 // A message the phone sent on one of its streams, but lost on the way (a fragment that did not decrypt, a reassembly

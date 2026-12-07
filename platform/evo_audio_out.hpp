@@ -15,6 +15,11 @@
 // dropped (a "turn right now" granted 20 s late is not played), and when it runs dry it is started (snd_pcm_start) so
 // that a prompt's end shorter than ALSA's start threshold (the whole buffer, snd_pcm_set_params) plays too. The music
 // keeps ALSA's own start, with its whole buffer ahead.
+//
+// Its counts of the bytes it was given and of those it took (handed to ALSA, or dropped) let the session ack the
+// phone's music as it plays (core/played_acks.hpp): the phone then keeps a lead and a window of messages ahead and no
+// more. The queue keeps room for both whatever the phone's message size (roomFor), so that a phone held to them never
+// has its sound dropped.
 // Nothing is logged: a failure shows in failing(), which the caller turns into Bluetooth for what follows.
 #ifndef ENTRY_AAD_PLATFORM_EVO_AUDIO_OUT_HPP
 #define ENTRY_AAD_PLATFORM_EVO_AUDIO_OUT_HPP
@@ -65,6 +70,16 @@ public:
     bool busy(uint32_t nowMs);
     // Bytes written to the output since start(): for the tests.
     unsigned long long played();
+    // The bytes given to push() and, of those, the bytes taken from the queue (written, or dropped: past the limit, by
+    // clear(), allow(false), a format change, cut from a push as part of a frame), since the output was made, both
+    // wrapping at 2^32; and the bytes a second of the format of the moment. Any thread.
+    void counts(uint32_t& given, uint32_t& taken, uint32_t& perSecond);
+    // The queue keeps at least `ms` of sound and this many of the largest pushes seen, beyond its maxMs if need be.
+    // Before start().
+    void roomFor(unsigned pushes, unsigned ms) {
+        roomPushes_ = pushes;
+        roomMs_ = ms;
+    }
 
 private:
     static void* threadStub(void* arg);
@@ -82,6 +97,7 @@ private:
     const char* name_;
     unsigned maxMs_;
     bool prompts_;
+    unsigned roomPushes_, roomMs_;
     void* lib_;
     pthread_t thread_;
     pthread_mutex_t mu_;
@@ -95,6 +111,8 @@ private:
     bool formatChanged_;
     uint32_t failingSince_;  // allowed with sound waiting and not open since then, 0 when not
     unsigned long long played_;
+    uint32_t given_;        // bytes given to push(), wrapping
+    size_t largestPush_;    // the largest push seen (roomFor)
     bool opened_;           // the thread's output is open
     uint32_t lastWriteMs_;  // the last write, or the opening
     // Thread only.

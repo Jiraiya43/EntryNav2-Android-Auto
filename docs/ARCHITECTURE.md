@@ -43,6 +43,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `crash_handler` | Trace of a crash, then the cleanup registered by the platform |
 | `display_plan.hpp` | Picture asked of the phone according to the screen size, and area shown |
 | `keyframe_request.hpp` | Lost video picture: when to ask the phone again for a full picture (not in the first 5 seconds, at most once per 10 s) |
+| `played_acks.hpp` | Android Auto sound: the phone's music acked once within 400 ms of what the car took, or a second after it came, with a window of 32 messages, so that the phone stays that far ahead of the car's clock (pure, tested on PC) |
 | `include/` | Template of the car's description, the unit's certificate |
 
 ## `platform/`: the EntryNav2
@@ -71,8 +72,8 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `evo_gps` | Passive reading of the car's GPS |
 | `evo_mic` | The car's microphone for the Assistant, read without blocking; reopened at most once per second after a failure |
 | `car_audio` | Android Auto sound (experimental, `android-auto-sound`): the phone's music and prompts played by the car as CarPlay's are, its routes asked through the controller reader's vMOST connection, given back once the outputs are closed; checked at the start and at each session, Bluetooth otherwise or once the link is lost (tested on PC) |
-| `audio_routes.hpp` | The car's routes for that sound (ConnectionMaster `0x03`: `0x315` music, `0x31A` prompts), each following what is wanted of it: table read at the start, at each session and every 3 s while held, asked, held, lost to another source once listed, given back to the entertainment source they replaced, then checked in the table (pure, tested on PC) |
-| `evo_audio_out` | One of the car's ALSA outputs (`entertainment`, `carplay_alt`), opened only while the car's route is ours, closed at once without it and after 1.5 s without sound; a short tail started below ALSA's threshold |
+| `audio_routes.hpp` | The car's routes for that sound (ConnectionMaster `0x03`: `0x315` music, `0x31A` prompts), each following what is wanted of it: table read at the start, at each session and every 3 s while held, asked, held, lost to another source once listed, asked again when the car drops the music's with no source in its place, given back to the entertainment source they replaced, then checked in the table (pure, tested on PC) |
+| `evo_audio_out` | One of the car's ALSA outputs (`entertainment`, `carplay_alt`), opened only while the car's route is ours, closed at once without it and after 1.5 s without sound; a short tail started below ALSA's threshold; counts of what it was given and took, for the music's acks, and room for the phone's whole window |
 | `evo_wlan`, `evo_ap` | The car's Wi-Fi, switched on as CarPlay does |
 | `kept_log.hpp` | Service log kept on the data partition in the maintenance profile, bounded to 512 KB plus the old one |
 | `log_copy` | Logs copied to a USB stick from iDrive's menu (`aa-supervisor --copy-logs`); USB sticks mounted by the car |
@@ -142,8 +143,9 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `tests/test_peek_timing.cpp`, `tests/test_wireless_lifecycle.cpp` | Clearing of the picture, the service's Bluetooth then Wi-Fi life cycle |
 | `tests/test_volume_state.cpp` | Volume overlay: another source's level ignored, repeats, keys, mute |
 | `tests/test_evo_mic.cpp` | The car's microphone on a fake libasound (`tests/fake_libasound.c`): sound passed on, immediate stop with a silent or failed microphone, spaced reopening |
-| `tests/test_audio_routes.cpp` | Android Auto sound, the car's routes byte by byte: start and session checks, music asked and given back to the entertainment source it replaced, taken only once listed, refused, silent or slow car, a late answer of an ended session, prompts and their tail, giving back checked and repeated, a request vmostd refused, stop while asked, output that never opens; nothing due once what was due is taken |
-| `tests/test_car_audio.cpp` | Android Auto sound on a fake libasound and a fake ConnectionMaster: nothing opened before the car's yes, music, a short tail and a prompt played, output closed and the phone told when another source takes over, routes given back only with the outputs closed, link lost, vmostd refusing, the refusal lines |
+| `tests/test_played_acks.cpp` | Android Auto sound, the music's acks: within the lead of what was taken, oldest first; a second after it came; all at a stream's stop; counts that wrap; a laggy link simulated (100 to 300 ms round trips, a 400 ms stall): never dry, nothing dropped |
+| `tests/test_audio_routes.cpp` | Android Auto sound, the car's routes byte by byte: start and session checks, music asked and given back to the entertainment source it replaced, taken only once listed, dropped by the car and asked again but never over the driver's choice, refused, silent or slow car, a late answer of an ended session, prompts and their tail, giving back checked and repeated, a request vmostd refused, stop while asked, output that never opens; nothing due once what was due is taken |
+| `tests/test_car_audio.cpp` | Android Auto sound on a fake libasound and a fake ConnectionMaster: nothing opened before the car's yes, music, a short tail and a prompt played, output closed and the phone told when another source takes over, routes given back only with the outputs closed, link lost, vmostd refusing, the refusal lines; a phone held to its window on an output that plays on the clock |
 | `tests/test_wifi_link.cpp` | Wi-Fi quality: kernel messages, chip restarts and their reading thread, log line, connection given back at the end of the session |
 | `tests/test_pending_restart.cpp` | Restart of Android Auto when the USB cable, phone's GPS or Android Auto sound box changes while running |
 | `tests/test_guard_file.cpp` | Guards: starts of other days ignored, crash loop, night wake-ups of a parked car, iDrive restarted within one start, old lines, date moving back, cut line, file replaced at once |

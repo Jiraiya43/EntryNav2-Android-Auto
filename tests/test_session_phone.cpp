@@ -1953,6 +1953,144 @@ std::string phoneSound() {
     return std::string();
 }
 
+// Sound through Android Auto, the music acked as the car plays it (core/played_acks.hpp). With the output's counts
+// (CarAudio::takenQuery), the music's setup gives the phone the wider window; a message of channel 9 is acked once its
+// end is within the lead of what the output took (here 16 bytes: 40 bytes a second), or a second after it came; what
+// still waits when the stream stops, or starts again with another session id, is acked at once with the id it came
+// with; a prompt as it comes. Without the counts, the music as it comes in the usual window. On the test's clock. An
+// empty verdict: passed.
+std::atomic<uint32_t> g_given, g_taken;  // the car output's counts
+void onCountedSound(uint8_t channel, aa::AudioEvent ev, uint32_t, const uint8_t*, size_t len, void*) {
+    if (channel == aa::channel::kMediaAudio && ev == aa::AudioEvent::kData) {
+        g_given += static_cast<uint32_t>(len);
+    }
+}
+bool carCounts(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void*) {
+    if (channel != aa::channel::kMediaAudio) {
+        return false;
+    }
+    *given = g_given.load();
+    *taken = g_taken.load();
+    *perSecond = 40;  // a lead of 16 bytes: two messages of 8
+    return true;
+}
+unsigned acksOn(const std::vector<std::string>& log, unsigned channel) {
+    const std::string ack = format("hu ch=%u fl=0b 8004 ", channel);
+    unsigned n = 0;
+    for (size_t i = 0; i < log.size(); ++i) {
+        n += log[i].compare(0, ack.size(), ack) == 0 ? 1 : 0;
+    }
+    return n;
+}
+// The last music acks of the log, from the newest: the session ids they carry.
+std::string lastAckIds(const std::vector<std::string>& log, unsigned count) {
+    const std::string ack = "hu ch=9 fl=0b 8004 ";
+    std::string ids;
+    for (size_t i = log.size(); i-- > 0 && count > 0;) {
+        if (log[i].compare(0, ack.size(), ack) == 0) {
+            ids += log[i].substr(ack.size(), 4) + " ";
+            --count;
+        }
+    }
+    return ids;
+}
+
+std::string musicAckedAsPlayed() {
+    for (int counted = 0; counted < 2; ++counted) {
+        g_carTakesSound = true;
+        g_given = g_taken = 0;
+        fake::SessionClock clock;
+        std::vector<std::string> log;
+        Link link(true, &clock);
+        link.session.setAudioPath(carTakesSound, onCountedSound, nullptr, counted ? carCounts : nullptr);
+        Phone phone(link.phoneFd, log);
+        phone.handshake();
+        phone.discover();
+        phone.send(8, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 0x08}));
+        phone.send(9, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 0x09}));
+        phone.send(8, kSealed, bytes({0x80, 0x00, 0x08, 0x01}));
+        phone.send(9, kSealed, bytes({0x80, 0x00, 0x08, 0x03}));
+        phone.send(8, kSealed, bytes({0x80, 0x01, 0x08, 0x02}));
+        phone.send(9, kSealed, bytes({0x80, 0x01, 0x08, 0x05}));  // the music, its stream's session 5
+        const Bytes music = bytes({0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 1}) + counting(8, 0);
+        for (int i = 0; i < 3; ++i) {
+            phone.send(9, kSealed, music);
+        }
+        phone.send(8, kSealed, bytes({0x00, 0x00, 0, 0, 0, 0, 0, 0, 0x30, 0x39, 0x11, 0x22, 0x33, 0x44}));
+        phone.settle();
+        const std::string who = counted ? "with the car's counts" : "without them";
+        const std::string setup = counted ? "hu ch=9 fl=0b 8003 080210201800" : "hu ch=9 fl=0b 8003 0802100a1800";
+        if (std::find(log.begin(), log.end(), setup) == log.end()) {
+            return who + ": the music's setup answer is not " + setup.substr(19);
+        }
+        if (!counted) {
+            if (acksOn(log, 9) != 3 || acksOn(log, 8) != 1) {
+                return format("without the car's counts: %u music and %u prompt acks, want 3 and 1", acksOn(log, 9),
+                              acksOn(log, 8));
+            }
+            phone.leave();
+            if (!waitEnded(link.session)) {
+                return "without the car's counts: the session did not end";
+            }
+            continue;
+        }
+        // Nothing taken: the first two end within the lead and are acked as they come; the third waits.
+        if (acksOn(log, 9) != 2 || acksOn(log, 8) != 1) {
+            return format("%s: %u music and %u prompt acks before any sound was taken, want 2 and 1", who.c_str(),
+                          acksOn(log, 9), acksOn(log, 8));
+        }
+        g_taken = 8;  // the first message's sound taken: the third is within the lead
+        phone.settle();
+        if (acksOn(log, 9) != 3 || lastAckIds(log, 1) != "0805 ") {
+            return format("%s: %u music acks once the first sound was taken, want 3 with session 5", who.c_str(),
+                          acksOn(log, 9));
+        }
+        // Two more, past the lead: acked a second after they came, not before.
+        phone.send(9, kSealed, music);
+        phone.send(9, kSealed, music);
+        phone.settle();
+        clock.advance(999);
+        clock.seen(link.session);
+        phone.settle();
+        if (acksOn(log, 9) != 3) {
+            return format("%s: %u music acks 999 ms later, want 3", who.c_str(), acksOn(log, 9));
+        }
+        clock.advance(1);
+        clock.seen(link.session);
+        phone.settle();
+        if (acksOn(log, 9) != 5 || link.session.takeForcedAcks() != 2) {
+            return format("%s: %u music acks a second later, want 5, two of them forced", who.c_str(), acksOn(log, 9));
+        }
+        // Two more waiting, then the stream starts again as session 6: acked at once, with session 5.
+        phone.send(9, kSealed, music);
+        phone.send(9, kSealed, music);
+        phone.settle();
+        if (acksOn(log, 9) != 5) {
+            return format("%s: %u music acks for sound past the lead, want 5", who.c_str(), acksOn(log, 9));
+        }
+        phone.send(9, kSealed, bytes({0x80, 0x01, 0x08, 0x06}));
+        phone.settle();
+        if (acksOn(log, 9) != 7 || lastAckIds(log, 2) != "0805 0805 ") {
+            return format("%s: %u music acks at the new start, ids %s, want 7 with session 5", who.c_str(),
+                          acksOn(log, 9), lastAckIds(log, 2).c_str());
+        }
+        // One more, then the stream stops: acked at once, with session 6.
+        phone.send(9, kSealed, music);
+        phone.settle();
+        phone.send(9, kSealed, bytes({0x80, 0x02}));
+        phone.settle();
+        if (acksOn(log, 9) != 8 || lastAckIds(log, 1) != "0806 ") {
+            return format("%s: %u music acks once the stream stopped, ids %s, want 8 with session 6", who.c_str(),
+                          acksOn(log, 9), lastAckIds(log, 1).c_str());
+        }
+        phone.leave();
+        if (!waitEnded(link.session)) {
+            return who + ": the session did not end";
+        }
+    }
+    return std::string();
+}
+
 void timedOut(int) {
     static const char msg[] = "FAIL test-session-phone: no progress\n";
     ssize_t w = write(2, msg, sizeof(msg) - 1);
@@ -2043,6 +2181,8 @@ int main(int argc, char** argv) {
     const std::string deferredFocus = writing ? std::string() : deferredFocusOnSetup();
     takeEvents();
     const std::string sound = writing ? std::string() : phoneSound();
+    takeEvents();
+    const std::string musicAcks = writing ? std::string() : musicAckedAsPlayed();
     takeEvents();
     const bool oversized = writing || streamVideo(2);
     fflush(stdout);
@@ -2154,5 +2294,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     puts("PASS session, sound through Android Auto: declared and played only with the car's yes, the loss told");
+    if (!musicAcks.empty()) {
+        printf("FAIL session, music acked as played: %s\n", musicAcks.c_str());
+        return 1;
+    }
+    puts(
+        "PASS session, music acked as played: within the lead or a second later, flushed with its own id, wider "
+        "window");
     return 0;
 }

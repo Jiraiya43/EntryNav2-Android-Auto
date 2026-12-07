@@ -40,7 +40,8 @@ Message navigationFocusResponse();
 Message byeByeResponse();
 
 // Audio, video and microphone channels.
-Message setupResponse();
+Message setupResponse();  // the window of every stream, kMaxUnacked
+Message setupResponse(uint32_t maxUnacked);
 Message videoFocusIndication(bool projected, bool unrequested);
 Message mediaAck(uint32_t session);
 Message micOpenResponse();

@@ -141,8 +141,12 @@ Message byeByeResponse() {
 }
 
 Message setupResponse() {
+    return setupResponse(kMaxUnacked);
+}
+
+Message setupResponse(uint32_t maxUnacked) {
     Message m = statusOnly(msg::kSetupResponse, kMediaStatusOk);
-    pb::appendUint(m, kSetupMaxUnackedField, kMaxUnacked);
+    pb::appendUint(m, kSetupMaxUnackedField, maxUnacked);
     pb::appendUint(m, kSetupConfigField, 0);
     return m;
 }

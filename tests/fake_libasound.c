@@ -4,7 +4,9 @@
  * chooses with fake_mic_behave() (tests/test_evo_mic.cpp), and those of platform/evo_audio_out.cpp, on outputs that
  * take every frame but play only once started, as ALSA after snd_pcm_set_params (a whole buffer, 200 ms, written or
  * snd_pcm_start), refuse to open as many times as fake_play_refuse() says, or report one underrun
- * (tests/test_car_audio.cpp); with counters each test reads back. Built with the soname libasound.so.2: once the test
+ * (tests/test_car_audio.cpp); with counters each test reads back. An output made real-time (fake_play_realtime) plays
+ * on the clock instead: its 200 ms buffer drains at its rate once started, a write takes only what fits, and one that
+ * comes after the buffer ran dry is an underrun. Built with the soname libasound.so.2: once the test
  * has loaded it, the dlopen("libasound.so.2") of the code under test gets this library, never the PC's own. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
@@ -16,7 +18,7 @@
 
 enum { kSound = 0, kSilent = 1, kBroken = 2 };
 enum { kNonBlocking = 1, kFramesPerMs = 16, kPeriodFrames = 320 };
-enum { kPlayback = 0, kOutputs = 8 };
+enum { kPlayback = 0, kOutputs = 16 };
 
 struct fake_pcm {
     int mode;
@@ -26,8 +28,10 @@ struct fake_pcm {
     int output; /* playback: its slot in g_outputs, -1 for a capture */
     unsigned channels;
     unsigned rate;
-    int running;       /* playback: started, what is written plays */
-    long long waiting; /* playback: bytes written before the start */
+    int running;         /* playback: started, what is written plays */
+    long long waiting;   /* playback: bytes written before the start */
+    long long rtStartMs; /* real-time playback: its start, */
+    long long rtFrames;  /* and the frames given since */
 };
 
 /* Playback outputs by name: bytes played (written once started), opens, open now, the last format. */
@@ -36,6 +40,8 @@ struct fake_output {
     long long written;
     int opens, openNow, refuse;
     unsigned rate, channels;
+    int realtime;
+    long long underruns;
 };
 static struct fake_output g_outputs[kOutputs];
 static int g_xrunOnce;
@@ -124,20 +130,29 @@ void fake_play_close_delay(int ms) {
     g_closeDelayMs = ms;
     pthread_mutex_unlock(&g_mu);
 }
+void fake_play_realtime(const char* name) {
+    pthread_mutex_lock(&g_mu);
+    const int i = outputSlot(name);
+    if (i >= 0) {
+        g_outputs[i].realtime = 1;
+    }
+    pthread_mutex_unlock(&g_mu);
+}
 void fake_play_xrun_once(void) {
     pthread_mutex_lock(&g_mu);
     g_xrunOnce = 1;
     pthread_mutex_unlock(&g_mu);
 }
-/* What: 0 bytes written, 1 opens, 2 open now, 3 last rate, 4 last channels. */
+/* What: 0 bytes written, 1 opens, 2 open now, 3 last rate, 4 last channels, 5 underruns (real-time). */
 long long fake_play_count(const char* name, int what) {
     pthread_mutex_lock(&g_mu);
     const int i = outputSlot(name);
     long long n = 0;
     if (i >= 0) {
         const struct fake_output* o = &g_outputs[i];
-        const long long counts[5] = {o->written, o->opens, o->openNow, (long long)o->rate, (long long)o->channels};
-        n = what >= 0 && what < 5 ? counts[what] : 0;
+        const long long counts[6] = {o->written,  o->opens, o->openNow, (long long)o->rate, (long long)o->channels,
+                                     o->underruns};
+        n = what >= 0 && what < 6 ? counts[what] : 0;
     }
     pthread_mutex_unlock(&g_mu);
     return n;
@@ -201,7 +216,47 @@ int snd_pcm_set_params(void* pcm, int format, int access, unsigned channels, uns
 static void startOutput(struct fake_pcm* p) {
     p->running = 1;
     g_outputs[p->output].written += p->waiting;
+    p->rtStartMs = nowMs();
+    p->rtFrames = p->waiting / ((long long)p->channels * 2);
     p->waiting = 0;
+}
+/* A real-time output: its buffer in frames, and what of it is still to play (below 0: it ran dry). */
+static long long bufferFrames(const struct fake_pcm* p) {
+    return (long long)p->rate / 5;
+}
+static long long rtFill(const struct fake_pcm* p) {
+    return p->rtFrames - (nowMs() - p->rtStartMs) * (long long)p->rate / 1000;
+}
+/* Under g_mu: a write to a real-time output, as ALSA takes it in non-blocking mode. */
+static long rtWrite(struct fake_pcm* p, unsigned long size) {
+    struct fake_output* o = &g_outputs[p->output];
+    const long long frameBytes = (long long)p->channels * 2;
+    if (!p->running) {
+        long long room = bufferFrames(p) - p->waiting / frameBytes;
+        long long n = (long long)size < room ? (long long)size : room;
+        if (n <= 0) {
+            return -EAGAIN;
+        }
+        p->waiting += n * frameBytes;
+        if (p->waiting / frameBytes >= bufferFrames(p)) {
+            startOutput(p);
+        }
+        return (long)n;
+    }
+    const long long fill = rtFill(p);
+    if (fill < 0) {
+        ++o->underruns;
+        p->running = 0;
+        return -EPIPE;
+    }
+    const long long room = bufferFrames(p) - fill;
+    const long long n = (long long)size < room ? (long long)size : room;
+    if (n <= 0) {
+        return -EAGAIN;
+    }
+    p->rtFrames += n;
+    o->written += n * frameBytes;
+    return (long)n;
 }
 /* An output takes every frame at once and starts by itself once a buffer (200 ms) waits, as ALSA's start threshold;
  * but reports one underrun when the test asked for it, which stops it. */
@@ -212,6 +267,11 @@ long snd_pcm_writei(void* pcm, const void* buffer, unsigned long size) {
         return -EBADF;
     }
     pthread_mutex_lock(&g_mu);
+    if (g_outputs[p->output].realtime) {
+        const long n = rtWrite(p, size);
+        pthread_mutex_unlock(&g_mu);
+        return n;
+    }
     const int xrun = g_xrunOnce;
     g_xrunOnce = 0;
     if (xrun) {
@@ -275,7 +335,21 @@ long snd_pcm_readi(void* pcm, void* buffer, unsigned long size) {
 int snd_pcm_wait(void* pcm, int timeout) {
     struct fake_pcm* p = pcm;
     if (p->output >= 0) {
-        return 1; /* an output always has room */
+        /* An output has room, at once or, real-time, once 10 ms of its buffer played. */
+        const long long until = nowMs() + timeout;
+        for (;;) {
+            pthread_mutex_lock(&g_mu);
+            const int room = !g_outputs[p->output].realtime || !p->running ||
+                             bufferFrames(p) - rtFill(p) >= (long long)p->rate / 100;
+            pthread_mutex_unlock(&g_mu);
+            if (room) {
+                return 1;
+            }
+            if (nowMs() >= until) {
+                return 0;
+            }
+            sleepMs(2);
+        }
     }
     const long long until = nowMs() + timeout;
     /* Only a running capture with sound wakes the wait before its timeout. */

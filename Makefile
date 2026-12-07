@@ -360,6 +360,8 @@ test-unit-sanitizers:
 test-frame-host:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_aa_frame.cpp core/aa_frame.cpp -o tests/test-aa-frame
 	./tests/test-aa-frame
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_played_acks.cpp -o tests/test-played-acks
+	./tests/test-played-acks
 
 test-session-host:
 ifneq ($(strip $(HOST_CACHE)),)
@@ -472,6 +474,7 @@ tests/fake-libasound-arm.so: tests/fake_libasound.c
 	arm-linux-gnueabihf-gcc $(ARCH) -std=c99 -Wall -Wextra -Werror -shared -fPIC -Wl,-soname,libasound.so.2 $< -o $@
 test-audio-arm-build: tests/fake-libasound-arm.so
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_audio_routes.cpp -o tests/test-audio-routes-arm $(LDSHLIB)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_played_acks.cpp -o tests/test-played-acks-arm $(LDSHLIB)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_audio.cpp platform/car_audio.cpp platform/evo_audio_out.cpp \
 	    -o tests/test-car-audio-arm $(LDSHLIB) -lpthread -ldl -lrt
 

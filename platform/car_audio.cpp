@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "evo_log.hpp"
+#include "played_acks.hpp"
 
 namespace evo {
 
@@ -86,6 +87,8 @@ CarAudio::CarAudio()
       mediaStream_(false),
       mediaAsked_(false) {
     pthread_mutex_init(&mu_, nullptr);
+    // The lead the music's acks give the phone, its whole window, and the message the last ack lets in.
+    media_.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
 }
 
 CarAudio::~CarAudio() {
@@ -216,6 +219,14 @@ void CarAudio::onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, c
         }
         pthread_mutex_unlock(&a->mu_);
     }
+}
+
+bool CarAudio::takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void* self) {
+    if (channel != aa::channel::kMediaAudio || !given || !taken || !perSecond) {
+        return false;
+    }
+    static_cast<CarAudio*>(self)->media_.counts(*given, *taken, *perSecond);
+    return true;
 }
 
 void CarAudio::sessionEnded() {
@@ -400,6 +411,12 @@ void CarAudio::finish(VmostPort& port) {
         port.shadow(audio::kConnectionMasterFblock, audio::kConnectionMasterInstance, false);
         shadowed_ = false;
     }
+}
+
+void CarAudio::audioButton() {
+    pthread_mutex_lock(&mu_);
+    routes_.audioButton(monoMs());
+    pthread_mutex_unlock(&mu_);
 }
 
 void CarAudio::connectionLost() {

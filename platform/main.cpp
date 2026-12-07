@@ -382,7 +382,8 @@ int main(int argc, char** argv) {
     app.session.setNavStatusCallback(evo::ServiceApp::navStatus, &app);
     if (phoneAudio) {
         // Each session asks whether the car takes the phone's sound; without the box, never: Bluetooth, as always.
-        app.session.setAudioPath(evo::CarAudio::pathQuery, evo::CarAudio::onAudio, &app.carAudio);
+        app.session.setAudioPath(evo::CarAudio::pathQuery, evo::CarAudio::onAudio, &app.carAudio,
+                                 evo::CarAudio::takenQuery);
         if (input == evo::INPUT_OFF) {
             app.carAudio.refuseStart("the iDrive controller's vMOST reader does not run (--input off)");
         }
@@ -532,11 +533,16 @@ int main(int argc, char** argv) {
                 app.video.takeFrameGaps();
             } else if (nowMs - paceMs >= 10000) {
                 const evo::FrameGapStats gaps = app.video.takeFrameGaps();
+                // With the sound box, the music's acks the car gave before playing it (core/played_acks.hpp).
+                char music[48] = "";
+                if (phoneAudio) {
+                    snprintf(music, sizeof(music), "; music: %u acked by force", app.session.takeForcedAcks());
+                }
                 ELOG("Session",
                      "in %u s: the phone's longest silence %u ms; video: %u frames, %u within %u ms of the previous "
-                     "one, %u held (longest %u ms)",
+                     "one, %u held (longest %u ms)%s",
                      (nowMs - paceMs + 500) / 1000, app.session.takeLongestSilenceMs(), gaps.frames, gaps.early,
-                     evo::kFrameGapMs, gaps.held, gaps.longestHoldMs);
+                     evo::kFrameGapMs, gaps.held, gaps.longestHoldMs, music);
                 paceMs = nowMs;
             }
         }

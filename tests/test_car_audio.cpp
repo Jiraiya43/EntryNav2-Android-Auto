@@ -4,7 +4,7 @@
 // whole of platform/car_audio.cpp with a fake vMOST port standing for the car's ConnectionMaster and a fake /proc. What
 // is checked: nothing opens before the route is the car's answer, the music plays once it is, it stops at once when
 // another source takes the route, the phone is told, a route goes back only once its output is closed, everything is
-// given back, a lost or refusing link, and the refusal lines.
+// given back, a lost or refusing link, and the refusal lines; the music acked as the car takes it, its window kept.
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -21,6 +21,7 @@
 #include "car_audio.hpp"
 #include "evo_audio_out.hpp"
 #include "evo_log.hpp"
+#include "played_acks.hpp"
 
 #define CHECK(c)                                                 \
     do {                                                         \
@@ -37,8 +38,9 @@ namespace A = evo::audio;
 void (*refuseOpens)(const char*, int);
 void (*closeDelay)(int);
 void (*xrunOnce)();
+void (*realtime)(const char*);
 long long (*count)(const char*, int);
-const int kWritten = 0, kOpens = 1, kOpenNow = 2, kRate = 3, kChannels = 4;
+const int kWritten = 0, kOpens = 1, kOpenNow = 2, kRate = 3, kChannels = 4, kUnderruns = 5;
 
 // Polls `what` for up to ms milliseconds.
 template <typename F>
@@ -167,6 +169,109 @@ void checkOutput() {
     puts(
         "PASS car audio, output: opens only with the route, plays what waited and a short tail, closes at once "
         "without it and after 1.5 s without sound");
+}
+
+// The music acked as the car plays it (core/played_acks.hpp, AASession): the output says how much of what it was given
+// left its queue, written or dropped, and its format's bytes a second; the queue keeps room for the lead and the
+// phone's whole window whatever its message size; and a phone held to them plays on the car's clock: nothing
+// dropped, the output never ran dry, never more than the lead and the window waiting.
+void checkPlayedCounts() {
+    const size_t kSecond = 48000 * 2 * 2;
+    uint32_t given = 1, taken = 1, perSecond = 0;
+    {
+        evo::EvoAudioOut out("test-counts", 1000);
+        CHECK(out.start());
+        out.format(48000, 2);
+        out.counts(given, taken, perSecond);
+        CHECK(given == 0 && taken == 0 && perSecond == kSecond);
+        const std::vector<uint8_t> part(7, 0x11);  // a frame and 3 bytes: the 3 cut off, taken at once
+        out.push(part.data(), part.size());
+        out.counts(given, taken, perSecond);
+        CHECK(given == 7 && taken == 3);
+        const std::vector<uint8_t> second = pcm(1000, 48000, 2);
+        out.push(second.data(), second.size());  // past the second that may wait: the oldest bytes dropped, taken
+        out.counts(given, taken, perSecond);
+        CHECK(given == 7 + kSecond && given - taken == kSecond);
+        out.allow(true);
+        CHECK(within(2000, [&] {
+            out.counts(given, taken, perSecond);
+            return taken == given;
+        }));
+        CHECK(out.played() == kSecond);
+        out.allow(false);  // what waits when the route goes is dropped, so is what clear() and a new format drop
+        out.push(second.data(), second.size());
+        out.clear();
+        out.push(second.data(), second.size());
+        out.format(16000, 1);
+        out.counts(given, taken, perSecond);
+        CHECK(given == 7 + 3 * kSecond && taken == given && perSecond == 32000);  // the format of the moment
+    }
+    {
+        // The room: a 400 ms lead and 11 messages of 200 ms, 2.6 s past the second that may wait, wait whole while
+        // the route is not the car's answer; one more drops the oldest.
+        evo::EvoAudioOut out("test-room", 1000);
+        out.roomFor(11, 400);
+        const std::vector<uint8_t> message = pcm(200, 48000, 2);
+        for (int i = 0; i < 13; ++i) {
+            out.push(message.data(), message.size());
+        }
+        out.counts(given, taken, perSecond);
+        CHECK(given == 13 * message.size() && taken == 0);
+        out.push(message.data(), message.size());
+        out.counts(given, taken, perSecond);
+        CHECK(taken == message.size());
+    }
+    {
+        // The service's music output keeps the lead, the phone's window and the message one more ack lets in.
+        evo::CarAudio car;
+        CHECK(!evo::CarAudio::takenQuery(aa::channel::kGuidanceAudio, &given, &taken, &perSecond, &car));  // at once
+        const std::vector<uint8_t> message = pcm(200, 48000, 2);
+        const unsigned whole = aa::PlayedAcks::kWindow + 1 + aa::PlayedAcks::kLeadMs / 200;
+        for (unsigned i = 0; i < whole; ++i) {
+            evo::CarAudio::onAudio(aa::channel::kMediaAudio, aa::AudioEvent::kData, 0, message.data(), message.size(),
+                                   &car);
+        }
+        CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
+        CHECK(given == whole * message.size() && taken == 0 && perSecond == kSecond);
+    }
+    {
+        // A phone that sends a 10 ms message whenever its window allows, acked as AASession acks them, on an output
+        // that plays on the clock, for 2 s.
+        realtime("test-window");
+        evo::EvoAudioOut out("test-window", 1000);
+        out.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
+        CHECK(out.start());
+        out.allow(true);
+        aa::PlayedAcks acks;
+        const std::vector<uint8_t> message = pcm(10, 48000, 2);
+        const size_t ahead = aa::PlayedAcks::leadBytes(kSecond) + aa::PlayedAcks::kWindow * message.size();
+        size_t sent = 0, mostWaiting = 0;
+        const uint32_t start = evo::monoMs();
+        while (evo::monoMs() - start < 2000) {
+            out.counts(given, taken, perSecond);
+            acks.due(taken, aa::PlayedAcks::leadBytes(perSecond), evo::monoMs());
+            while (acks.size() < aa::PlayedAcks::kWindow) {
+                out.push(message.data(), message.size());
+                out.counts(given, taken, perSecond);
+                acks.add(given, evo::monoMs());
+                acks.due(taken, aa::PlayedAcks::leadBytes(perSecond), evo::monoMs());
+                sent += message.size();
+            }
+            mostWaiting = std::max(mostWaiting, static_cast<size_t>(given - taken));
+            usleep(2000);
+        }
+        out.counts(given, taken, perSecond);
+        const unsigned long long played = out.played();
+        out.stop();
+        CHECK(count("test-window", kUnderruns) == 0);
+        CHECK(taken - played <= 3840);  // nothing dropped: what left the queue was written, but the chunk in hand
+        CHECK(mostWaiting <= ahead + message.size() && acks.forced() == 0);
+        CHECK(played >= kSecond * 3 / 2);                    // it played all along, after its start
+        CHECK(sent <= played + ahead + kSecond / 5 + 3840);  // held: what played, the lead, the window, ALSA's 200 ms
+    }
+    puts(
+        "PASS car audio, music acked as played: the output's counts and format, its room for the lead and the "
+        "phone's window, a phone held to them plays on the car's clock without a drop or an underrun");
 }
 
 // The car's ConnectionMaster, as far as the requests go: what is sent is recorded with the outputs open at that
@@ -541,6 +646,19 @@ void checkCarAudio() {
         CHECK(heldPort.car == std::vector<uint16_t>(1, 0x001));
         held.stop();
     }
+    // The audio knob pressed, then the music's route gone with nothing in its place: the driver switched the sound
+    // off. The phone is told at once, nothing is asked again (without the knob it would be, 2 s later, untold).
+    {
+        evo::CarAudio knob;
+        FakePort knobPort(knob);
+        musicHeld(knob, knobPort);
+        g_losses = 0;
+        knob.audioButton();
+        knobPort.table({});
+        tick(knob, knobPort);
+        CHECK(g_losses == 1);
+        knob.stop();
+    }
     // The vMOST link lost with the music playing: the output closes at once, the next sessions keep Bluetooth.
     {
         evo::CarAudio lost;
@@ -745,8 +863,10 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(&xrunOnce) = dlsym(fake, "fake_play_xrun_once");
     *reinterpret_cast<void**>(&closeDelay) = dlsym(fake, "fake_play_close_delay");
     *reinterpret_cast<void**>(&count) = dlsym(fake, "fake_play_count");
-    CHECK(refuseOpens && xrunOnce && count && closeDelay);
+    *reinterpret_cast<void**>(&realtime) = dlsym(fake, "fake_play_realtime");
+    CHECK(refuseOpens && xrunOnce && count && closeDelay && realtime);
     checkOutput();
+    checkPlayedCounts();
     // The service's lines go to a file for the time of the car's checks.
     char logPath[] = "/tmp/entry-car-audio-log-XXXXXX";
     const int logFd = mkstemp(logPath);

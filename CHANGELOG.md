@@ -12,6 +12,11 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Fixed
+
+- *Android Auto sound (experimental)*: the phone's music is acked as the car plays it instead of as it arrives, keeping the phone 400 ms ahead of the car plus a window of 32 messages (10 before, for the music only), so that the music plays on the car's clock: round trips of the Wi-Fi up to 300 ms and a stall of 400 ms are not heard. Until now the phone ran on its own clock: after a Wi-Fi stall it sent at once all it held back, and a phone whose clock runs fast filled the car's queue until its oldest sound was dropped, a skip in the music. A message the car cannot play yet (its route not granted) is acked a second after it came, so the phone slows down but never stops; with *Keep logs*, the `[Session]` line counts them. Prompts are still acked as they arrive. Tested on PC only.
+- *Android Auto sound (experimental)*: when the car drops the music's route with nothing new in its place (its sound system restarted while the phone stayed connected), the route is asked for again 2 s later, three times per session at most, instead of the music staying silent until the phone reconnects. Never over the driver: another source of any kind picked in iDrive, or the audio knob pressed in the 5 s before, still pauses the phone, as does anything new appearing before the route is asked again; nothing is then connected in its place. Tested on PC only.
+
 ## [0.13.0-rc.20] - 2026-12-06 · PC
 
 Release candidate: the black screen after the phone came back while reversing is fixed, and an

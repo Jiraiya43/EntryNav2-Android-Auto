@@ -18,6 +18,7 @@
 #include "car_location.hpp"
 #include "display_plan.hpp"
 #include "keyframe_request.hpp"
+#include "played_acks.hpp"
 #include "sdr_builder.hpp"
 
 namespace aa {
@@ -42,6 +43,10 @@ using AudioCallback = void (*)(uint8_t channel, AudioEvent event, uint32_t confi
                                void* user);
 // Asked once per session, at its service discovery: true when the car takes the phone's sound itself.
 using AudioPathQuery = bool (*)(void*);
+// Sound through Android Auto: how much of a channel's sound the car's output was given and took (played, or dropped),
+// in bytes, each count wrapping at 2^32, and the bytes a second of its format; false when the channel's messages are
+// to be acked as they come.
+using AudioTakenQuery = bool (*)(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void* user);
 
 class AASession {
 public:
@@ -57,6 +62,9 @@ public:
     // The longest time the phone sent nothing since the previous call, in milliseconds, and starts over. Any thread.
     // After 2 s of silence the head unit pings the phone, which answers at once: seconds here are a link that stalled.
     uint32_t takeLongestSilenceMs() { return longestSilenceMs_.exchange(0); }
+    // Sound through Android Auto: the music's messages acked before the car took them (a second after they came),
+    // since the previous call, and starts over. Any thread.
+    uint32_t takeForcedAcks() { return forcedAcks_.exchange(0); }
     // The phone ended this session with ByeBye (the user left Android Auto), rather than going silent or breaking the
     // connection. Read by the ended callback; reset by start().
     bool phoneSaidGoodbye() const { return goodbye_.load(); }
@@ -78,8 +86,10 @@ public:
     void setClock(MonotonicClock clock, void* user_data, int lookMs);
     // Sound through Android Auto. Without a query, or when it says no, the discovery keeps media and guidance on the
     // car's Bluetooth and the phone's audio streams only count; with its yes, the media and guidance sinks are
-    // declared and their streams go to the callback.
-    void setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data = nullptr);
+    // declared and their streams go to the callback. With `taken`, the music's messages are acked as the car plays
+    // them (core/played_acks.hpp) instead of as they come, and the phone is given a wider window for them.
+    void setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data = nullptr,
+                      AudioTakenQuery taken = nullptr);
     void setTouchForwarding(bool on) { inbox_.setTouchForwarding(on); }  // on by default; keys go either way
     // The file holding the car's model, year, side and fuel (SdrIdentity::loadVehicleFile), read at each service
     // discovery; kept as given, so it must outlive the session. None by default: the default car.
@@ -146,6 +156,8 @@ private:
     bool sendPlain(uint8_t channel, const Message& message);
     bool sendSealed(uint8_t channel, const Message& message, uint8_t flags = frame::kSealed);
     bool askPhone(uint64_t silentMs);  // our own ping to a silent phone; false: not possible yet
+    bool sendPlayedAcks();             // the music's acks due (core/played_acks.hpp); false when a send failed
+    void flushPlayedAcks();            // all of them now: the music's stream stops or starts again
     Received receive(uint8_t& channel, Message& wire, Message& plain, Message& message);
     void notePlain(uint8_t channel, const Message& message, bool beforeTls);  // a clear message: logged once
 
@@ -200,10 +212,12 @@ private:
     DriverPosition codedSide_;
     const char* codedModel_;
     AudioPathQuery audioPath_;
+    AudioTakenQuery audioTaken_;
     DisplayPlan display_;
 
     CarInbox inbox_;
     std::atomic<uint32_t> longestSilenceMs_;
+    std::atomic<uint32_t> forcedAcks_;
     std::atomic<bool> goodbye_;  // set on the session thread, read by the ended callback
     // Session thread only.
     uint64_t lastReceivedMs_;  // when the phone last sent anything, 0 before its first byte
@@ -215,6 +229,7 @@ private:
     bool audioOverAa_;  // this session's discovery declared the media and guidance sinks (sound through Android Auto)
     bool projected_;    // the last video focus sent was FOCUSED
     KeyframeRequest keyframe_;
+    PlayedAcks playedAcks_;        // the music's messages not acked yet (sound through Android Auto)
     unsigned unreadableInARow_;    // encrypted frames that did not decrypt since the last one that did
     bool sendBroken_;              // a send failed: nothing more goes out, the session ends (sendExactly)
     uint32_t mediaSessions_[256];  // per channel, the session id of its start indication, echoed in our acks

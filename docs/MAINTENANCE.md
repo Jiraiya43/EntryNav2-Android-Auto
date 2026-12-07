@@ -98,7 +98,8 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 | `build of 0x315 granted after 5230 ms, 3 ProcessingAck`, `build of 0x315 refused after 40 ms: ErrorAck 41` | The car's answer, its delay, its `ProcessingAck`s or the bytes of its error |
 | `0x315: no answer 15000 ms after the request, 2 ProcessingAck`, `0x315: vmostd never took the request` | No answer in time |
 | `0x315 took the place of 0x001`, `0x315: what it took the place of is not known (2 entertainment sources left)` | The source the music replaced |
-| `0x315 left the table: another source took it` | Another source picked in iDrive |
+| `0x315 left the table, not asked again: another source took it`, `... the audio knob was pressed`, `... asked again 3 times already`, `... no table to compare`; `0x31a left the table: another source took it` | A route gone by the driver's doing, or left gone: the phone is told |
+| `0x315 left the table, no other source in its place: asked again in 2000 ms (1 of 3)` | The car dropped the music's route |
 | `gives back 0x315: builds 0x001 again (handle 0xea01)`, `gives back 0x315: removes it (handle 0xea02, try 1 of 3)` | A route given back |
 | `rebuild of 0x001 granted after 480 ms, 0 ProcessingAck`, `removal of 0x315 refused after 30 ms: ErrorAck 41` | Its answer |
 | `0x315 gone from the table`, `0x315 still listed after giving it back`, `0x315: no table after giving it back` | The check that follows |
@@ -110,9 +111,27 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 During a session the sound never ends or delays Android Auto:
 
 - While a route is held, the ConnectionMaster's table is read every 3 s. Another source picked in iDrive (radio,
-  Bluetooth audio, USB) takes the music's route: once the route has been seen in the table, its leaving it closes the
-  output at once and tells the phone it lost the sound, so it pauses. Playing again on the phone asks for the route
-  again. A music route granted but never listed within 10 s is given back, as below.
+  Bluetooth audio, USB, or anything else) takes the music's route: once the route has been seen in the table, its
+  leaving it with a connection that was not there (of any class, CarPlay's prompt route and ours aside), or within 5 s
+  of the audio knob pressed (the sound switched off), closes the output at once and tells the phone it lost the sound,
+  so it pauses. Playing again on the phone asks for the route again. A music route granted but never listed within
+  10 s is given back, as below.
+- The music's route leaving the table with nothing new in its place is the car dropping it (its sound system
+  restarted, the engine stopped and started with the phone connected): the output closes, and the route is asked for
+  again 2 s later, three times per session at most; after that, the phone is told it lost the sound. Until it is
+  asked, every table that comes is compared the same way, the one read just before asking included: a new connection,
+  the audio knob, or no table at all leaves it gone and tells the phone. Asked again, the source it first took the
+  place of stays the one connected again at the end; left gone, nothing is connected for it, now or at the end
+  (silence is safer than overriding a driver who switched the sound off).
+- The phone's music is acked as the car plays it, not as it arrives: a message is acked once what the car's output
+  still has to take, up to the end of that message, is 400 ms or less (in bytes of the music's format). With that
+  lead, its music's window is widened to 32 messages (`max_unacked`, the music only, only with the box): ten messages
+  of 10 ms are 100 ms of music per round trip of the link, too little once round trips reach 100 ms. The phone keeps
+  the lead and its window ahead of the car and no more, and sends as fast as the car plays, whatever its own clock;
+  round trips up to 300 ms and a stall of 400 ms are not heard. A message the car cannot take yet (its route not
+  granted, its output closed) is acked a second after it came, so that the phone slows down but never stops; how many,
+  with *Keep logs*, ends the `[Session]` line (below). Prompts are acked as they arrive (their route may keep them
+  waiting); the picture as before.
 - A route refused or not answered (15 s for the music, 4 s for a prompt; each `ProcessingAck` gives the car that time
   again, 30 s at most; a request `vmostd` keeps refusing counts from its first try), or an output that does not open
   within 10 s: what was asked is given back and the session goes on. The music stops and the phone is told it lost the
@@ -142,7 +161,7 @@ and no BMW file is changed:
 |---|---|
 | Shadow registration of block `0x03` instance `0` (a copy of its messages) | When the service starts; removed when it stops |
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
-| `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts |
+| `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
 | `03.00.053` StartResultAck `[handle][previous connection]` | End: the entertainment source `0x315` took the place of, connected again |
 | `03.00.054` StartResultAck `[handle][03 15]` or `[handle][03 1A]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt; again (3 requests at most) while the table still lists it; again when a build given up is granted late |
@@ -159,9 +178,15 @@ To be checked in a car first, in this order, car parked:
 4. A call during the music: on Bluetooth as before, the music back after it.
 5. Radio picked in iDrive while the phone's music plays: the phone pauses.
 6. Car switched off with the music playing, then started without the phone: the source iDrive takes back.
-7. An iPhone on CarPlay in the same car: CarPlay unchanged.
-8. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
-   empty screen and the cluster may show no source.
+7. Engine stopped and started with the phone connected and its music playing: `0x315` asked again (the
+   `[CarAudio]` line above with *Keep logs*), the music back by itself. Then the audio knob pressed with the music
+   playing: if the car removes `0x315`, the phone pauses and nothing is asked again.
+8. The music's first sound with Android Auto on screen: Android Auto stays. Should iDrive raise its own media screen
+   when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
+   (`hmi.graphicalContext`).
+9. An iPhone on CarPlay in the same car: CarPlay unchanged.
+10. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
+    empty screen and the cluster may show no source.
 
 To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` then stop and start Android Auto.
 
@@ -279,6 +304,7 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `frames` | Pictures received from the phone |
 | `within 25 ms of the previous one` | Pictures that arrived less than 25 ms after the previous one: pictures in pairs, of which the screen only draws the second |
 | `held`, `longest` | Wireless only: pictures held until 25 ms after the previous one, and the longest wait. Always 0 over USB |
+| `music: N acked by force` | Only with the *Android Auto sound (experimental)* box: the phone's music messages acked a second after they came, before the car played them (its route not granted, its output closed). Several while the music plays: the car's output is not keeping up |
 
 ### Clearing the logs
 
