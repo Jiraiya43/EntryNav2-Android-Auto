@@ -31,6 +31,9 @@ constexpr char kPhoneAudio[] = "/var/local/data/AA/android-auto-sound";
 // of the raw one (experimental, car_mic.hpp)
 constexpr char kAssistantCarMic[] = "/var/local/data/AA/assistant-car-mic";
 constexpr char kVehicle[] = "/var/local/data/AA/vehicle";  // model= year= side= fuel=, told to the phone
+// Present: the BMW guidance is never stopped when the phone starts guiding, the phone's navigation focus is NATIVE
+// meanwhile, as in 0.13.0-rc.23 (kombi_nav.hpp; set by hand, read at each start of the phone's guidance)
+constexpr char kBmwGuidanceKeep[] = "/var/local/data/AA/bmw-guidance-keep";
 // An Android Auto picture may still be on the cluster of an F-series car (over MOST, kombi_most.hpp).
 constexpr char kKombiMostShown[] = "/var/local/data/AA/kombi-most.shown";
 // That cluster's address and the fields the BMW navigation uses on it, learned while it guides (kombi_most_layout.hpp).

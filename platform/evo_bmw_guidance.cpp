@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Asks the BMW navigation over D-Bus whether it is guiding (one read-only method call).
+// Asks the BMW navigation over D-Bus whether it is guiding, and stops its guidance (one method call each).
 #include "evo_bmw_guidance.hpp"
 
 #include <dbus/dbus.h>
@@ -13,13 +13,20 @@ namespace evo {
 namespace kombi {
 
 namespace {
-// Names, path and the "b" reply as observed on the car's session bus (traffic and introspection).
+// Names, path and the "b" reply as observed on the car's session bus (traffic and introspection). The navigation's
+// vMOST adapter reaches the same object at "local:com.bmw.navigation.guiding.Guiding:
+// com.bmw.navigation.guiding.Guiding.MainInstance"; its stopGuiding takes and returns nothing (introspection in
+// libBusinessLogicCommonAPI.so, GuidingDBusProxy::stopGuiding: member "stopGuiding", signature "").
 const char* const kDest = "com.bmw.navigation.guiding.Guiding.MainInstance";
 const char* const kPath = "/com/bmw/navigation/guiding/Guiding/MainInstance";
 const char* const kIface = "com.bmw.navigation.guiding.Guiding";
-const char* const kMember = "getGuidanceActiveAttribute";
+const char* const kGetter = "getGuidanceActiveAttribute";
+const char* const kStop = "stopGuiding";
 const char* const kSessionBus = "unix:path=/tmp/session_bus_socket";
 const int kTimeoutMs = 1500;
+// The navigation answers stopGuiding once its guidance controller has stopped (GuidingHMIAdapter::stopGuiding hands the
+// answer to it), not at once.
+const int kStopTimeoutMs = 3000;
 std::string g_bus;  // empty on the car: its session bus
 
 pthread_once_t g_threadsOnce = PTHREAD_ONCE_INIT;
@@ -69,6 +76,31 @@ bool openBus() {
     drainQueued();
     return true;
 }
+
+// One method call without arguments on the navigation's guiding object, its answer waited for: the reply, or null and
+// what happened in `why` (an error's name: the navigation's refusal, no navigation on the bus, no answer in time).
+DBusMessage* callNavigation(const char* member, int timeoutMs, std::string* why) {
+    pthread_once(&g_threadsOnce, initThreadsOnce);
+    if (!openBus()) {
+        *why = "no session bus";
+        return nullptr;
+    }
+    DBusMessage* m = dbus_message_new_method_call(kDest, kPath, kIface, member);
+    if (!m) {
+        *why = "no memory";
+        return nullptr;
+    }
+    DBusError e;
+    dbus_error_init(&e);
+    DBusMessage* r = dbus_connection_send_with_reply_and_block(g_conn, m, timeoutMs, &e);
+    dbus_message_unref(m);
+    if (!r) {
+        *why = dbus_error_is_set(&e) && e.name ? e.name : "no answer";
+    }
+    dbus_error_free(&e);
+    drainQueued();
+    return r;
+}
 }  // namespace
 
 void initBmwGuidanceThreading() {
@@ -85,20 +117,8 @@ void setGuidanceBusForTest(const char* address) {
 }
 
 int probeBmwGuidance() {
-    initBmwGuidanceThreading();
-    if (!openBus()) {
-        return -1;
-    }
-    DBusMessage* m = dbus_message_new_method_call(kDest, kPath, kIface, kMember);
-    if (!m) {
-        return -1;
-    }
-    DBusError e;
-    dbus_error_init(&e);
-    DBusMessage* r = dbus_connection_send_with_reply_and_block(g_conn, m, kTimeoutMs, &e);
-    dbus_message_unref(m);
-    dbus_error_free(&e);
-    drainQueued();
+    std::string why;
+    DBusMessage* r = callNavigation(kGetter, kTimeoutMs, &why);
     if (!r) {
         return -1;
     }
@@ -111,6 +131,16 @@ int probeBmwGuidance() {
     }
     dbus_message_unref(r);
     return result;
+}
+
+bool stopBmwGuidance(std::string* why) {
+    std::string unused;
+    DBusMessage* r = callNavigation(kStop, kStopTimeoutMs, why ? why : &unused);
+    if (!r) {
+        return false;
+    }
+    dbus_message_unref(r);
+    return true;
 }
 
 }  // namespace kombi

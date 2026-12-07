@@ -36,6 +36,7 @@ CarInbox::CarInbox()
       nightChanged_(false),
       carGuides_(false),
       guidanceChanged_(false),
+      carKept_(false),
       microphoneOpen_(false) {
     pthread_mutex_init(&mutex_, nullptr);
     // Not optional, unlike touch: keys, the microphone and the video focus all reach the session through it.
@@ -178,6 +179,14 @@ void CarInbox::postCarGuidance(bool guiding) {
     }
 }
 
+void CarInbox::postCarKeptGuidance() {
+    {
+        MutexLock lock(mutex_);
+        carKept_ = true;
+    }
+    wake();
+}
+
 void CarInbox::postLocation(const CarLocation& location) {
     bool started;
     {
@@ -232,6 +241,8 @@ void CarInbox::take(CarBatch& batch) {
     nightChanged_ = false;
     batch.guidanceChanged = guidanceChanged_;
     guidanceChanged_ = false;
+    batch.guidanceKept = carKept_;
+    carKept_ = false;
     batch.microphone.swap(microphone_);
 }
 
@@ -305,6 +316,8 @@ void CarInbox::reset() {
     keyframe_ = false;
     audioLoss_ = false;
     nightStarted_ = nightChanged_ = false;
+    // The car's guidance is kept, not its changes: they were for the last phone, a new one is told none.
+    guidanceChanged_ = carKept_ = false;
     location_.reset();
     microphoneOpen_ = false;
     microphone_.clear();

@@ -26,6 +26,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -2329,6 +2330,156 @@ std::string carGuidance() {
     return verdict;
 }
 
+// The car's answer when the phone's guidance stops its own (setCarGuidanceStop), and how often it was asked.
+std::atomic<int> g_carStops(0);
+std::atomic<bool> g_carStopsIts(true);
+bool carStopsItsGuidance(void*) {
+    ++g_carStops;
+    return g_carStopsIts;
+}
+
+// The phone's guidance stops the car's (setCarGuidanceStop), with one phone through the steps below, then a second. The
+// car is asked once per start of the phone's guidance while it guides: the phone's PROJECTED request, or its guidance
+// state turning active; never for a repeat in the same guidance (rerouting included), never without the car's
+// guidance. With the car's yes the phone gets PROJECTED, a phone told NATIVE before gets it back unrequested; with its
+// no, or once the car kept guiding through its stops, NATIVE as before. A car's guidance started after the stop took is
+// the user's: NATIVE, as before. A new phone starts afresh. Kept out of the golden. An empty verdict: passed.
+std::string carGuidanceStopped() {
+    const Bytes asks = bytes({0x00, 0x0d, 0x08, 0x02}), releases = bytes({0x00, 0x0d, 0x08, 0x01});
+    const Bytes active = bytes({0x80, 0x03, 0x08, 0x01}), inactive = bytes({0x80, 0x03, 0x08, 0x02});
+    const Bytes rerouting = bytes({0x80, 0x03, 0x08, 0x03});
+    g_carStops = 0;
+    g_carStopsIts = true;
+    aa::AASession session;
+    watch(session, true);
+    session.setCarGuidanceStop(carStopsItsGuidance, nullptr);
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0 || !session.start(pair[0])) {
+        return "no session";
+    }
+    std::vector<std::string> log;
+    Phone phone(pair[1], log);
+    phone.handshake();
+    phone.discover();
+    std::string verdict;
+    // Each step: what the phone was told so far (PROJECTED, NATIVE) and how often the car was asked.
+    struct Want {
+        const char* step;
+        unsigned projected, native;
+        int stops;
+    };
+    const auto check = [&](const Want& want) {
+        if (verdict.empty() && (focusTold(log, false) != want.projected || focusTold(log, true) != want.native ||
+                                g_carStops != want.stops)) {
+            verdict = format("%s: %u PROJECTED, %u NATIVE, %d stop(s) asked; want %u, %u, %d", want.step,
+                             focusTold(log, false), focusTold(log, true), static_cast<int>(g_carStops), want.projected,
+                             want.native, want.stops);
+        }
+    };
+    PrintedLines printed;
+    session.postCarGuidance(true);
+    phone.settle();
+    phone.send(10, kSealed, active);  // started by its state: asked, nothing to tell a phone never given a focus
+    phone.settle();
+    session.postCarKeptGuidance();
+    phone.settle();
+    check({"started by its state, then kept", 0, 0, 1});
+    phone.send(0, kSealed, asks);  // the same guidance, after the car kept its own: NATIVE
+    phone.send(10, kSealed, inactive);
+    phone.send(0, kSealed, releases);
+    phone.settle();
+    check({"kept, then the phone's guidance ends", 0, 2, 1});
+    phone.send(0, kSealed, asks);  // a start: asked, PROJECTED
+    phone.send(10, kSealed, active);
+    phone.send(10, kSealed, rerouting);
+    phone.send(10, kSealed, active);
+    phone.send(0, kSealed, asks);  // the same guidance: not asked again, still PROJECTED
+    phone.settle();
+    check({"started by its request", 2, 2, 2});
+    session.postCarGuidance(false);  // the stop took: nothing to tell
+    phone.settle();
+    session.postCarGuidance(true);  // the user starts a car's route over the phone's: NATIVE, as before
+    phone.settle();
+    phone.send(0, kSealed, asks);
+    phone.settle();
+    check({"a car's guidance started after the stop", 2, 4, 2});
+    phone.send(10, kSealed, inactive);
+    phone.send(10, kSealed, active);  // a new start, by its state: asked, PROJECTED back unrequested
+    phone.settle();
+    check({"a phone told NATIVE starts again", 3, 4, 3});
+    session.postCarKeptGuidance();  // kept through the stops: NATIVE once, unrequested
+    phone.settle();
+    session.postCarKeptGuidance();
+    phone.settle();
+    phone.send(0, kSealed, asks);
+    phone.settle();
+    check({"kept", 3, 6, 3});
+    g_carStopsIts = false;  // the car's no (its keep file): NATIVE, as before
+    phone.send(0, kSealed, releases);
+    phone.send(0, kSealed, asks);
+    phone.settle();
+    check({"the car's no", 3, 8, 4});
+    g_carStopsIts = true;
+    session.postCarGuidance(false);  // no car's guidance: never asked
+    phone.send(0, kSealed, releases);
+    phone.send(0, kSealed, asks);
+    phone.send(10, kSealed, inactive);
+    phone.send(10, kSealed, active);
+    phone.settle();
+    check({"without the car's guidance", 5, 8, 4});
+    session.postCarGuidance(true);  // the phone holds PROJECTED: NATIVE, as before
+    phone.send(10, kSealed, inactive);
+    phone.send(10, kSealed, active);  // a start: asked, PROJECTED back; the phone leaves with the stop under way
+    phone.settle();
+    check({"leaving while the car stops its guidance", 6, 9, 5});
+    const bool caught = printed.caught();
+    const std::string text = printed.text();
+    const unsigned asked = occurrences(text, "NavigationFocusResponse(PROJECTED, the car's navigation stops guiding");
+    const unsigned back = occurrences(text, "the car's navigation stops guiding for it: navigation focus PROJECTED");
+    const unsigned kept = occurrences(text, "the car's navigation kept guiding: navigation focus NATIVE, told");
+    if (verdict.empty() && (!caught || asked != 2 || back != 2 || kept != 1)) {
+        verdict = format(
+            "the session's log: %u, %u and %u line(s) for the answers, the focus back and the car kept; "
+            "want 2, 2 and 1",
+            asked, back, kept);
+    }
+    phone.leave();
+    if (verdict.empty() && !waitEnded(session)) {
+        verdict = "the session did not end";
+    }
+    close(pair[1]);
+    // A new phone starts afresh: nothing of the last one's guidance or of the stop for it, nor of what the car posted
+    // between the two phones (a change of its guidance, a guidance kept).
+    session.postCarGuidance(false);
+    session.postCarGuidance(true);
+    session.postCarKeptGuidance();
+    int next[2];
+    if (verdict.empty() && (socketpair(AF_UNIX, SOCK_STREAM, 0, next) != 0 || !session.start(next[0]))) {
+        verdict = "second phone: no session";
+    } else if (verdict.empty()) {
+        std::vector<std::string> secondLog;
+        Phone second(next[1], secondLog);
+        second.handshake();
+        second.discover();
+        second.send(0, kSealed, bytes({0x00, 0x0d}));  // no type: no start, no stop under way: NATIVE
+        second.send(0, kSealed, asks);                 // its first start: asked, PROJECTED
+        second.settle();
+        session.postAudioLoss();  // another turn of car input
+        second.settle();
+        if (focusTold(secondLog, false) != 1 || focusTold(secondLog, true) != 1 || g_carStops != 6) {
+            verdict = format("second phone: %u PROJECTED, %u NATIVE, %d stop(s) asked; want 1, 1, 6",
+                             focusTold(secondLog, false), focusTold(secondLog, true), static_cast<int>(g_carStops));
+        }
+        second.leave();
+        if (verdict.empty() && !waitEnded(session)) {
+            verdict = "second phone: the session did not end";
+        }
+        close(next[1]);
+    }
+    session.stop();
+    return verdict;
+}
+
 void timedOut(int) {
     static const char msg[] = "FAIL test-session-phone: no progress\n";
     ssize_t w = write(2, msg, sizeof(msg) - 1);
@@ -2423,6 +2574,8 @@ int main(int argc, char** argv) {
     const std::string musicAcks = writing ? std::string() : musicAckedAsPlayed();
     takeEvents();
     const std::string guidance = writing ? std::string() : carGuidance();
+    takeEvents();
+    const std::string guidanceStopped = writing ? std::string() : carGuidanceStopped();
     takeEvents();
     const std::string fuel = writing ? std::string() : carFuelAsked();
     takeEvents();
@@ -2555,5 +2708,12 @@ int main(int argc, char** argv) {
     puts(
         "PASS session, the car's own guidance: navigation focus NATIVE while it guides, told once to a phone holding "
         "it, PROJECTED otherwise and after");
+    if (!guidanceStopped.empty()) {
+        printf("FAIL session, the car's guidance stopped for the phone's: %s\n", guidanceStopped.c_str());
+        return 1;
+    }
+    puts(
+        "PASS session, the car's guidance stopped for the phone's: asked once per start of the phone's guidance while "
+        "it guides, PROJECTED with its yes, NATIVE with its no or once it kept guiding");
     return 0;
 }

@@ -49,6 +49,9 @@ using AudioPathQuery = bool (*)(void*);
 using AudioTakenQuery = bool (*)(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void* user);
 // Asked at each service discovery, on the session thread: true and the fuel when the car told which it runs on.
 using CarFuelQuery = bool (*)(FuelType* fuel, void* user);
+// The phone starts guiding while the car's own navigation guides: true when the car stops its guidance for the phone's
+// (asked, not done yet), false when it keeps it. On the session thread; must not block.
+using CarGuidanceStop = bool (*)(void* user);
 
 class AASession {
 public:
@@ -114,6 +117,14 @@ public:
         carFuel_.fn = query;
         carFuel_.user = user_data;
     }
+    // One guidance at a time the phone's way, as iDrive stops its own for CarPlay: asked once each time the phone
+    // starts guiding (it asks the navigation focus PROJECTED, or its guidance state turns active) while the car's own
+    // navigation guides. With the car's yes, the phone gets PROJECTED; without a stop, or with its no, NATIVE as before
+    // (postCarGuidance).
+    void setCarGuidanceStop(CarGuidanceStop stop, void* user_data) {
+        carStop_.fn = stop;
+        carStop_.user = user_data;
+    }
 
     // Car input for the phone, from any thread: queued, then sent by the session thread.
     void postTouchEvent(const TouchEventOut& ev);
@@ -128,8 +139,12 @@ public:
     // The car's own navigation guides (true) or not, kept across sessions: one guidance at a time. While it guides,
     // the phone's navigation focus requests are answered NATIVE, and a phone given the focus in this session is told
     // NATIVE once, unrequested; once it stops, the phone's next request is answered PROJECTED again. Never posted:
-    // every request answered PROJECTED.
+    // every request answered PROJECTED. A phone that starts guiding meanwhile may stop it (setCarGuidanceStop).
     void postCarGuidance(bool guiding);
+    // The car's own navigation kept guiding through the stops asked for the phone's (setCarGuidanceStop): as when it
+    // starts guiding, a phone holding the focus is told NATIVE once, unrequested, and its requests get NATIVE until its
+    // guidance ends. Any thread.
+    void postCarKeptGuidance();
     // The car's latest fix (monotonic capture time); an invalid one when the car's feed expired.
     void postCarLocation(const CarLocation& location);
     // Car microphone PCM, 16 kHz mono S16LE: sent while the phone keeps the microphone open, dropped otherwise.
@@ -181,7 +196,11 @@ private:
     bool sendSensorEvent(uint32_t type);
     bool sendVideoFocus(bool projected, bool unrequested);
     bool sendNavigationFocus(bool projected);
-    void onCarGuidance();  // the car's own navigation started or stopped guiding
+    void onCarGuidance();      // the car's own navigation started or stopped guiding
+    void onCarKeptGuidance();  // it kept guiding through the stops asked for the phone's
+    // The phone's guidance starts or ends (its focus requests, its guidance state): true when a start just had the car
+    // stop its own guidance.
+    bool onPhoneGuidance(bool guides);
     void askKeyframe();
 
     // One handler per route (aa_channels.cpp); dispatch() is false when the session must end.
@@ -227,6 +246,7 @@ private:
     DriverPosition codedSide_;
     const char* codedModel_;
     Callback<CarFuelQuery> carFuel_;
+    Callback<CarGuidanceStop> carStop_;
     AudioPathQuery audioPath_;
     AudioTakenQuery audioTaken_;
     DisplayPlan display_;
@@ -246,6 +266,8 @@ private:
     bool projected_;    // the last video focus sent was FOCUSED
     // The last navigation focus told to the phone in this session (focus::kNavigation*), 0 before any.
     uint32_t navigationFocus_;
+    bool phoneGuides_;  // the phone's guidance, as its navigation focus requests and guidance state say
+    bool carYields_;    // the car stops its own guidance for this guidance of the phone's: the phone keeps PROJECTED
     KeyframeRequest keyframe_;
     PlayedAcks playedAcks_;        // the music's messages not acked yet (sound through Android Auto)
     unsigned unreadableInARow_;    // encrypted frames that did not decrypt since the last one that did

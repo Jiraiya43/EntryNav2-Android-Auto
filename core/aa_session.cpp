@@ -96,6 +96,8 @@ AASession::AASession()
       audioOverAa_(false),
       projected_(false),
       navigationFocus_(0),
+      phoneGuides_(false),
+      carYields_(false),
       unreadableInARow_(0),
       sendBroken_(false),
       mediaMessages_(0),
@@ -199,6 +201,10 @@ void AASession::postCarGuidance(bool guiding) {
     inbox_.postCarGuidance(guiding);
 }
 
+void AASession::postCarKeptGuidance() {
+    inbox_.postCarKeptGuidance();
+}
+
 void AASession::postCarLocation(const CarLocation& location) {
     inbox_.postLocation(location);
 }
@@ -289,6 +295,8 @@ bool AASession::start(int client_fd) {
     audioOverAa_ = false;
     projected_ = false;
     navigationFocus_ = 0;
+    phoneGuides_ = false;
+    carYields_ = false;
     keyframe_.reset();
     playedAcks_.reset();
     unreadableInARow_ = 0;
@@ -784,6 +792,9 @@ void AASession::sendCarInput() {
     if (batch.guidanceChanged) {
         onCarGuidance();
     }
+    if (batch.guidanceKept) {
+        onCarKeptGuidance();
+    }
     if (batch.keyframe) {
         askKeyframe();
     }
@@ -877,8 +888,10 @@ bool AASession::sendNavigationFocus(bool projected) {
 // One guidance at a time, as iDrive keeps it with CarPlay: it tells the iPhone when its own navigation starts or stops
 // guiding. A phone given the navigation focus in this session is told NATIVE at once, unrequested; the end sends
 // nothing, the phone's next request gets PROJECTED. One line when the phone's focus changes for it, none otherwise.
+// Any change ends a stop asked for the phone's guidance: the car's stopped, or one that started since is the user's.
 void AASession::onCarGuidance() {
     const bool guides = inbox_.carGuides();
+    carYields_ = false;
     const uint32_t held = guides ? focus::kNavigationProjected : focus::kNavigationNative;
     if (navigationFocus_ != held) {
         return;
@@ -888,6 +901,34 @@ void AASession::onCarGuidance() {
            !guides ? "PROJECTED again at the phone's next request"
            : sent  ? "NATIVE, told to the phone unrequested"
                    : "NATIVE, SEND FAILED");
+}
+
+// The car kept its guidance through the stops: one guidance at a time as before, the phone told NATIVE once if it holds
+// the focus. Not asked again before the phone's next start. A yield lasts only while the car guides: any change of its
+// guidance ends it first (sendCarInput takes the change before this).
+void AASession::onCarKeptGuidance() {
+    if (!carYields_) {
+        return;
+    }
+    carYields_ = false;
+    if (navigationFocus_ != focus::kNavigationProjected) {
+        return;
+    }
+    const bool sent = sendNavigationFocus(false);
+    printf("[AASession] the car's navigation kept guiding: navigation focus %s\n",
+           sent ? "NATIVE, told to the phone unrequested" : "NATIVE, SEND FAILED");
+}
+
+// As iDrive stops its own guidance when the iPhone takes turn-by-turn (HmiMain3D CHmiCarPlayService::onModesChanged):
+// a start of the phone's guidance while the car's navigation guides asks the car, once per start. Rerouting is no
+// start; the end of the phone's guidance (its state inactive, or its focus given back) makes the next one a start.
+bool AASession::onPhoneGuidance(bool guides) {
+    if (guides == phoneGuides_) {
+        return false;
+    }
+    phoneGuides_ = guides;
+    carYields_ = guides && inbox_.carGuides() && carStop_.fn && carStop_.fn(carStop_.user);
+    return carYields_;
 }
 
 // A lost frame leaves the picture broken until the phone's next keyframe: the focus is taken away and given back at

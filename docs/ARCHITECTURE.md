@@ -28,13 +28,13 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 
 | File | Role |
 |---|---|
-| `aa_session` | Android Auto session: life cycle, threads, timeouts; routes each message to its channel |
+| `aa_session` | Android Auto session: life cycle, threads, timeouts; routes each message to its channel; asks the car to stop its own guidance once per start of the phone's (one guidance at a time) |
 | `aa_channels.cpp` | One handler per channel: video, audio, input, sensors, microphone, navigation |
 | `aa_protocol.hpp` | The protocol's channels, message types and flags, named |
 | `aa_frame` | Splitting and reassembly of frames, bounded against hostile lengths |
 | `aa_messages` | Building the messages sent to the phone |
 | `aa_tls` | TLS encryption of the session (OpenSSL), objects owned through RAII |
-| `aa_input.hpp`, `car_inbox` | The car's touch events and keys, queue towards the session; whether the car's own navigation guides, for the phone's navigation focus (`NATIVE` meanwhile) |
+| `aa_input.hpp`, `car_inbox` | The car's touch events and keys, queue towards the session; whether the car's own navigation guides, for the phone's navigation focus (`NATIVE` meanwhile, unless stopped for the phone's guidance), and whether it kept guiding through those stops |
 | `pb.hpp` | Writing protobuf messages, bounded reading of what the phone sends |
 | `tcp_server` | Waiting for the phone's connection on the car's Wi-Fi |
 | `wireless_setup` | Bluetooth exchange that gives the Wi-Fi to the phone |
@@ -90,7 +90,8 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `phone_audio_recall.hpp` | The phone's Bluetooth calls and audio asked again of the stack during a wireless session when they dropped on their own (15 s after, every 30 s, every 2 minutes after 5 minutes), or when the phone whose Bluetooth was turned off comes back; nothing outside a session, nor for only one of the two closed by the phone or a drop the car wanted (tested on PC) |
 | `evo_elf.hpp` | Symbols exported by a library of the car, read from its file |
 | `evo_control`, `control_address.hpp` | Commands from the app to the service, through a Unix socket with an abstract name (neither a file nor a network port) |
-| `kombi_nav` | Guidance service towards the cluster and the head-up display: threads, `kombi-off` setting, emergency cancel |
+| `kombi_nav` | Guidance service towards the cluster and the head-up display: threads, `kombi-off` setting, emergency cancel; the BMW navigation's watch, which also stops its guidance for the phone's (`bmw-guidance-keep` setting) |
+| `bmw_guidance_stop.hpp` | When the BMW guidance is stopped for the phone's, as iDrive stops it for CarPlay: on a reading just before that it guides, once per start of the phone's guidance, one more 5 s later if it still guides, then left guiding until it ends (pure, tested on PC) |
 | `kombi_phone` | Reading Android Auto's navigation messages |
 | `kombi_guide` | Guidance machine: maneuver, distance, lanes, street, approach |
 | `kombi_display`, `kombi_graph` | The cluster's codes and tables, drawing of maneuvers and lanes |
@@ -98,7 +99,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `kombi_most` | Next maneuver on the F-series cluster, over MOST (`HUD_Terminal` block, `0x82`), through the controller reader's vMOST connection; only without an Ethernet cluster (tested on PC) |
 | `kombi_most_layout` | Fields of that cluster learned by listening to the BMW navigation during guidance (pictures, frame, texts sorted without being kept), and their `kombi-most-layout` file (tested on PC) |
 | `kombi_offer` | Port of the guidance service as the cluster announces it (SOME/IP discovery, port 30490), read through a read-only copy as for touch; without an announcement, the G20's 30502 (tested on PC) |
-| `evo_bmw_guidance` | Detection of BMW navigation under way, which keeps priority: the cluster arrows give way, the phone's navigation focus is the car's and iDrive's map key stays with iDrive (one guidance at a time, as iDrive keeps it with CarPlay) |
+| `evo_bmw_guidance` | Detection of BMW navigation under way, which keeps priority: the cluster arrows give way, the phone's navigation focus is the car's and iDrive's map key stays with iDrive (one guidance at a time, as iDrive keeps it with CarPlay); its stop when the phone starts guiding, the D-Bus call `stopGuiding` the navigation itself makes of iDrive's MOST `StopGuidance` |
 
 ## `hmiapp/`: the iDrive app
 

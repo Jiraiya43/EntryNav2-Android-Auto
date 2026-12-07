@@ -16,6 +16,8 @@
 //     same; otherwise the link is tried again 30 s after the failed send ended.
 //   - The BMW navigation wins: while it guides (the probe given to start(), a read-only D-Bus getter), the arrows stop
 //     writing without a cancel, and come back when it ends.
+//   - Except over the phone's own guidance: when the phone starts guiding, the watch stops the BMW guidance (the stop
+//     given to start(), bmw_guidance_stop.hpp), as iDrive stops it for CarPlay, unless the keep file is there.
 //   - The marker file says an arrow may be up; it survives a SIGKILL, and the next start sends the cancel again.
 //   - The F-series cluster over MOST (kombi_most.hpp), once attached, is told when the Ethernet KOMBI took an arrow
 //     (it then stays alone) and whether the BMW navigation guides. Once its guidance fields answered, with nothing
@@ -30,6 +32,7 @@
 
 #include <string>
 
+#include "bmw_guidance_stop.hpp"
 #include "kombi_client.hpp"
 #include "kombi_graph.hpp"
 #include "kombi_guide.hpp"
@@ -48,6 +51,8 @@ struct ArrowsConfig {
     std::string offFile;         // present: the arrows are off
     std::string markerFile;      // present: an arrow may be up
     std::string singleFile;      // present at construction: only the next maneuver's graph
+    std::string bmwKeepFile;     // present: the BMW guidance is never stopped for the phone's
+    double bmwStopCheckS;        // after a stop, how long the BMW navigation may still guide before the next one
     GuideSettings guide;
     ArrowsConfig();
 };
@@ -58,6 +63,8 @@ class Arrows {
 public:
     // 1: the BMW navigation guides (the arrows give way), 0: it doesn't, -1: unknown (the arrows stay).
     using BmwProbe = int (*)();
+    // Stops the BMW guidance, on the watch's thread: true when the navigation answered, else why not.
+    using BmwStop = bool (*)(std::string* why);
 
     explicit Arrows(const ArrowsConfig& config = ArrowsConfig());
     ~Arrows();
@@ -66,8 +73,9 @@ public:
     void attachMost(MostHud* most) { most_ = most; }
     // The cluster's announcements of its guidance port; before start(). Without them, the configured port.
     void attachOffers(OfferSource* offers) { offers_ = offers; }
-    // Starts the worker, idle while the setting is off. probe: null never gives way. Once, from main().
-    void start(BmwProbe probe = nullptr);
+    // Starts the worker, idle while the setting is off. probe: null never gives way. stop: null never stops the BMW
+    // guidance; without a probe it is never stopped either. Once, from main().
+    void start(BmwProbe probe = nullptr, BmwStop stop = nullptr);
     // Stops the threads and clears the arrow, one quick attempt. Safe to call twice.
     void stop();
 
@@ -83,6 +91,13 @@ public:
     // The BMW navigation guides, as the watch last read it (every 2 s): false when unknown, or without a probe. Any
     // thread; the service also leaves the phone's navigation focus and iDrive's map key to iDrive meanwhile.
     bool bmwGuiding();
+    // The phone starts guiding while the BMW navigation guides: the watch stops the BMW guidance, as iDrive stops it
+    // for CarPlay (bmw_guidance_stop.hpp: once, a second time if it still guides, never without a BMW guidance). Any
+    // thread, never blocks. False when it stays: the keep file is there, no stop or no watch was given, or the
+    // navigation kept its guidance through the last stops.
+    bool stopBmwGuidance();
+    // True once after the BMW navigation kept its guidance through the stops: the phone is told so. Any thread.
+    bool takeBmwKept();
 
 private:
     class Output : public GuideOutput {
@@ -98,8 +113,10 @@ private:
     static void* workerMain(void* self);
     static void* watchMain(void* self);
     static bool quitting(void* self);
+    static bool watchWakes(void* self);  // quitting, or a stop of the BMW guidance wanted or due to be checked
     void work();
     void watchBmwGuidance();
+    void sendBmwStop();
     void tick(double now);
     void markArrow(bool up, bool force = false);
     std::string resolvePort();
@@ -143,6 +160,9 @@ private:
     bool bmwGuiding_;
     bool watching_;
     pthread_t watcher_;
+    BmwStop stop_;  // set while the watch runs with a stop
+    BmwGuidanceStop bmwStop_;
+    bool bmwKept_;  // the navigation kept its guidance through the stops, not taken yet
 };
 
 }  // namespace kombi

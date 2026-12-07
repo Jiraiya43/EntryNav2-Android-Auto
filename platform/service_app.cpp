@@ -480,6 +480,12 @@ void ServiceApp::navStatus(uint16_t msgId, const uint8_t* body, size_t len, void
     evo::kombi::MostHud::onNavStatus(msgId, body, len, &a->kombiMost);  // F-series cluster over MOST
 }
 
+// The phone starts guiding while the BMW navigation guides (session thread, never blocks): the BMW guidance is stopped
+// for it by the arrows' watch, as iDrive stops it for CarPlay, unless the bmw-guidance-keep file is there.
+bool ServiceApp::bmwGuidanceStop(void* user) {
+    return static_cast<ServiceApp*>(user)->kombi.stopBmwGuidance();
+}
+
 void ServiceApp::audioLoss(void* user) {
     static_cast<ServiceApp*>(user)->session.postAudioLoss();
 }

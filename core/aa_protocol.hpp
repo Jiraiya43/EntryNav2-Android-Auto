@@ -143,6 +143,12 @@ const uint32_t kNavigationNative = 1;     // the car's own navigation guides
 const uint32_t kNavigationProjected = 2;  // the phone's guidance
 }  // namespace focus
 
+// The phone's guidance state (msg::kGuidanceState, field 1); 3, rerouting, is still a guidance.
+namespace guidance {
+const uint32_t kActive = 1;
+const uint32_t kInactive = 2;
+}  // namespace guidance
+
 // Sound through Android Auto: what the phone does on one of its audio streams, channel 8 (guidance, speech) or 9
 // (media). kStart comes with the index of the configuration the phone chose among those the discovery offers, kData
 // with s16le PCM (its timestamp removed), kStop with nothing.

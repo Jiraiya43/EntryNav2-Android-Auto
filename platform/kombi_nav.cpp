@@ -23,6 +23,9 @@ const char* const kTag = "KombiNav";
 const double kTickS = 0.25;
 const double kSettingEveryS = 1.0;  // how often the off file is looked at
 const double kWatchEveryS = 2.0;    // how often the BMW navigation is asked
+// The navigation answers a stop once its guidance controller has stopped, so the next read should find no guidance:
+// still guiding this long after the stop, it gets one more.
+const double kBmwStopCheckS = 5.0;
 const useconds_t kSliceUs = 50000;  // sleeps are cut in slices, so stop() is quick
 const double kRetryLinkS = 30.0;
 const int kLinkTries = 5;              // failed sends in a row without ever drawing: no KOMBI there
@@ -49,7 +52,9 @@ ArrowsConfig::ArrowsConfig()
       handle(0xC8),
       offFile(evo::contract::kKombiOff),
       markerFile(evo::contract::kKombiShown),
-      singleFile(evo::contract::kKombiSingle) {}
+      singleFile(evo::contract::kKombiSingle),
+      bmwKeepFile(evo::contract::kBmwGuidanceKeep),
+      bmwStopCheckS(kBmwStopCheckS) {}
 
 SendOutcome Arrows::Output::send(const std::vector<Request>& requests, std::string* why) {
     return arrows_.link_.send(requests, why);
@@ -85,7 +90,10 @@ Arrows::Arrows(const ArrowsConfig& config)
       offers_(nullptr),
       port_(config_.clusterPort),
       bmwGuiding_(false),
-      watching_(false) {
+      watching_(false),
+      stop_(nullptr),
+      bmwStop_(config_.bmwStopCheckS),
+      bmwKept_(false) {
     pthread_mutex_init(&mu_, nullptr);
     pthread_mutex_init(&watchMu_, nullptr);
 }
@@ -107,6 +115,24 @@ bool Arrows::bmwGuiding() {
     return guiding;
 }
 
+bool Arrows::stopBmwGuidance() {
+    if (access(config_.bmwKeepFile.c_str(), F_OK) == 0) {
+        return false;
+    }
+    pthread_mutex_lock(&watchMu_);
+    const bool stops = stop_ && bmwStop_.want();
+    pthread_mutex_unlock(&watchMu_);
+    return stops;
+}
+
+bool Arrows::takeBmwKept() {
+    pthread_mutex_lock(&watchMu_);
+    const bool kept = bmwKept_;
+    bmwKept_ = false;
+    pthread_mutex_unlock(&watchMu_);
+    return kept;
+}
+
 bool Arrows::quitting(void* self) {
     Arrows* a = static_cast<Arrows*>(self);
     pthread_mutex_lock(&a->mu_);
@@ -115,7 +141,15 @@ bool Arrows::quitting(void* self) {
     return quit;
 }
 
-void Arrows::start(BmwProbe probe) {
+bool Arrows::watchWakes(void* self) {
+    Arrows* a = static_cast<Arrows*>(self);
+    pthread_mutex_lock(&a->watchMu_);
+    const bool due = a->bmwStop_.dueIn(upSec()) == 0;
+    pthread_mutex_unlock(&a->watchMu_);
+    return due || quitting(self);
+}
+
+void Arrows::start(BmwProbe probe, BmwStop stop) {
     if (started_) {
         return;
     }
@@ -128,10 +162,16 @@ void Arrows::start(BmwProbe probe) {
     }
     started_ = true;
     if (probe_) {
+        pthread_mutex_lock(&watchMu_);
+        stop_ = stop;  // before the watch starts: its thread then reads it without the lock
+        pthread_mutex_unlock(&watchMu_);
         if (pthread_create(&watcher_, nullptr, &Arrows::watchMain, this) == 0) {
             watching_ = true;
         } else {
             ELOG(kTag, "cannot start the BMW guidance watch: no yield");
+            pthread_mutex_lock(&watchMu_);
+            stop_ = nullptr;
+            pthread_mutex_unlock(&watchMu_);
         }
     }
 }
@@ -146,6 +186,9 @@ void Arrows::stop() {
     if (watching_) {
         pthread_join(watcher_, nullptr);
         watching_ = false;
+        pthread_mutex_lock(&watchMu_);
+        stop_ = nullptr;
+        pthread_mutex_unlock(&watchMu_);
     }
     pthread_join(worker_, nullptr);
     started_ = false;
@@ -156,7 +199,8 @@ void* Arrows::watchMain(void* self) {
     return nullptr;
 }
 
-// A thread of its own: the probe may block on D-Bus, the worker must not.
+// A thread of its own: the probe and the stop may block on D-Bus, the worker must not. Every 2 s, sooner when a stop of
+// the BMW guidance is wanted or due to be checked: each stop is sent on a state read just before, as iDrive's.
 void Arrows::watchBmwGuidance() {
     int last = -2;
     while (!quitting(this)) {
@@ -170,12 +214,32 @@ void Arrows::watchBmwGuidance() {
         }
         pthread_mutex_lock(&watchMu_);
         bmwGuiding_ = state == 1;
+        const BmwGuidanceStop::Step step = bmwStop_.next(upSec(), state);
+        bmwKept_ = bmwKept_ || step == BmwGuidanceStop::kKept;
         pthread_mutex_unlock(&watchMu_);
         if (most_) {
             most_->setBmwGuiding(state == 1);
         }
-        doze(kWatchEveryS, &Arrows::quitting, this);
+        if (step == BmwGuidanceStop::kSend) {
+            sendBmwStop();
+        } else if (step == BmwGuidanceStop::kKept) {
+            ELOG(kTag, "BMW navigation still guides %g s after stop %u of %u: left guiding, the phone told so",
+                 config_.bmwStopCheckS, BmwGuidanceStop::kMaxStops, BmwGuidanceStop::kMaxStops);
+        }
+        doze(kWatchEveryS, &Arrows::watchWakes, this);
     }
+}
+
+// One stop of the BMW guidance for the phone's, and one line with what the navigation said.
+void Arrows::sendBmwStop() {
+    std::string why;
+    const bool answered = stop_(&why);
+    pthread_mutex_lock(&watchMu_);
+    bmwStop_.sent(upSec());
+    const unsigned sent = bmwStop_.sentCount();
+    pthread_mutex_unlock(&watchMu_);
+    ELOG(kTag, "BMW guidance stop %u of %u for the phone's guidance: %s%s", sent, BmwGuidanceStop::kMaxStops,
+         answered ? "the navigation answered" : "no answer from the navigation, ", answered ? "" : why.c_str());
 }
 
 void Arrows::onNavStatus(uint16_t id, const uint8_t* body, size_t size, void* arrows) {

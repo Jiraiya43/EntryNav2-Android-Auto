@@ -35,6 +35,7 @@ struct CarBatch {
     bool audioLoss;        // the car took the sound back since the last turn (sound through Android Auto)
     bool nightChanged;     // the phone started night mode and the car changed since the last event
     bool guidanceChanged;  // the car's own navigation started or stopped guiding since the last turn
+    bool guidanceKept;     // it kept guiding through the stops asked for the phone's guidance
     std::vector<std::vector<uint8_t>> microphone;
 };
 
@@ -59,6 +60,8 @@ public:
     void postNight(bool night);  // kept across sessions
     // The car's own navigation guides or not: kept across sessions, the session woken on a change only.
     void postCarGuidance(bool guiding);
+    // It kept guiding through the stops asked for the phone's guidance: for this session only.
+    void postCarKeptGuidance();
     void postLocation(const CarLocation& location);
     void postMicrophone(const uint8_t* pcm, size_t size);
 
@@ -100,7 +103,7 @@ private:
     bool audioLoss_;
     int night_;
     bool nightStarted_, nightChanged_;
-    bool carGuides_, guidanceChanged_;
+    bool carGuides_, guidanceChanged_, carKept_;
     LocationFeed location_;
     bool microphoneOpen_;
     std::vector<std::vector<uint8_t>> microphone_;

@@ -387,6 +387,7 @@ int main(int argc, char** argv) {
     }
     app.mic.start(evo::ServiceApp::micData, &app);  // optional: without it the Assistant just hears nothing
     app.session.setNavStatusCallback(evo::ServiceApp::navStatus, &app);
+    app.session.setCarGuidanceStop(evo::ServiceApp::bmwGuidanceStop, &app);  // the phone's guidance stops the BMW's
     if (phoneAudio) {
         // Each session asks whether the car takes the phone's sound; without the box, never: Bluetooth, as always.
         app.session.setAudioPath(evo::CarAudio::pathQuery, evo::CarAudio::onAudio, &app.carAudio,
@@ -398,7 +399,9 @@ int main(int argc, char** argv) {
     app.kombi.attachMost(&app.kombiMost);  // F-series: the cluster's MOST fields, through the controller reader
     app.kombiOffers.open();                // the KOMBI's port as it announces it; unreadable: the G20's 30502
     app.kombi.attachOffers(&app.kombiOffers);
-    app.kombi.start(evo::kombi::probeBmwGuidance);  // HUD/cluster arrows; the BMW navigation always wins
+    // HUD/cluster arrows; the BMW navigation wins over them, and its guidance stops for the phone's
+    // (bmw-guidance-keep).
+    app.kombi.start(evo::kombi::probeBmwGuidance, evo::kombi::stopBmwGuidance);
     evo::CarGpsReader carGps;
     evo::CarGpsFeed gpsFeed;
     gpsFeed.keepLogs(logsKept);  // the wheel speed's changes, one line each
@@ -538,10 +541,14 @@ int main(int argc, char** argv) {
             app.session.postVideoFocus(turn.focusMsg == 1);
         }
         // One guidance at a time, as iDrive keeps it with CarPlay: while the BMW navigation guides (the arrows' watch),
-        // the phone's navigation focus is the car's and iDrive's map key stays with iDrive.
+        // the phone's navigation focus is the car's and iDrive's map key stays with iDrive. A BMW guidance stopped for
+        // the phone's ends there too: the key goes back to the phone, as iDrive's goes back to CarPlay's maps.
         const bool bmwGuides = app.kombi.bmwGuiding();
         knob.setMapToIdrive(bmwGuides);
         app.session.postCarGuidance(bmwGuides);
+        if (app.kombi.takeBmwKept()) {
+            app.session.postCarKeptGuidance();
+        }
         app.wifiLink.turn(evo::monoMs(), turn.active);
         if (logsKept) {
             // Wireless or USB: how long the phone went without sending anything. It pings and reports its media

@@ -89,7 +89,8 @@ public:
     static void micRequest(bool open, void* user);
     static void micData(const uint8_t* pcm, size_t len, void* user);
     static void navStatus(uint16_t msgId, const uint8_t* body, size_t len, void* user);
-    static void audioLoss(void* user);  // sound through Android Auto: the car took the sound back (vMOST thread)
+    static bool bmwGuidanceStop(void* user);  // the phone starts guiding while the BMW navigation guides
+    static void audioLoss(void* user);        // sound through Android Auto: the car took the sound back (vMOST thread)
     static void ended(void* user);
     static void connected(int fd, void* user);
     static void* wireless(void* user);  // thread: runWirelessLoop, then the failure the main loop sees

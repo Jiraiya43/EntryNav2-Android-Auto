@@ -12,6 +12,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Added
+
+- One guidance at a time, the phone's way too: when the phone starts guiding while the BMW navigation guides, the BMW guidance is stopped, as iDrive stops it when the iPhone starts guiding on CarPlay, and the phone keeps the navigation focus; iDrive's map key then opens Android Auto's navigation again. The stop is the D-Bus call `stopGuiding` the BMW navigation itself makes of iDrive's MOST `StopGuidance`: nothing is sent on the car's MOST network. Once per start of the phone's guidance, one more if the BMW navigation still guides 5 s later, then it is left guiding and the phone is told so. The `bmw-guidance-keep` file keeps the BMW guidance, as in 0.13.0-rc.23 ([maintenance](docs/MAINTENANCE.md#one-guidance-at-a-time)). Tested on PC only.
+
 ## [0.13.0-rc.23] - 2026-12-07 · PC
 
 Release candidate: what BMW's CarPlay reads from the car, now for Android Auto too. The car's wheel speed

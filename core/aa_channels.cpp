@@ -222,13 +222,21 @@ void AASession::onAudioFocus(const Message& message) {
 
 // Maps asks when guidance starts and ends; without an answer it never gets it. Granted PROJECTED, whatever it asks:
 // this head unit runs no guidance of its own. NATIVE only while the car's own navigation guides (postCarGuidance): one
-// guidance at a time, as iDrive keeps it with CarPlay.
+// guidance at a time, as iDrive keeps it with CarPlay; unless the car stops its guidance for the phone's, which the
+// phone's PROJECTED starts (setCarGuidanceStop).
 void AASession::onNavigationFocus(const Message& message) {
     const uint32_t asked = bodyField(message, 1);
-    const bool projected = !inbox_.carGuides();
+    if (asked == focus::kNavigationProjected || asked == focus::kNavigationNative) {
+        onPhoneGuidance(asked == focus::kNavigationProjected);
+    }
+    const bool carGuides = inbox_.carGuides();
+    const bool projected = !carGuides || carYields_;
     const bool sent = sendNavigationFocus(projected);
     printf("[AASession] >>> NavigationFocusRequest (type=%d) -> NavigationFocusResponse(%s) %s\n",
-           signedOrMinusOne(asked), projected ? "PROJECTED" : "NATIVE, the car's navigation guides",
+           signedOrMinusOne(asked),
+           !carGuides  ? "PROJECTED"
+           : projected ? "PROJECTED, the car's navigation stops guiding for the phone's"
+                       : "NATIVE, the car's navigation guides",
            sent ? "sent" : "SEND FAILED");
 }
 
@@ -440,13 +448,22 @@ void AASession::onMicrophoneOpen(uint8_t channel, const Message& message) {
 
 // ---- status channels ----------------------------------------------------------------------------------------------
 
-// Guidance state, next turn, distance...: nothing is answered, all goes to the callback (the cluster arrows).
+// Guidance state, next turn, distance...: nothing is answered, all goes to the callback (the cluster arrows). The
+// guidance state also starts or ends the phone's guidance: a start that stops the car's own gives a phone told NATIVE
+// its focus back, unrequested.
 void AASession::onNavigationStatus(uint16_t id, const Message& message) {
+    const uint32_t state = id == msg::kGuidanceState ? bodyField(message, 1) : kNoField;
     if ((navigationLogged_++ % kNavigationLogEvery) == 0 || id == msg::kGuidanceState) {
         printf("[AASession] nav status ch10: msg 0x%04X (%u bytes)%s\n", id, static_cast<unsigned>(message.size()),
                id != msg::kGuidanceState    ? ""
-               : bodyField(message, 1) == 1 ? " guidance ACTIVE"
+               : state == guidance::kActive ? " guidance ACTIVE"
                                             : " guidance inactive");
+    }
+    if ((state == guidance::kActive || state == guidance::kInactive) && onPhoneGuidance(state == guidance::kActive) &&
+        navigationFocus_ == focus::kNavigationNative) {
+        const bool sent = sendNavigationFocus(true);
+        printf("[AASession] the phone guides, the car's navigation stops guiding for it: navigation focus %s\n",
+               sent ? "PROJECTED, told to the phone unrequested" : "PROJECTED, SEND FAILED");
     }
     if (navigation_.fn) {
         navigation_.fn(id, bodyOf(message), bodySize(message), navigation_.user);
