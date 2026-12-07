@@ -139,6 +139,13 @@ During a session the sound never ends or delays Android Auto:
   has no loss for its prompts alone). The next sessions use Bluetooth until Android Auto is started again. Which
   `ErrorAck` codes would mean a passing refusal (during a call, an announcement) is not known on this car: every
   refusal counts.
+- The steering wheel's track buttons (ControlElementsMFL `15.02` function `0x511`): while the car plays the phone's
+  music, iDrive counts it as CarPlay's and hands them to CarPlay, where no phone is, so the service sends the phone
+  the next or previous track itself, when the button is released, as iDrive does with Bluetooth audio; a press held a
+  second or more changes nothing (iDrive seeks then; seeking is not done). Their status is read only with the box
+  ticked (one `Get` at the start, which opens `vmostd`'s filter, in the same `[Knob]` line as the phone button's), and
+  sent only while the music's route is held: never with Bluetooth audio, where iDrive skips by itself. Each one sent
+  gives a `[Knob] -> AA WHEEL_NEXT code=87` (or `WHEEL_PREVIOUS code=88`) line.
 - The vMOST link lost: nothing can be sent to the car any more. The outputs close, the phone is told it lost the sound,
   and the next sessions use Bluetooth; a route the car holds stays built until the driver picks a source in iDrive.
 - A prompt is played at once or not at all: what waited more than 1.5 s for its route (a slow `ProcessingAck`) is
@@ -160,6 +167,7 @@ and no BMW file is changed:
 | Message | When |
 |---|---|
 | Shadow registration of block `0x03` instance `0` (a copy of its messages) | When the service starts; removed when it stops |
+| `15.02.511` Get (SearchSwitch1, the wheel's track buttons, read only) | When the controller reader starts |
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
 | `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
@@ -184,8 +192,10 @@ To be checked in a car first, in this order, car parked:
 8. The music's first sound with Android Auto on screen: Android Auto stays. Should iDrive raise its own media screen
    when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
    (`hmi.graphicalContext`).
-9. An iPhone on CarPlay in the same car: CarPlay unchanged.
-10. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
+9. The steering wheel's track buttons with the phone's music: next and previous track, once each per press; with the
+   box unticked (Bluetooth audio), as before, one track per press.
+10. An iPhone on CarPlay in the same car: CarPlay unchanged.
+11. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
     empty screen and the cluster may show no source.
 
 To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` then stop and start Android Auto.

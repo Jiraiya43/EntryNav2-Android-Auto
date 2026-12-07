@@ -1793,8 +1793,10 @@ void onSound(uint8_t channel, aa::AudioEvent ev, uint32_t config, const uint8_t*
     event(format("sound ch=%u %s config=%u ", channel, what, config) + (len ? hex(pcm, len) : std::string("-")));
 }
 
-// The channels a description declares, and the audio type of each one's media sink (0 without one).
-bool declared(const std::string& line, std::vector<unsigned>& channels, std::vector<unsigned>& audioTypes) {
+// The channels a description declares, the audio type of each one's media sink (0 without one), and the key codes of
+// the input channel (7), when asked.
+bool declared(const std::string& line, std::vector<unsigned>& channels, std::vector<unsigned>& audioTypes,
+              std::vector<unsigned>* inputKeys = nullptr) {
     const size_t at = line.find(" 0006 ");
     if (line.compare(0, 14, "hu ch=0 fl=0b ") != 0 || at == std::string::npos) {
         return false;
@@ -1850,6 +1852,7 @@ bool declared(const std::string& line, std::vector<unsigned>& channels, std::vec
         }
         Reader service = {b, from, to};
         unsigned id = 0, type = 0;
+        std::vector<unsigned> keys;
         while (service.next(number, value, from, to)) {
             if (number == 1) {
                 id = static_cast<unsigned>(value);
@@ -1858,7 +1861,23 @@ bool declared(const std::string& line, std::vector<unsigned>& channels, std::vec
                 while (sink.next(number, value, from, to)) {
                     type = number == 2 ? static_cast<unsigned>(value) : type;
                 }
+            } else if (number == 4) {  // an input source: its key codes, field 1, packed
+                Reader source = {b, from, to};
+                size_t keyFrom = 0, keyTo = 0;
+                while (source.next(number, value, keyFrom, keyTo)) {
+                    if (number != 1) {
+                        continue;
+                    }
+                    Reader packed = {b, keyFrom, keyTo};
+                    uint64_t key = 0;
+                    while (packed.i < packed.end && packed.varint(key)) {
+                        keys.push_back(static_cast<unsigned>(key));
+                    }
+                }
             }
+        }
+        if (inputKeys && id == 7) {
+            *inputKeys = keys;
         }
         channels.push_back(id);
         audioTypes.push_back(type);
@@ -1921,9 +1940,21 @@ std::string phoneSound() {
             return format("run %d: the session did not end", run);
         }
     }
-    std::vector<unsigned> channels, types;
+    std::vector<unsigned> channels, types, keys[3];
     if (description[0].empty() || description[1] != description[0]) {
         return "the car's no changed the description of a session without the box";
+    }
+    // The wheel's track rocker reaches the phone as next and previous track (EvoKnob, with the box): both key codes
+    // are on the input channel of every description, with the box or without, as the template has them.
+    for (int run = 0; run < 3; run += 2) {
+        if (!declared(description[run], channels, types, &keys[run]) ||
+            std::count(keys[run].begin(), keys[run].end(), aa::AAK_MEDIA_NEXT) != 1 ||
+            std::count(keys[run].begin(), keys[run].end(), aa::AAK_MEDIA_PREVIOUS) != 1) {
+            return format("run %d: next and previous track not declared on the input channel", run);
+        }
+    }
+    if (keys[0] != keys[2]) {
+        return "the box changed the input channel's key codes";
     }
     if (!declared(description[0], channels, types) || audioTypeOf(channels, types, 9) != ~0u ||
         audioTypeOf(channels, types, 8) != 2) {

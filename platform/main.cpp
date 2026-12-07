@@ -485,6 +485,7 @@ int main(int argc, char** argv) {
         app.carAudio.keepLogs(logsKept);  // the maintenance profile: the exchange with the car step by step
         if (phoneAudio && app.carAudio.start(evo::ServiceApp::audioLoss, &app)) {
             knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
+            knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays
         }
         if (!knob.start(input, evo::ServiceApp::knobEvent, &app)) {
             ELOG("Main", "controller unavailable for this run");

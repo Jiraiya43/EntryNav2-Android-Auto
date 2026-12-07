@@ -659,6 +659,25 @@ void checkCarAudio() {
         CHECK(g_losses == 1);
         knob.stop();
     }
+    // The wheel's track rocker goes to the phone only while the car plays its music (EvoKnob's track keys): not before
+    // the route is granted, yes while held, no once another source took it, nor once given back at the session's end.
+    {
+        evo::CarAudio tracks;
+        FakePort tracksPort(tracks);
+        CHECK(!evo::CarAudio::musicOnRoute(&tracks));
+        musicHeld(tracks, tracksPort);
+        CHECK(evo::CarAudio::musicOnRoute(&tracks));
+        tracksPort.table({0x001});  // the radio picked in iDrive
+        tick(tracks, tracksPort);
+        CHECK(!evo::CarAudio::musicOnRoute(&tracks));
+        tracks.stop();
+        evo::CarAudio ended;
+        FakePort endedPort(ended);
+        musicHeld(ended, endedPort);
+        ended.sessionEnded();
+        CHECK(!evo::CarAudio::musicOnRoute(&ended));
+        ended.stop();
+    }
     // The vMOST link lost with the music playing: the output closes at once, the next sessions keep Bluetooth.
     {
         evo::CarAudio lost;

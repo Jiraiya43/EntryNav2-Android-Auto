@@ -15,6 +15,7 @@ QEMU with the car's libraries).
 ### Fixed
 
 - The *Android Auto sound (experimental)* box could not be ticked: a press on it did nothing, as its action had the id of the start row's text in the menu's description, and iDrive kept only the text. It has an id of its own, and a PC test checks that no id of the menu is given twice.
+- *Android Auto sound (experimental)*: the steering wheel's track buttons change tracks again. While the car plays the phone's music, iDrive takes it for CarPlay's and sends the track buttons there, where no phone is. They now go to the phone as next and previous track, the way iDrive does it: when the button is released, and nothing for a press held a second or more (iDrive seeks then; seeking is not done). With Bluetooth audio, iDrive skips as before.
 
 ## [0.13.0-rc.21] - 2026-12-07 · PC
 

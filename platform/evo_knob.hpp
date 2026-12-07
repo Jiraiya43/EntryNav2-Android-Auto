@@ -60,6 +60,43 @@ void normalizePushButtons(const uint8_t* in, size_t n, uint8_t* prev, uint8_t* o
 const uint16_t kMflTelephoneFkt = 0x400;
 int decodeTelephoneButton(const VmostMsgView& m);
 
+// Steering wheel track rocker, ControlElementsMFL 0x15.02 fkt 0x511 SearchSwitch1. Status = one byte read in 0..3
+// (libhmil6services CPxyControlElementsMFL::CSearchSwitch1::onIncomingMessage): 0 released, 1 down, 2 up, 3 no
+// information. Returns that value, or -1 for anything else.
+const uint16_t kMflSearchFkt = 0x511;
+int decodeSearchSwitch(const VmostMsgView& m);
+
+// The track rocker as iDrive's skip service reads it (HmiMain3D CEntSkipService::onSearchSwitch1): the track changes
+// when the rocker comes back to 0, the way it was pushed (down: the previous track, up: the next); held kLongPressMs,
+// iDrive seeks instead (searchDownLong / searchUpLong) and changes no track; a status that says nothing (3) cancels
+// the push; a status equal to the last one is ignored. Seeking is not done here: a long push changes nothing.
+class TrackRocker {
+public:
+    static const uint32_t kLongPressMs = 1000;  // iDrive's own long-press timer
+
+    TrackRocker() : last_(0), since_(0) {}
+    // A status of the rocker (decodeSearchSwitch): the key for the phone, 0 for none.
+    uint32_t status(int state, uint32_t nowMs) {
+        if (state < 0 || state == last_) {
+            return 0;
+        }
+        const int pushed = last_;
+        last_ = state;
+        if (state == 1 || state == 2) {
+            since_ = nowMs;
+            return 0;
+        }
+        if (state == 0 && (pushed == 1 || pushed == 2) && nowMs - since_ < kLongPressMs) {
+            return pushed == 2 ? aa::AAK_MEDIA_NEXT : aa::AAK_MEDIA_PREVIOUS;
+        }
+        return 0;
+    }
+
+private:
+    int last_;        // the last status, 0 at first
+    uint32_t since_;  // when the rocker was pushed
+};
+
 // Volume buttons, as HmiMain3D's CDevVolumeControl reads them (libhmil6services):
 //   CECenterStack       MOST 0x15 instance 0x0C fkt 0xC01 AudioVolumeButtonCS, Status: AudioVolume(0..3), Steps
 //   ControlElementsMFL  MOST 0x15 instance 0x02 fkt 0x401 AudioVolumeButton,   Status: UWord, AudioVolume, Steps
@@ -117,6 +154,14 @@ public:
     void setAppKeyCallback(HardKeyCallback cb, void* user) {
         appKeyCb_ = cb;
         appKeyUser_ = user;
+    }
+    // The wheel's track rocker for the phone's music, while `playing` says the car plays it (sound through Android
+    // Auto: then iDrive's own skip goes to CarPlay's source, which has no phone). Not set, or false: the rocker stays
+    // with iDrive (Bluetooth audio: it skips there). Before start(): its status is read only then.
+    using TrackKeysQuery = bool (*)(void*);
+    void setTrackKeys(TrackKeysQuery playing, void* user) {
+        trackQuery_ = playing;
+        trackUser_ = user;
     }
     // Raw MEDIA state even while Android Auto is hidden; 7 cancels a gesture after another input.
     using MediaCallback = void (*)(unsigned, void*);
@@ -200,6 +245,9 @@ private:
     void* mediaUser_;
     std::atomic<bool> phoneToIdrive_;
     bool telDown_;
+    TrackKeysQuery trackQuery_;
+    void* trackUser_;
+    TrackRocker rocker_;  // knob thread only
     uint8_t pushPrev_[8];
     unsigned volumeSteps_;
     aa::CcsDecoder decoder_;

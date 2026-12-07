@@ -60,7 +60,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `evo_video`, `evo_ilm`, `omap_dmabuf` | Decoding and display of the video, management of its layer |
 | `evo_pill`, `volume_pill.hpp` | Volume overlay above Android Auto: Wayland client, drawing |
 | `volume_state.hpp` | What the overlay shows, like iDrive's bar: level of the front screen, change or volume key, mute by the audio button |
-| `evo_knob`, `evo_touch`, `input_mode.hpp` | Input: controller, keys, touchscreen |
+| `evo_knob`, `evo_touch`, `input_mode.hpp` | Input: controller, keys, touchscreen; the steering wheel's track buttons for the phone's music the car plays |
 | `ipv4_udp.hpp` | Datagrams of the read-only copies (touch, cluster announcements) and Wi-Fi interfaces to leave out |
 | `media_recall.hpp` | Double press on MEDIA: gesture, conditions, single-use request read by the iDrive app |
 | `vmost_client` | Access to the car's vMOST bus (controller, keys, Wi-Fi, restart), loaded at run time |

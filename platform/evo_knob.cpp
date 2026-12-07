@@ -92,6 +92,14 @@ int decodeTelephoneButton(const VmostMsgView& m) {
     return decodeMflButton(m, kMflTelephoneFkt);
 }
 
+int decodeSearchSwitch(const VmostMsgView& m) {
+    if (m.fblock != kVolumeFblock || m.inst != kVolumeMflInstance || m.fkt != kMflSearchFkt || m.op != 0xC || !m.data ||
+        m.len < 1 || m.data[0] > 3) {
+        return -1;
+    }
+    return m.data[0];
+}
+
 bool isAppKey(uint32_t k) {
     return k == aa::AAK_TEL || k == aa::AAK_NAVIGATION || k == aa::AAK_MEDIA;
 }
@@ -136,6 +144,8 @@ EvoKnob::EvoKnob()
       mediaUser_(nullptr),
       phoneToIdrive_(false),
       telDown_(false),
+      trackQuery_(nullptr),
+      trackUser_(nullptr),
       volumeSteps_(0),
       otherProtocolLogged_(false),
       messages_(0),
@@ -372,6 +382,15 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
         } else if (tel == 0) {
             telDown_ = false;
         }
+        // The track rocker, for the phone's music the car plays: next or previous track, as iDrive skips.
+        const uint32_t track = trackQuery_ ? rocker_.status(decodeSearchSwitch(m), monoMs()) : 0;
+        if (track && mode_ == INPUT_FORWARD && cb_ && trackQuery_(trackUser_)) {
+            const char* what = track == aa::AAK_MEDIA_NEXT ? "WHEEL_NEXT" : "WHEEL_PREVIOUS";
+            if (++events_ <= 400) {
+                ELOG("Knob", "-> AA %s code=%u down=1 delta=0", what, track);
+            }
+            forwardKey(track, what);
+        }
         // The steering wheel voice button stays with iDrive: it does not start Android Auto's Assistant.
         return;
     }
@@ -599,8 +618,17 @@ void EvoKnob::run() {
                 VmostMsgOut tm;
                 buildVmostGet(tm, kVolumeFblock, kVolumeMflInstance, kMflTelephoneFkt, dummy);
                 int tr = vmost_.send(&tm);
-                ELOG("Knob", "steering wheel phone button 15.%02x function 0x%03x: read (Get) %s (%d)",
-                     kVolumeMflInstance, kMflTelephoneFkt, tr == 0 ? "sent" : "not sent", tr);
+                // The track rocker's filter, only when the phone's music may need it (sound through Android Auto).
+                char track[48] = "";
+                if (trackQuery_) {
+                    VmostMsgOut sm;
+                    buildVmostGet(sm, kVolumeFblock, kVolumeMflInstance, kMflSearchFkt, dummy);
+                    const int sr = vmost_.send(&sm);
+                    snprintf(track, sizeof(track), "; track rocker 0x%03x: %s (%d)", kMflSearchFkt,
+                             sr == 0 ? "sent" : "not sent", sr);
+                }
+                ELOG("Knob", "steering wheel phone button 15.%02x function 0x%03x: read (Get) %s (%d)%s",
+                     kVolumeMflInstance, kMflTelephoneFkt, tr == 0 ? "sent" : "not sent", tr, track);
             }
         }
         // Volume level: same passive copy; the Get (record PosX 1, PosY 0, read-only) opens vmostd's filter for it.

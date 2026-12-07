@@ -413,6 +413,14 @@ void CarAudio::finish(VmostPort& port) {
     }
 }
 
+bool CarAudio::musicOnRoute(void* self) {
+    CarAudio* a = static_cast<CarAudio*>(self);
+    pthread_mutex_lock(&a->mu_);
+    const bool held = a->routes_.mediaHeld();
+    pthread_mutex_unlock(&a->mu_);
+    return held;
+}
+
 void CarAudio::audioButton() {
     pthread_mutex_lock(&mu_);
     routes_.audioButton(monoMs());
