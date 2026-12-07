@@ -20,9 +20,10 @@
 // (aa::CcsProtocol, evo_ccs.hpp); a car that answers on CCS35up is sent nothing more.
 //
 // The connection is lent to other users (VmostPeer), in the order added: the F-series cluster's guidance fields
-// (kombi_most.hpp), with sound through Android Auto the car's audio routes (car_audio.hpp), and the car's wheel speed
-// and engine type (car_vehicle.hpp). Their messages go to them, they tick on this thread, and they say when they have
-// a call to send, so the wait may be shorter.
+// (kombi_most.hpp), with sound through Android Auto the car's audio routes (car_audio.hpp), the car's wheel speed and
+// engine type (car_vehicle.hpp), and with the Assistant's processed microphone micin's scenario (car_mic.hpp). Their
+// messages go to them, they tick on this thread, and they say when they have a call to send, so the wait may be
+// shorter.
 #ifndef ENTRY_AAD_PLATFORM_EVO_KNOB_HPP
 #define ENTRY_AAD_PLATFORM_EVO_KNOB_HPP
 
@@ -129,7 +130,7 @@ public:
     // The car's coding, read by the iDrive app (controller_layout.hpp): which key each button is. Before start().
     void setCoding(const aa::ControllerCoding& coding);
     // Another user of the connection (VmostPeer), kMaxPeers at most; false beyond. Before start().
-    static const int kMaxPeers = 3;
+    static const int kMaxPeers = 4;
     bool addPeer(VmostPeer* peer) {
         if (!peer || nPeers_ >= kMaxPeers) {
             return false;

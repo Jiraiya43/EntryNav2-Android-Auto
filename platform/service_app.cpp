@@ -422,6 +422,9 @@ void ServiceApp::command(const ControlCommand& c, void* user) {
              c.arg ? "left to iDrive" : "to Android Auto");
     }
     pthread_mutex_unlock(&a->mu);
+    if (c.verb == "call") {
+        a->carMic.callChanged(c.arg != 0);  // outside mu: CarMic takes its own lock only
+    }
     if (c.verb == "daynight") {
         a->applyDayNight(c.arg, "iDrive app");
     }

@@ -6,8 +6,10 @@
  * snd_pcm_start), refuse to open as many times as fake_play_refuse() says, or report one underrun
  * (tests/test_car_audio.cpp); with counters each test reads back. An output made real-time (fake_play_realtime) plays
  * on the clock instead: its 200 ms buffer drains at its rate once started, a write takes only what fits, and one that
- * comes after the buffer ran dry is an underrun. Built with the soname libasound.so.2: once the test
- * has loaded it, the dlopen("libasound.so.2") of the code under test gets this library, never the PC's own. */
+ * comes after the buffer ran dry is an underrun. A capture may be given its own behaviour by name
+ * (fake_capture_behave): the car's loopback that gives voice, only zeros, or is busy (tests/test_evo_mic.cpp, the
+ * processed microphone). Built with the soname libasound.so.2: once the test has loaded it, the
+ * dlopen("libasound.so.2") of the code under test gets this library, never the PC's own. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <pthread.h>
@@ -16,7 +18,9 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { kSound = 0, kSilent = 1, kBroken = 2 };
+/* kSound gives zeros, as a quiet microphone; kVoice samples that are not; kBusy refuses to open (another process
+ * holds it). */
+enum { kSound = 0, kSilent = 1, kBroken = 2, kVoice = 3, kBusy = 4 };
 enum { kNonBlocking = 1, kFramesPerMs = 16, kPeriodFrames = 320 };
 enum { kPlayback = 0, kOutputs = 16 };
 
@@ -25,7 +29,8 @@ struct fake_pcm {
     int started;
     long long startMs;
     long long consumed;
-    int output; /* playback: its slot in g_outputs, -1 for a capture */
+    int output;  /* playback: its slot in g_outputs, -1 for a capture */
+    int capture; /* capture: its slot in g_captures */
     unsigned channels;
     unsigned rate;
     int running;         /* playback: started, what is written plays */
@@ -44,6 +49,14 @@ struct fake_output {
     long long underruns;
 };
 static struct fake_output g_outputs[kOutputs];
+
+/* Captures by name: a behaviour of their own (-1: the one fake_mic_behave set), opens tried, opened, open now. */
+struct fake_capture {
+    char name[32];
+    int behaviour;
+    int tries, opens, openNow;
+};
+static struct fake_capture g_captures[kOutputs];
 static int g_xrunOnce;
 static int g_closeDelayMs; /* an output's close takes that long */
 
@@ -62,9 +75,11 @@ static void sleepMs(long long ms) {
     t.tv_nsec = (long)(ms % 1000) * 1000000L;
     nanosleep(&t, 0);
 }
-static int behaviour(void) {
+/* A capture's behaviour: its own when the test gave it one, else the one fake_mic_behave set. */
+static int behaviourOf(const struct fake_pcm* p) {
     pthread_mutex_lock(&g_mu);
-    const int b = g_behaviour;
+    const int own = p->capture >= 0 ? g_captures[p->capture].behaviour : -1;
+    const int b = own >= 0 ? own : g_behaviour;
     pthread_mutex_unlock(&g_mu);
     return b;
 }
@@ -116,6 +131,50 @@ static int outputSlot(const char* name) {
     return -1;
 }
 
+/* Under g_mu: the capture of that name, made on first use; -1 when the table is full. */
+static int captureSlot(const char* name) {
+    for (int i = 0; i < kOutputs; ++i) {
+        if (!strcmp(g_captures[i].name, name)) {
+            return i;
+        }
+    }
+    for (int i = 0; i < kOutputs; ++i) {
+        if (!g_captures[i].name[0]) {
+            strncpy(g_captures[i].name, name, sizeof(g_captures[i].name) - 1);
+            g_captures[i].behaviour = -1;
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Controls and counters of the captures by name: a behaviour (-1: the global one), every capture forgotten, and
+ * what: 0 opens tried, 1 opened, 2 open now. */
+void fake_capture_behave(const char* name, int how) {
+    pthread_mutex_lock(&g_mu);
+    const int i = captureSlot(name);
+    if (i >= 0) {
+        g_captures[i].behaviour = how;
+    }
+    pthread_mutex_unlock(&g_mu);
+}
+void fake_capture_reset(void) {
+    pthread_mutex_lock(&g_mu);
+    memset(g_captures, 0, sizeof(g_captures));
+    pthread_mutex_unlock(&g_mu);
+}
+int fake_capture_count(const char* name, int what) {
+    pthread_mutex_lock(&g_mu);
+    const int i = captureSlot(name);
+    int n = 0;
+    if (i >= 0) {
+        const int counts[3] = {g_captures[i].tries, g_captures[i].opens, g_captures[i].openNow};
+        n = what >= 0 && what < 3 ? counts[what] : 0;
+    }
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+
 /* Controls and counters of the outputs: refuse that many opens (-1: every one). */
 void fake_play_refuse(const char* name, int opens) {
     pthread_mutex_lock(&g_mu);
@@ -161,6 +220,19 @@ long long fake_play_count(const char* name, int what) {
 /* The libasound calls, with the PC's own signatures reduced to what EvoMic and EvoAudioOut pass. */
 int snd_pcm_open(void** pcm, const char* name, int stream, int mode) {
     int output = -1;
+    int capture = -1;
+    if (stream != kPlayback) {
+        pthread_mutex_lock(&g_mu);
+        capture = captureSlot(name);
+        const int busy = capture >= 0 && g_captures[capture].behaviour == kBusy;
+        if (capture >= 0) {
+            ++g_captures[capture].tries;
+        }
+        pthread_mutex_unlock(&g_mu);
+        if (busy) {
+            return -EBUSY;
+        }
+    }
     if (stream == kPlayback) {
         pthread_mutex_lock(&g_mu);
         output = outputSlot(name);
@@ -179,6 +251,7 @@ int snd_pcm_open(void** pcm, const char* name, int stream, int mode) {
     }
     p->mode = mode;
     p->output = output;
+    p->capture = capture;
     if (output >= 0) {
         pthread_mutex_lock(&g_mu);
         ++g_outputs[output].opens;
@@ -191,6 +264,10 @@ int snd_pcm_open(void** pcm, const char* name, int stream, int mode) {
     ++g_opens;
     ++g_openNow;
     g_lastMode = mode;
+    if (capture >= 0) {
+        ++g_captures[capture].opens;
+        ++g_captures[capture].openNow;
+    }
     pthread_mutex_unlock(&g_mu);
     *pcm = p;
     return 0;
@@ -302,7 +379,7 @@ int snd_pcm_start(void* pcm) {
 }
 long snd_pcm_readi(void* pcm, void* buffer, unsigned long size) {
     struct fake_pcm* p = pcm;
-    const int how = behaviour();
+    const int how = behaviourOf(p);
     if (how == kBroken) {
         return -EIO;
     }
@@ -328,7 +405,7 @@ long snd_pcm_readi(void* pcm, void* buffer, unsigned long size) {
     if (n > (long long)size) {
         n = (long long)size;
     }
-    memset(buffer, 0, (size_t)n * 2);
+    memset(buffer, how == kVoice ? 0x21 : 0, (size_t)n * 2);
     p->consumed += n;
     return (long)n;
 }
@@ -354,7 +431,8 @@ int snd_pcm_wait(void* pcm, int timeout) {
     const long long until = nowMs() + timeout;
     /* Only a running capture with sound wakes the wait before its timeout. */
     while (nowMs() < until) {
-        if (behaviour() == kSound && p->started && pending(p) >= kPeriodFrames) {
+        const int how = behaviourOf(p);
+        if ((how == kSound || how == kVoice) && p->started && pending(p) >= kPeriodFrames) {
             return 1;
         }
         sleepMs(5);
@@ -367,7 +445,7 @@ int snd_pcm_recover(void* pcm, int err, int silent) {
     if (p->output >= 0) {
         return 0;
     }
-    return behaviour() == kBroken ? err : 0;
+    return behaviourOf(p) == kBroken ? err : 0;
 }
 int snd_pcm_close(void* pcm) {
     struct fake_pcm* p = pcm;
@@ -382,6 +460,9 @@ int snd_pcm_close(void* pcm) {
         --g_outputs[p->output].openNow;
     } else {
         --g_openNow;
+        if (p->capture >= 0) {
+            --g_captures[p->capture].openNow;
+        }
     }
     pthread_mutex_unlock(&g_mu);
     free(pcm);

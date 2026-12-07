@@ -27,6 +27,9 @@ constexpr char kPhoneGps[] = "/var/local/data/AA/gps-telephone";      // present
 // Present: sound through Android Auto, the car plays the phone's media and guidance itself (experimental,
 // car_audio.hpp)
 constexpr char kPhoneAudio[] = "/var/local/data/AA/android-auto-sound";
+// Present: the Assistant hears the car's processed microphone (micin's echo cancellation and noise reduction) instead
+// of the raw one (experimental, car_mic.hpp)
+constexpr char kAssistantCarMic[] = "/var/local/data/AA/assistant-car-mic";
 constexpr char kVehicle[] = "/var/local/data/AA/vehicle";  // model= year= side= fuel=, told to the phone
 // An Android Auto picture may still be on the cluster of an F-series car (over MOST, kombi_most.hpp).
 constexpr char kKombiMostShown[] = "/var/local/data/AA/kombi-most.shown";

@@ -68,6 +68,8 @@ const uint32_t kOpGet = 0x1, kOpStartResultAck = 0x6, kOpErrorAck = 0x9, kOpProc
                kOpResultAck = 0xD, kOpError = 0xF;
 const uint16_t kMediaConnection = 0x315;     // CarPlay's media, pcm.entertainment
 const uint16_t kGuidanceConnection = 0x31A;  // CarPlay's prompts, pcm.carplay_alt
+// All of CarPlay's connections (CARPLAY's table of AirPlay audio types): media, call, ring, Siri, Maps' prompts.
+const uint16_t kCarPlayConnections[] = {0x315, 0x317, 0x318, 0x319, 0x31A};
 // Our requests' handles: CARPLAY's are 0xC3nn (GetSenderHandle), iDrive's low numbers; answers are told apart by them.
 const uint16_t kHandleBase = 0xEA00;
 
@@ -133,6 +135,7 @@ public:
           refusal_(nullptr),
           begun_(false),
           checkSince_(0),
+          tableRead_(false),
           tableWanted_(false),
           tableDueAt_(0),
           tableAsked_(false),
@@ -214,6 +217,7 @@ public:
     void message(uint16_t fkt, uint32_t op, const uint8_t* data, size_t len, uint32_t nowMs) {
         if (fkt == kTableFkt) {
             if (op == kOpStatus && parseConnectionTable(data, len, table_)) {
+                tableRead_ = true;
                 tableAsked_ = false;
                 onTable(nowMs);
             } else if (op == kOpError && check_ == kChecking) {
@@ -459,6 +463,20 @@ public:
     Check check() const { return check_; }
     const char* refusal() const { return refusal_; }  // why, once refused
     bool begun() const { return begun_; }
+    // A whole table was read since the start, and CarPlay's routes in the last one that someone else holds (an iPhone
+    // on CarPlay: its media, call, ring, Siri or Maps), ours aside. For the Assistant's microphone (car_mic.hpp).
+    bool tableRead() const { return tableRead_; }
+    bool carPlayHeld() const {
+        for (size_t i = 0; i < sizeof(kCarPlayConnections) / sizeof(kCarPlayConnections[0]); ++i) {
+            const uint16_t c = kCarPlayConnections[i];
+            const bool ourOwn =
+                (c == kMediaConnection && ours(media_)) || (c == kGuidanceConnection && ours(guidance_));
+            if (contains(table_, c) && !ourOwn) {
+                return true;
+            }
+        }
+        return false;
+    }
     // The outputs may play: the route is the car's answer and still wanted.
     bool mediaHeld() const { return media_.phase == kHeld && mediaWanted_; }
     bool guidanceHeld() const { return guidance_.phase == kHeld && (promptOn_ || releasing_); }
@@ -1055,6 +1073,7 @@ private:
     const char* refusal_;
     bool begun_;
     uint32_t checkSince_;
+    bool tableRead_;                // a whole table was seen
     std::vector<uint16_t> table_;   // the last whole table seen
     std::vector<uint16_t> before_;  // the table before 0x315 was asked
     bool tableWanted_;              // a read of the table is to be sent, from tableDueAt_

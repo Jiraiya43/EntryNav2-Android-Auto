@@ -33,6 +33,7 @@
 
 #include "aa_protocol.hpp"
 #include "audio_routes.hpp"
+#include "car_mic.hpp"
 #include "evo_audio_out.hpp"
 #include "vmost_client.hpp"
 
@@ -92,6 +93,9 @@ public:
     // EvoKnob's TrackKeysQuery (the same thread): the car plays the phone's music now, its route held. iDrive then
     // hands the wheel's track rocker to CarPlay's source, which has no phone: the rocker goes to the phone instead.
     static bool musicOnRoute(void* self);
+    // The Assistant's processed microphone (CarMic::RoutesQuery, the same thread): CarPlay's routes in the last table
+    // read, ours aside; unknown before the first.
+    static CarMic::Routes carPlayRoutes(void* self);
     // The audio knob pressed (EvoKnob, through ServiceApp; the same thread): iDrive mutes or switches the sound off.
     // The music's route leaving the car's table soon after is the driver's doing: it is not asked for again.
     void audioButton();
