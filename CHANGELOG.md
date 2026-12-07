@@ -12,6 +12,14 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [0.13.0-rc.23] - 2026-12-07 · PC
+
+Release candidate: what BMW's CarPlay reads from the car, now for Android Auto too. The car's wheel speed
+goes with its position and holds it still at a standstill, the fuel comes from the car's engine type, the
+logs say whether the car has factory navigation, and one guidance at a time with the BMW navigation. An
+experimental microphone processed by the car for the Assistant, off by default. Installs from a USB stick
+since 0.13.0-rc.10. Tested on PC and under QEMU.
+
 ### Added
 
 - The car's own speed goes with its position, as BMW's CarPlay gives it to the iPhone: the wheel speed, read on the car's network (MOST block `0x05`, function `0x621`, read only), is the speed sent with the car's GPS fix, and while it says 0 the position stays where the car stopped, without a heading, so that a receiver drifting at a standstill no longer moves the car on the phone ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)). A speed older than a second, or none, changes nothing. What is read and the lines to check are in [maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding). Tested on PC only.

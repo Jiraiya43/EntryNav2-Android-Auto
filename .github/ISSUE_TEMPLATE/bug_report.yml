@@ -12,7 +12,7 @@ body:
       label: Project version
       description: The release you installed, or the commit you built. From 0.13.0-rc.10, the title of the Help page
         in the Android Auto menu shows it.
-      placeholder: 0.13.0-rc.22
+      placeholder: 0.13.0-rc.23
     validations:
       required: true
   - type: input
