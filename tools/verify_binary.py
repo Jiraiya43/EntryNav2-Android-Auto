@@ -7,6 +7,7 @@ tools/verify_wireless.py uses the same checks for the programs of a release.
 """
 
 import json
+import os
 import re
 import subprocess
 from datetime import datetime, timezone
@@ -16,7 +17,7 @@ from pathlib import Path
 from elftools.elf.elffile import ELFFile
 
 ROOT = Path(__file__).resolve().parents[1]
-SYSROOT = Path.home() / "entrynav2/rootfs"
+SYSROOT = Path(os.environ.get("HU_ROOTFS") or Path.home() / "entrynav2/rootfs").resolve()
 # The newest symbol versions the car's glibc 2.15 and libstdc++ (GCC 4.7) provide.
 LIMITS = (("GLIBC_", (2, 15)), ("GLIBCXX_", (3, 4, 17)))
 QEMU = ["qemu-arm", "-L", str(SYSROOT), "-E", "LD_LIBRARY_PATH=/usr/local/lib:/usr/lib:/lib", "-E", "LD_BIND_NOW=1"]

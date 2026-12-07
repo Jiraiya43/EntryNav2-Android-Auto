@@ -56,14 +56,14 @@ typedef int (*GetRoleFn)(void* server);
 // iDrive's variant server and the two calls asked of it.
 class VariantServer {
 public:
-    VariantServer() : self_(nullptr), isSet_(nullptr), role_(nullptr) {}
+    VariantServer() : usage_(0), self_(nullptr), isSet_(nullptr), role_(nullptr) {}
     // False when HmiMain3D does not give it (logged when logMissing).
     bool find(bool logMissing = true) {
         GetUsageFn getUsage = reinterpret_cast<GetUsageFn>(dlsym(RTLD_DEFAULT, kGetUsage));
         UsageGetFn usageGet = reinterpret_cast<UsageGetFn>(dlsym(RTLD_DEFAULT, kUsageGet));
         if (getUsage && usageGet) {
-            const uintptr_t usage = getUsage();
-            self_ = usageGet(&usage);
+            usage_ = getUsage();
+            self_ = usageGet(&usage_);
         }
         void** vtable = self_ ? *reinterpret_cast<void***>(self_) : nullptr;
         const VtableSlot expected[] = {
@@ -87,6 +87,7 @@ public:
     int role() const { return role_(self_); }
 
 private:
+    uintptr_t usage_;  // Keep the usage handle alive for as long as self_ is used.
     void* self_;
     IsVariantSetFn isSet_;
     GetRoleFn role_;

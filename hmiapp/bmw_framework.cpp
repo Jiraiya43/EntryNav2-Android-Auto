@@ -9,6 +9,7 @@
 
 #include <new>
 
+#include "app_log.hpp"
 #include "posted_task.hpp"
 #include "vtable_check.hpp"
 
@@ -134,6 +135,11 @@ void deletePluginApp(void* app) {
         return;
     }
     void** vt = *reinterpret_cast<void***>(app);
+    if (!vt || !vt[1]) {
+        alog("PluginApp: no deleting destructor in the vtable; releasing backing storage only");
+        ::operator delete(app, std::nothrow);
+        return;
+    }
     reinterpret_cast<void (*)(void*)>(vt[1])(app);  // deleting destructor
 }
 

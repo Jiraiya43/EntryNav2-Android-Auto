@@ -256,6 +256,10 @@ make verify_binary verify_wireless                      # record the programs th
 python3 tools/package_release.py --unsigned             # artifacts/entrynav2-android-auto-<version>-armhf.tar
 ```
 
+For an unsigned archive installed by SSH only, `make package-local` builds and verifies the ARM binaries, then
+packages them. Build the Docker image first and install `qemu-arm`, `arm-linux-gnueabihf-readelf` and Python
+`pyelftools` on the host. `ARM_JOBS` sets the number of build jobs (default: four).
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full test list and the project's rules.
 
 ## Repository layout
