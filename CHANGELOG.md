@@ -12,12 +12,22 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [0.13.0-rc.22] - 2026-12-07 · PC
+
+Release candidate replacing 0.13.0-rc.21, withdrawn: the experimental *Android Auto sound* box can be
+ticked at last (a press on it did nothing in 0.13.0-rc.20 and rc.21), and with it the steering wheel's
+track buttons change the phone's tracks. Installs from a USB stick since 0.13.0-rc.10. Tested on PC and
+under QEMU; the box and the music through the car were tried in a car with a test build.
+
 ### Fixed
 
 - The *Android Auto sound (experimental)* box could not be ticked: a press on it did nothing, as its action had the id of the start row's text in the menu's description, and iDrive kept only the text. It has an id of its own, and a PC test checks that no id of the menu is given twice.
 - *Android Auto sound (experimental)*: the steering wheel's track buttons change tracks again. While the car plays the phone's music, iDrive takes it for CarPlay's and sends the track buttons there, where no phone is. They now go to the phone as next and previous track, the way iDrive does it: when the button is released, and nothing for a press held a second or more (iDrive seeks then; seeking is not done). With Bluetooth audio, iDrive skips as before.
 
-## [0.13.0-rc.21] - 2026-12-07 · PC
+## [0.13.0-rc.21] - 2026-12-07 · PC [YANKED]
+
+Withdrawn the same day: its *Android Auto sound* box could not be ticked. Its changes are in
+0.13.0-rc.22.
 
 Release candidate: the experimental *Android Auto sound* now follows the car's clock, so a slow Wi-Fi link no
 longer cuts the music, and a music route the car drops is asked for again, never over the driver's choice.
