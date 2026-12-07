@@ -215,6 +215,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_carplay_source.cpp platform/carplay_source.cpp platform/vmost_client.cpp -ldl \
 	    -o tests/test-carplay-source
 	./tests/test-carplay-source
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_media_metadata.cpp -o tests/test-media-metadata
+	./tests/test-media-metadata
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_audio_routes.cpp -o tests/test-audio-routes
 	./tests/test-audio-routes
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_audio.cpp platform/car_audio.cpp platform/evo_audio_out.cpp -ldl \
@@ -502,6 +504,7 @@ test-audio-arm-build: tests/fake-libasound-arm.so
 	    -lpthread -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_carplay_source.cpp platform/carplay_source.cpp platform/vmost_client.cpp \
 	    -o tests/test-carplay-source-arm $(LDSHLIB) -lpthread -ldl -lrt
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_media_metadata.cpp -o tests/test-media-metadata-arm $(LDSHLIB)
 
 test-pb-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_pb.cpp -o tests/test-pb-arm $(LDSHLIB) -lrt

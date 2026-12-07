@@ -21,6 +21,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
 | `assistant-car-mic` | Present: experimental, set by hand (no menu box yet), the Assistant hears the car's processed microphone (its echo cancellation and noise reduction, as Siri on CarPlay) instead of the raw one, see [below](#assistant-microphone-processed-by-the-car-experimental). Absent: the raw microphone `mic1`, as always |
 | `skip-hook-experimental` | Present: set by hand (no menu box), experimental, read when iDrive loads the app (at the unit's start): the app hears iDrive's own skip decision (wheel, centre console, cluster) and tells the service, which sends it to the phone with the *Android Auto sound (experimental)* box ticked, see [below](#idrives-own-skip-decision-experimental). Absent: as before, only the wheel's track buttons read on vMOST |
+| `hud-title-experimental` | Present: set by hand (no menu box), experimental, read when the service starts: with the *Android Auto sound (experimental)* box ticked, the phone's title, artist and album shown on the cluster's list as CarPlay's while the car plays its music, see [below](#the-tracks-title-on-the-cluster-experimental). Absent: nothing sent there, as before |
 | `bmw-guidance-keep` | Present: set by hand (no menu box), the BMW guidance is never stopped when the phone starts guiding, as in 0.13.0-rc.23; read at each start of the phone's guidance, no restart needed, see [below](#one-guidance-at-a-time). Absent: the phone's guidance stops the BMW one, as iDrive stops it for CarPlay |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
@@ -289,6 +290,8 @@ and no BMW file is changed:
 | `15.02.511` Get (SearchSwitch1, the wheel's track buttons, read only) | When the controller reader starts |
 | `15.02.512`, `15.02.513`, `15.02.C30`, `15.02.C31` and `15.0C.C07` Get (the other skip inputs, read only) | When the controller reader starts |
 | Shadow registration of block `0x24` instance `0x70` (CarPlay's source, a copy of its messages); `24.70.434` Get and `24.70.CC8` Get `[00 00]` (TrackInformation, DeviceInfo2, read only) | When the controller reader starts; the copy removed when it stops |
+| `24.70.C9D` Get (CurrentAudioFileInfo, read only) | Only with `hud-title-experimental`: when the controller reader starts; once the music leaves the route, at the end of the session and when Android Auto stops, if ours was shown (`CARPLAY` then gives iDrive its own) |
+| `24.70.C9D` Status to `0xFFFF` `[00 01][01 2A]` then the title, artist and album (`[00]`, UTF-16BE, `[00 00]` each) | Only with `hud-title-experimental`, while the phone's music is on the route: each new track, a second apart at most; again after `CARPLAY`'s own |
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
 | `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
@@ -371,6 +374,38 @@ To be checked in a car, the box ticked and the phone's music playing: the `regis
 wheel's buttons, of the centre console's and of the cluster's list, each with its `IDRIVE_…` line; with Bluetooth audio
 (the box unticked), iDrive skipping by itself as before; CarPlay with an iPhone unchanged. To turn it off:
 `rm /var/local/data/AA/skip-hook-experimental`, then restart the unit.
+
+### The track's title on the cluster (experimental)
+
+**Tested on PC only**, off unless set by hand:
+
+```sh
+touch /var/local/data/AA/hud-title-experimental
+```
+
+then stop and start Android Auto (the service reads the file at its start). While the car plays the phone's music
+(the box ticked, `0x315` held), iDrive believes CarPlay plays, and shows on the cluster's list what `CARPLAY` gives it:
+CurrentAudioFileInfo (`0x24/0x70` function `0xC9D`). With the file, the service sends the phone's title, artist and
+album there itself, as `CARPLAY` writes them (a status to `0xFFFF`: position 1, ResultData `2A`, then the three texts
+in UTF-16, 60 characters each at most): at each new track, at most once a second, and again 100 ms after `CARPLAY`'s
+own replaced them (a second after the last at the soonest). Once the music leaves the route, the session ends or
+Android Auto stops, one read (`Get`) of `0xC9D` asks `CARPLAY` for its own again. The texts never go to a log.
+
+What it logs (`[CarPlay]` lines in the service's log):
+
+- At the start: `the track's details on iDrive's CarPlay source (experimental): on; read (Get) 0xc9d sent (0), …`.
+- Each track, 50 at most: `track details sent to iDrive as CarPlay's (24.70 0xc9d status, N bytes): title, artist
+  and album of N, N and N characters`.
+- `CARPLAY`'s own, 5 lines at most, by their header only: `its track details (24.70 0xc9d status), N byte(s),
+  position 1, result data …: they replaced ours, sent again` (or `ours kept (the music is not on the route)`, `ours
+  not shown`), or `its track details (24.70 0xc9d): error 0x…`. The result data bytes say which fields `CARPLAY`
+  sends: other bytes than ours (`2a`: title, artist, album) are worth reporting.
+- `CarPlay's own track details asked back (Get 24.70 0xc9d) sent (0): …` with why, 10 at most.
+
+To be checked in a car, the phone's music playing through the car: the title on the cluster's list (and the head-up
+display, if it shows the source), a new title at each track; another source picked in iDrive, then CarPlay with an
+iPhone: their own titles, nothing left of the phone's. To turn it off: `rm /var/local/data/AA/hud-title-experimental`,
+then stop and start Android Auto.
 
 ## The car's speed, engine type and navigation coding
 

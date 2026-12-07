@@ -148,6 +148,11 @@ void AASession::setNavStatusCallback(NavStatusCallback cb, void* user_data) {
     navigation_.user = user_data;
 }
 
+void AASession::setMediaMetadataCallback(MediaMetadataCallback cb, void* user_data) {
+    metadataCb_.fn = cb;
+    metadataCb_.user = user_data;
+}
+
 void AASession::setClock(MonotonicClock clock, void* user_data, int lookMs) {
     clock_.fn = clock;
     clock_.user = user_data;
@@ -259,6 +264,8 @@ void AASession::closeSocket() {
 void AASession::resetCounters() {
     keysLogged_ = movesLogged_ = navigationLogged_ = pings_ = pingsAsked_ = pingAnswers_ = 0;
     playbackState_ = kNoField;
+    metadata_ = MediaMetadata();
+    metadataRead_ = metadataRefused_ = false;
     memset(framesSeen_, 0, sizeof(framesSeen_));
     plainAfterTls_ = refusedBeforeTls_ = plainKindCount_ = 0;
     plainKindsFull_ = false;

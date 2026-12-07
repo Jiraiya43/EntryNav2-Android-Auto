@@ -473,8 +473,32 @@ void AASession::onNavigationStatus(uint16_t id, const Message& message) {
     }
 }
 
-// Playback state every second, track metadata and album art: only changes of state are logged.
+// Playback state every second, track metadata and album art: only changes of state are logged. The track details go
+// to their callback when they change (from none at the start of each session); their text is never logged.
 void AASession::onPlaybackStatus(uint16_t id, const Message& message) {
+    if (id == msg::kPlaybackMetadata) {
+        MediaMetadata m;
+        if (!decodeMediaMetadata(bodyOf(message), bodySize(message), m)) {
+            if (!metadataRefused_) {
+                metadataRefused_ = true;
+                printf("[AASession] media status ch12: track details (msg 0x8003, %u bytes) not read\n",
+                       static_cast<unsigned>(bodySize(message)));
+            }
+            return;
+        }
+        if (!metadataRead_) {
+            metadataRead_ = true;
+            printf("[AASession] media status ch12: track details (msg 0x8003) read\n");
+        }
+        if (m == metadata_) {
+            return;
+        }
+        metadata_ = m;
+        if (metadataCb_.fn) {
+            metadataCb_.fn(m, metadataCb_.user);
+        }
+        return;
+    }
     if (id != msg::kPlaybackState) {
         return;
     }

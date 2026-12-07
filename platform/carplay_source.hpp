@@ -22,13 +22,26 @@
 // statuses (evo_knob.hpp); CARPLAY answers a read to the head unit's address, so iDrive gets the same answers again.
 // Logged: the copy and the reads (one line), record 0 of DeviceInfo2 (once: which way iDrive skips), and each
 // TrackInformation status or error while the music is on the route, with how long after the rocker's last release (20
-// lines a run). Nothing else is sent.
+// lines a run).
+//
+// The track's details on iDrive's CarPlay source (experimental, contract::kHudTitle, off by default): with the file,
+// one more read (Get) of CurrentAudioFileInfo 0xC9D at the start, then, while the phone's music is on the route, the
+// phone's title, artist and album sent as CARPLAY sends them (audio_file_info.hpp: a Status of 0x24/0x70 0xC9D to
+// 0xFFFF), at each new track and at most once a second; sent again 100 ms after CARPLAY's own status replaced it (a
+// second after the last at the soonest). Once the music leaves the route, the session ends or Android Auto stops, one
+// read of 0xC9D asks CARPLAY for its own again (CARPLAY answers a read with its status: iDrive gets it back). Logged
+// without the texts: one line per track (50 a run), CARPLAY's statuses by their header (5), each read asked back (10).
 #ifndef ENTRY_AAD_PLATFORM_CARPLAY_SOURCE_HPP
 #define ENTRY_AAD_PLATFORM_CARPLAY_SOURCE_HPP
 
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include <vector>
+
+#include "audio_file_info.hpp"
+#include "media_metadata.hpp"
 #include "vmost_client.hpp"
 
 namespace evo {
@@ -67,6 +80,7 @@ public:
     using ReleaseQuery = bool (*)(void* user, uint32_t* atMs);  // EvoKnob::rockerRelease
 
     CarPlaySource();
+    ~CarPlaySource();
     // Before the reader starts.
     void setMusicQuery(MusicQuery q, void* user) {
         music_ = q;
@@ -76,6 +90,12 @@ public:
         release_ = q;
         releaseUser_ = user;
     }
+    // The track's details on iDrive's CarPlay source (contract::kHudTitle), before the reader starts. Off by default.
+    void showTrackDetails(bool on) { titles_ = on; }
+    // The phone's track details, when they change (the session thread): shown while the music is on the route.
+    void setTrack(const aa::MediaMetadata& m);
+    // The session ended (its thread): its details forgotten, CARPLAY's own asked back if ours were shown.
+    void sessionEnded();
 
     // ---- VmostPeer (the controller reader's thread) ----
     bool wants(const VmostMsgView& m) const override;
@@ -86,9 +106,14 @@ public:
     void connectionLost() override;
 
 private:
+    CarPlaySource(const CarPlaySource&);
+    CarPlaySource& operator=(const CarPlaySource&);
     bool musicOnRoute() const { return music_ && music_(musicUser_); }
     void logDevice(const VmostMsgView& m);
     void logTrackInformation(const VmostMsgView& m, uint32_t nowMs);
+    void onAudioFileInfo(const VmostMsgView& m);
+    void showTrack(uint32_t nowMs, VmostPort& port);
+    void askBack(VmostPort& port, const char* why);
 
     MusicQuery music_;
     void* musicUser_;
@@ -98,6 +123,25 @@ private:
     bool shadowed_;  // the copy taken, until given back or the link lost
     bool deviceLogged_;
     unsigned trackLines_;
+    // The track's details. Set before the reader starts.
+    bool titles_;
+    // Written by the session thread, read by the reader's: the phone's details, a count of their changes (each
+    // session's end one too), and a session's end not yet handled.
+    pthread_mutex_t mu_;
+    aa::MediaMetadata track_;
+    bool haveTrack_;
+    unsigned trackGen_;
+    bool endedPending_;
+    // The reader's thread only.
+    bool shown_;  // ours sent, not asked back since: what iDrive has, unless CARPLAY replaced it
+    unsigned shownGen_, loggedGen_;
+    std::vector<uint8_t> sent_;  // the last Status's data, to tell CARPLAY's own from ours
+    bool anySent_;
+    uint32_t lastSentMs_;
+    bool resendWanted_;
+    bool replaced_;  // CARPLAY's own replaced ours: the next tick sets when ours goes again
+    uint32_t resendAtMs_;
+    unsigned titleLines_, foreignLines_, backLines_;
 };
 
 }  // namespace evo

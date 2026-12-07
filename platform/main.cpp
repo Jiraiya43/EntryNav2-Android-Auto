@@ -387,6 +387,7 @@ int main(int argc, char** argv) {
     }
     app.mic.start(evo::ServiceApp::micData, &app);  // optional: without it the Assistant just hears nothing
     app.session.setNavStatusCallback(evo::ServiceApp::navStatus, &app);
+    app.session.setMediaMetadataCallback(evo::ServiceApp::mediaMetadata, &app);
     app.session.setCarGuidanceStop(evo::ServiceApp::bmwGuidanceStop, &app);  // the phone's guidance stops the BMW's
     if (phoneAudio) {
         // Each session asks whether the car takes the phone's sound; without the box, never: Bluetooth, as always.
@@ -502,6 +503,8 @@ int main(int argc, char** argv) {
             // What CARPLAY tells iDrive while the music is on its route: which way iDrive skips, and its answers.
             app.carPlaySource.setMusicQuery(evo::CarAudio::musicOnRoute, &app.carAudio);
             app.carPlaySource.setRockerRelease(evo::EvoKnob::rockerRelease, &knob);
+            // The phone's track details on iDrive's CarPlay source, set by hand (experimental, off by default).
+            app.carPlaySource.showTrackDetails(access(evo::contract::kHudTitle, F_OK) == 0);
             knob.addPeer(&app.carPlaySource);
         }
         if (carMic) {

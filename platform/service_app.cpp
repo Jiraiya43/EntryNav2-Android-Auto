@@ -497,11 +497,16 @@ void ServiceApp::audioLoss(void* user) {
     static_cast<ServiceApp*>(user)->session.postAudioLoss();
 }
 
+void ServiceApp::mediaMetadata(const aa::MediaMetadata& m, void* user) {
+    static_cast<ServiceApp*>(user)->carPlaySource.setTrack(m);  // kept only with contract::kHudTitle
+}
+
 void ServiceApp::ended(void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     // No stop()/join here: this callback runs on the AA session thread.
     a->mic.request(false);
-    a->carAudio.sessionEnded();  // what the car gave the phone's sound is given back
+    a->carAudio.sessionEnded();       // what the car gave the phone's sound is given back
+    a->carPlaySource.sessionEnded();  // CARPLAY's own track details back, if ours were shown
     a->kombi.onSessionEnded();
     a->kombiMost.onSessionEnded();
     const bool goodbye = a->session.phoneSaidGoodbye();

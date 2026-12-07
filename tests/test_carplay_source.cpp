@@ -3,7 +3,10 @@
 // CarPlay's source as iDrive sees it (platform/carplay_source.cpp) on a fake vMOST port: one copy and two reads at the
 // first tick, nothing more; DeviceInfo2's record 0 read as iDrive reads it and logged once; TrackInformation's statuses
 // and errors logged only while the phone's music is on the route, with the rocker's last release, capped; the copy
-// given back at the end, not once the link is lost.
+// given back at the end, not once the link is lost. The track's details (experimental, off by default): sent as
+// CARPLAY's CurrentAudioFileInfo status while the music is on the route, once per track, a second apart at most, again
+// after CARPLAY's own replaced them, CARPLAY's own asked back when the music leaves, the session ends or the service
+// stops; never a text in the log.
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -251,11 +254,173 @@ void logs() {
     puts("PASS CarPlay's source log: its device record once, TrackInformation while the music plays, capped at 20");
 }
 
+// The phone's track details on iDrive's CarPlay source.
+evo::VmostMsgView statusOf(const Sent& s) {
+    return view(s.fkt, s.op, s.data.data(), static_cast<uint16_t>(s.data.size()));
+}
+aa::MediaMetadata track(const char* title, const char* artist, const char* album) {
+    aa::MediaMetadata m;
+    m.title = title;
+    m.artist = artist;
+    m.album = album;
+    return m;
+}
+bool isStatusOf(const Sent& s, const aa::MediaMetadata& m) {
+    return s.addr == 0xFFFF && s.fblock == 0x24 && s.inst == 0x70 && s.fkt == 0xC9D && s.op == 0xC &&
+           s.data == C::currentAudioFileInfo(m.title, m.artist, m.album, nullptr);
+}
+bool isAskBack(const Sent& s) {
+    return s.addr == 0xFFFF && s.fblock == 0x24 && s.inst == 0x70 && s.fkt == 0xC9D && s.op == 1 && s.data.empty();
+}
+
+void trackDetails() {
+    // Off by default: no read of 0xC9D, nothing kept, nothing sent.
+    {
+        evo::CarPlaySource off;
+        FakePort port;
+        off.setMusicQuery(&music, nullptr);
+        g_music = true;
+        const std::string log = logOf([&] {
+            off.tick(1000, port);
+            off.setTrack(track("SongOne", "SingerOne", "RecordOne"));
+            off.tick(2000, port);
+            off.tick(4000, port);
+            const uint8_t foreign[] = {0x00, 0x01, 0x01, 0x2A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+            off.onMessage(view(0xC9D, 0xC, foreign, sizeof(foreign)));
+            off.sessionEnded();
+            off.tick(6000, port);
+            off.finish(port);
+        });
+        CHECK(port.sent.size() == 2 && countOf(log, "0xc9d") == 0);
+    }
+    evo::CarPlaySource src;
+    FakePort port;
+    src.setMusicQuery(&music, nullptr);
+    src.showTrackDetails(true);
+    const aa::MediaMetadata one = track("SongOne", "SingerOne", "RecordOne");
+    const aa::MediaMetadata two = track("SongTwo", "", "RecordTwo");
+    const uint8_t foreign[] = {0x00, 0x01, 0x01, 0x2A, 0x00, 0x00, 0x43, 0x00,
+                               0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    const uint8_t refused[] = {0x07};
+    g_music = false;
+    size_t n = 0;
+    const std::string log = logOf([&] {
+        src.tick(1000, port);  // the copy, 0x434, 0xCC8 and 0xC9D read
+        CHECK(port.sent.size() == 3 && isAskBack(port.sent[2]));
+        src.tick(1100, port);  // no track yet
+        src.setTrack(one);
+        src.tick(1200, port);  // the music not on the route
+        CHECK(port.sent.size() == 3);
+        g_music = true;
+        src.tick(1300, port);
+        CHECK(port.sent.size() == 4 && isStatusOf(port.sent[3], one));
+        src.onMessage(statusOf(port.sent[3]));  // ours, handed back by vmostd: nothing to do
+        src.tick(1400, port);
+        CHECK(port.sent.size() == 4 && src.dueInMs(1400) == 1000);
+        // A new track: at most one Status a second.
+        src.setTrack(two);
+        src.tick(1500, port);
+        CHECK(port.sent.size() == 4);
+        src.tick(2300, port);
+        CHECK(port.sent.size() == 5 && isStatusOf(port.sent[4], two));
+        // CARPLAY's own replaces ours: ours again a second after the last; 100 ms after it when that is later.
+        src.onMessage(view(0xC9D, 0xC, foreign, sizeof(foreign)));
+        CHECK(src.dueInMs(2350) == 0);
+        src.tick(2350, port);
+        CHECK(port.sent.size() == 5 && src.dueInMs(2350) == 950);
+        src.tick(3300, port);
+        CHECK(port.sent.size() == 6 && isStatusOf(port.sent[5], two));
+        src.tick(9000, port);
+        src.onMessage(view(0xC9D, 0xC, foreign, sizeof(foreign)));
+        src.tick(9000, port);
+        src.tick(9050, port);
+        CHECK(port.sent.size() == 6);
+        src.tick(9100, port);
+        CHECK(port.sent.size() == 7 && isStatusOf(port.sent[6], two));
+        // The music leaves the route: CARPLAY's own asked back once; back on the route, ours again.
+        g_music = false;
+        src.onMessage(view(0xC9D, 0xC, foreign, sizeof(foreign)));  // CARPLAY's own while the music is away: kept
+        src.tick(9200, port);
+        src.tick(9300, port);
+        CHECK(port.sent.size() == 8 && isAskBack(port.sent[7]));
+        g_music = true;
+        src.tick(9400, port);
+        CHECK(port.sent.size() == 8);  // a second after the last
+        src.tick(10100, port);
+        CHECK(port.sent.size() == 9 && isStatusOf(port.sent[8], two));
+        // The session ends: CARPLAY's own asked back, nothing more until the next session's track.
+        src.sessionEnded();
+        src.tick(10200, port);
+        src.tick(13000, port);
+        CHECK(port.sent.size() == 10 && isAskBack(port.sent[9]));
+        src.onMessage(view(0xC9D, 0xF, refused, sizeof(refused)));
+        src.setTrack(one);
+        src.tick(13100, port);
+        CHECK(port.sent.size() == 11 && isStatusOf(port.sent[10], one));
+        // Details with no text: nothing to show, ours stay until the music or the session goes.
+        src.setTrack(track("", "", ""));
+        src.tick(14200, port);
+        CHECK(port.sent.size() == 11);
+        // 60 tracks: one line each, 50 in all; CARPLAY's statuses, 5 lines in all.
+        n = port.sent.size();
+        for (int i = 0; i < 60; ++i) {
+            src.setTrack(track(i % 2 ? "SongOne" : "SongTwo", "", ""));
+            src.tick(20000 + 1000 * i, port);
+            src.onMessage(view(0xC9D, 0xC, foreign, sizeof(foreign)));
+        }
+        // The service stops: CARPLAY's own asked back, then the copy given back.
+        src.finish(port);
+    });
+    CHECK(port.sent.size() == n + 60 + 1 && isAskBack(port.sent.back()));
+    CHECK(port.shadows.size() == 2 && port.shadows[1] == (0x24u << 16 | 0x70u << 8));
+    CHECK(countOf(log,
+                  "[CarPlay] the track's details on iDrive's CarPlay source (experimental): on; read (Get) 0xc9d sent "
+                  "(0), shown while the phone's music is on the car's route") == 1);
+    CHECK(
+        countOf(log,
+                "[CarPlay] track details sent to iDrive as CarPlay's (24.70 0xc9d status, 63 bytes): title, artist and "
+                "album of 7, 9 and 9 characters\n") == 2);
+    CHECK(countOf(log, "title, artist and album of 7, 0 and 9 characters") == 1);
+    CHECK(countOf(log, "[CarPlay] track details sent") == 50);
+    CHECK(countOf(log,
+                  "[CarPlay] its track details (24.70 0xc9d status), 15 byte(s), position 1, result data 2a: they "
+                  "replaced ours, sent again\n") == 3);
+    CHECK(countOf(log, "result data 2a: ours kept (the music is not on the route)") == 1);
+    CHECK(countOf(log, "[CarPlay] its track details (24.70 0xc9d): error 0x07") == 1);
+    CHECK(countOf(log, "[CarPlay] its track details") == 5);
+    CHECK(countOf(log,
+                  "[CarPlay] CarPlay's own track details asked back (Get 24.70 0xc9d) sent (0): the music left the "
+                  "car's route") == 1);
+    CHECK(countOf(log, "asked back (Get 24.70 0xc9d) sent (0): the session ended") == 1);
+    CHECK(countOf(log, "asked back (Get 24.70 0xc9d) sent (0): Android Auto stops") == 1);
+    CHECK(log.find("Song") == std::string::npos && log.find("Singer") == std::string::npos &&
+          log.find("Record") == std::string::npos);
+    // The link lost: nothing asked back, nothing given back.
+    evo::CarPlaySource lost;
+    FakePort gone;
+    lost.setMusicQuery(&music, nullptr);
+    lost.showTrackDetails(true);
+    logOf([&] {
+        lost.tick(1000, gone);
+        lost.setTrack(one);
+        lost.tick(2000, gone);
+    });
+    CHECK(gone.sent.size() == 4);
+    gone.gone = true;
+    lost.connectionLost();
+    lost.finish(gone);
+    CHECK(gone.sent.size() == 4 && gone.shadows.size() == 1);
+    puts(
+        "PASS CarPlay's source, the track's details: off by default; while the music is on the route, once per track, "
+        "a second apart, again after CARPLAY's own; CARPLAY's asked back; no text logged");
+}
+
 }  // namespace
 
 int main() {
     deviceRecord();
     firstTick();
     logs();
+    trackDetails();
     return 0;
 }

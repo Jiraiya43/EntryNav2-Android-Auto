@@ -2007,6 +2007,84 @@ std::string phoneSound() {
     return std::string();
 }
 
+// The phone's track details (channel 12, 0x8003: title 1, artist 2, album 3; core/media_metadata.hpp): handed to the
+// callback when they change and only then; nothing for a message without them or a malformed one; the playback state
+// beside them changes nothing; each session starts from none, so the same details reach the callback again in the
+// next one. Kept out of the golden. An empty verdict: passed.
+std::vector<std::string> g_tracks;
+pthread_mutex_t g_tracksMutex = PTHREAD_MUTEX_INITIALIZER;
+void onTrack(const aa::MediaMetadata& m, void*) {
+    pthread_mutex_lock(&g_tracksMutex);
+    g_tracks.push_back(m.title + "|" + m.artist + "|" + m.album);
+    pthread_mutex_unlock(&g_tracksMutex);
+}
+Bytes trackMessage(const char* title, const char* artist, const char* album) {
+    Bytes body;
+    aa::pb::appendString(body, 1, title);
+    aa::pb::appendString(body, 2, artist);
+    aa::pb::appendString(body, 3, album);
+    aa::pb::appendUint(body, 6, 215);  // the duration: not kept
+    return bytes({0x80, 0x03}) + body;
+}
+std::string trackDetailsSession() {
+    int first[2], second[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, first) != 0 || socketpair(AF_UNIX, SOCK_STREAM, 0, second) != 0) {
+        return "socketpair";
+    }
+    pthread_mutex_lock(&g_tracksMutex);
+    g_tracks.clear();
+    pthread_mutex_unlock(&g_tracksMutex);
+    aa::AASession session;
+    watch(session, true);
+    session.setMediaMetadataCallback(onTrack, nullptr);
+    for (int run = 0; run < 2; ++run) {
+        int* fds = run ? second : first;
+        if (!session.start(fds[0])) {
+            return format("session %d start", run + 1);
+        }
+        std::vector<std::string> log;
+        Phone phone(fds[1], log);
+        phone.handshake();
+        phone.discover();
+        phone.send(12, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 12}));
+        phone.send(12, kSealed, trackMessage("T1", "A1", "B1"));
+        if (run == 0) {
+            phone.send(12, kSealed, trackMessage("T1", "A1", "B1"));         // the same again: nothing
+            phone.send(12, kSealed, bytes({0x80, 0x01, 0x08, 0x02}));        // the playback state
+            phone.send(12, kSealed, bytes({0x80, 0x03, 0x30, 0x05}));        // no title, artist or album: nothing
+            phone.send(12, kSealed, bytes({0x80, 0x03, 0x0a, 0x09, 0x41}));  // cut: nothing
+            phone.send(12, kSealed, bytes({0x80, 0x03, 0x08, 0x01}));        // a varint for the title: nothing
+            phone.send(12, kSealed, trackMessage("T2", "A1", "B1"));
+            phone.send(12, kSealed, trackMessage("T1", "A1", "B1"));
+        }
+        phone.settle();
+        phone.leave();
+        if (!waitEnded(session)) {
+            return format("session %d did not end", run + 1);
+        }
+    }
+    session.stop();
+    close(first[1]);
+    close(second[1]);
+    pthread_mutex_lock(&g_tracksMutex);
+    const std::vector<std::string> got = g_tracks;
+    pthread_mutex_unlock(&g_tracksMutex);
+    const char* want[] = {"T1|A1|B1", "T2|A1|B1", "T1|A1|B1", "T1|A1|B1"};
+    std::string seen;
+    for (size_t i = 0; i < got.size(); ++i) {
+        seen += (i ? ", " : "") + got[i];
+    }
+    if (got.size() != 4) {
+        return "the callback had " + seen;
+    }
+    for (size_t i = 0; i < 4; ++i) {
+        if (got[i] != want[i]) {
+            return "the callback had " + seen;
+        }
+    }
+    return std::string();
+}
+
 // The fuel the car says it runs on (platform/car_vehicle.cpp, CarVehicle::fuelQuery): asked once at each discovery,
 // and what it answers is the fuel declared; a query that says nothing leaves the description of before. Kept out of
 // the golden. An empty verdict: passed.
@@ -2728,6 +2806,8 @@ int main(int argc, char** argv) {
     takeEvents();
     const std::string fuel = writing ? std::string() : carFuelAsked();
     takeEvents();
+    const std::string tracks = writing ? std::string() : trackDetailsSession();
+    takeEvents();
     const std::string readings = writing ? std::string() : carReadings();
     takeEvents();
     const bool oversized = writing || streamVideo(2);
@@ -2845,6 +2925,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     puts("PASS session, the car's fuel: asked once at each discovery, declared when the car says it");
+    if (!tracks.empty()) {
+        printf("FAIL session, the track's details: %s\n", tracks.c_str());
+        return 1;
+    }
+    puts(
+        "PASS session, the track's details: handed over when they change, none from a bad message, again each session");
     if (!readings.empty()) {
         printf("FAIL session, the car's readings: %s\n", readings.c_str());
         return 1;
