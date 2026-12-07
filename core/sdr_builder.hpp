@@ -66,8 +66,9 @@ bool offerMediaRates(std::vector<uint8_t>& sdr);
 int retypeGuidanceSink(std::vector<uint8_t>& sdr);
 
 // The platform's last word on the description, after removeMediaChannel (platform/evo_sdr_sensors.cpp registers
-// one: the sensor list cut to what the car feeds). Returns what it removed.
-using DiscoveryTrim = int (*)(std::vector<uint8_t>& sdr);
+// one: the sensor list cut to what the car feeds). carSensors: the car's own readings it gave a value for (bits
+// 1 << sensor type, core/car_sensors.hpp), whose sensors it declares. Returns what it removed.
+using DiscoveryTrim = int (*)(std::vector<uint8_t>& sdr, uint32_t carSensors);
 void setDiscoveryTrim(DiscoveryTrim trim);
 
 // What the phone is told about this car: the template adapted by every step above. vehicleFile: the model, year,
@@ -81,13 +82,14 @@ void setDiscoveryTrim(DiscoveryTrim trim);
 // and its guidance sink (channel 8) as it is, instead of removeMediaChannel and retypeGuidanceSink; false, the default,
 // is the description of every car so far, byte for byte.
 // carFuel: the fuel the car says it runs on, used unless the vehicle file says "fuel="; null keeps the file's, or
-// petrol.
+// petrol. carSensors: the sensors the car's readings gave a value for (DiscoveryTrim), handed to the platform's trim;
+// 0, the default, declares none of them.
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,
                                               const char* softwareVersion, const DisplayPlan& display = DisplayPlan(),
                                               const char* make = nullptr,
                                               DriverPosition codedSide = DriverPosition::kLeft,
                                               const char* codedModel = nullptr, bool audioOverAa = false,
-                                              const FuelType* carFuel = nullptr);
+                                              const FuelType* carFuel = nullptr, uint32_t carSensors = 0);
 
 }  // namespace aa
 

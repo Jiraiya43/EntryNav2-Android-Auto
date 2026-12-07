@@ -217,6 +217,67 @@ int main() {
     unlink(gpsFile);
     std::vector<uint8_t> junk(5, 0xff);  // unparsable input is left alone
     CHECK(evo::filterSdrSensors(junk, evo::keptSensorTypes(false)) == 0 && junk.size() == 5);
+    // The car's own readings (core/car_sensors.hpp): declared only those it gave a value for, ENVIRONMENT (11) added
+    // since the template lacks it, each in ascending order among the others; any other bit of the mask ignored.
+    const uint32_t car = (1u << 5) | (1u << 6) | (1u << 7) | (1u << 8) | (1u << 11);
+    CHECK(evo::keptSensorTypes(false, car) == std::vector<int>({5, 6, 7, 8, 10, 11, 13}));
+    CHECK(evo::keptSensorTypes(true, car) == std::vector<int>({1, 5, 6, 7, 8, 10, 11, 13}));
+    CHECK(evo::keptSensorTypes(false, (1u << 1) | (1u << 2) | (1u << 10) | (1u << 13) | (1u << 31)) ==
+          evo::keptSensorTypes(false));
+    CHECK(evo::keptSensorTypes(false, 1u << 8) == std::vector<int>({8, 10, 13}));
+    std::vector<uint8_t> allCar = orig;
+    aa::removeMediaChannel(allCar);
+    CHECK(evo::trimDiscoverySensors(allCar, car) == 7);  // LOCATION, COMPASS, SPEED and the 4 motion ones
+    std::vector<uint64_t> declared;
+    channels(allCar, declared);
+    CHECK(declared == std::vector<uint64_t>({5, 6, 7, 8, 10, 11, 13}));
+    std::vector<uint8_t> gearOnly = orig, outsideOnly = orig;
+    CHECK(evo::trimDiscoverySensors(gearOnly, 1u << 8) == 10);
+    channels(gearOnly, declared);
+    CHECK(declared == std::vector<uint64_t>({8, 10, 13}));
+    CHECK(evo::trimDiscoverySensors(outsideOnly, 1u << 11) == 11);
+    channels(outsideOnly, declared);
+    CHECK(declared == std::vector<uint64_t>({10, 11, 13}));
+    // Nothing given by the car: the very description of before.
+    std::vector<uint8_t> noCar = orig;
+    aa::removeMediaChannel(noCar);
+    evo::trimDiscoverySensors(noCar, 0);
+    CHECK(noCar == sdr);
+    // Adding: only what is missing, the rest of the sensor source kept as it was (its fuel types, its connector).
+    std::vector<uint8_t> added = orig;
+    CHECK(evo::addSdrSensors(added, std::vector<int>({11, 5})) == 1);
+    channels(added, declared);
+    CHECK(declared == std::vector<uint64_t>({1, 2, 3, 5, 6, 7, 8, 10, 11, 13, 19, 20, 21, 22}));
+    std::vector<uint8_t> addedService, addedSource;
+    CHECK(service(added, 1, addedService) && sub(addedService, 2, addedSource));
+    CHECK(values(addedSource, 3) == std::vector<uint64_t>({1, 10}));
+    CHECK(values(addedSource, 4) == std::vector<uint64_t>({8}) && value(addedSource, 2) == 256);
+    std::vector<uint8_t> unchanged = orig;
+    CHECK(evo::addSdrSensors(unchanged, std::vector<int>({5, 13})) == 0 && unchanged == orig);
+    CHECK(evo::addSdrSensors(unchanged, std::vector<int>()) == 0 && unchanged == orig);
+    CHECK(evo::addSdrSensors(junk, std::vector<int>({11})) == 0 && junk.size() == 5);
+    std::vector<uint8_t> sourceless;
+    aa::pb::appendString(sourceless, 2, "BMW");
+    const std::vector<uint8_t> sourcelessBefore = sourceless;
+    CHECK(evo::addSdrSensors(sourceless, std::vector<int>({11})) == 0 && sourceless == sourcelessBefore);
+    // A sensor source whose inside is cut short: left as it was, nothing added.
+    std::vector<uint8_t> cutSource, cutService, cut;
+    cutSource.push_back(0x0a);  // a sensor announcing 5 bytes, one there
+    cutSource.push_back(0x05);
+    cutSource.push_back(0x08);
+    aa::pb::appendUint(cutService, 1, 1);
+    aa::pb::appendMessage(cutService, 2, cutSource);
+    aa::pb::appendMessage(cut, 1, cutService);
+    const std::vector<uint8_t> cutBefore = cut;
+    CHECK(evo::addSdrSensors(cut, std::vector<int>({11})) == 0 && cut == cutBefore);
+    // Through the core: the description built with the car's readings gets them from the trim; without, as before.
+    std::vector<uint64_t> built;
+    channels(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, aa::DisplayPlan(),
+                                          nullptr, aa::DriverPosition::kLeft, nullptr, false, nullptr, car),
+             built);
+    CHECK(built == std::vector<uint64_t>({5, 6, 7, 8, 10, 11, 13}));
+    channels(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr), built);
+    CHECK(built == std::vector<uint64_t>({10, 13}));
     // Vehicle file (written at installation for another car): model, year, side and fuel, invalid lines ignored.
     char vehicle[96];
     snprintf(vehicle, sizeof(vehicle), "/tmp/entry-sdr-vehicle-%d", int(getpid()));

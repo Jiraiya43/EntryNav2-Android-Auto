@@ -147,6 +147,10 @@ public:
     void postCarKeptGuidance();
     // The car's latest fix (monotonic capture time); an invalid one when the car's feed expired.
     void postCarLocation(const CarLocation& location);
+    // The car's gear, parking brake, outside temperature, odometer and fuel as they are now (core/car_sensors.hpp),
+    // kept across sessions. Each sensor the phone started gets its value on each change, a transient error while the
+    // car gives none. The discovery declares those the car gave a value for since the program started.
+    void postCarReadings(const CarReadings& readings);
     // Car microphone PCM, 16 kHz mono S16LE: sent while the phone keeps the microphone open, dropped otherwise.
     void postMicData(const uint8_t* pcm, size_t len);
     // Sound through Android Auto: the car took the sound back (another source chosen in iDrive), the phone is told it
@@ -193,6 +197,7 @@ private:
     void sendCarInput();
     void sendCarFocus(FocusRequest focus);
     bool sendLocation();
+    bool sendCarSensors();  // what the car's readings owe the sensors the phone started
     bool sendSensorEvent(uint32_t type);
     bool sendVideoFocus(bool projected, bool unrequested);
     bool sendNavigationFocus(bool projected);

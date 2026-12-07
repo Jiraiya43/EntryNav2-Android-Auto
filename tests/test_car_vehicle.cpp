@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The car's wheel speed and engine type (Vehicle 0x05.00, platform/car_vehicle.hpp) on a fake vMOST connection: the
-// statuses as CARPLAY decodes them, what is asked of the bus (one copy, one Get per function, nothing else), the
-// speed's freshness and scale, and the fuel told to the phone. Runs on the PC and on ARM under QEMU.
+// What the car says of itself (platform/car_vehicle.hpp) on a fake vMOST connection: the wheel speed and engine type
+// as CARPLAY decodes them, the gear, parking brake, odometer, outside temperature and tank as iDrive does, what is
+// asked of the bus (one copy per block, one Get per function, nothing else), the speed's freshness and scale, the fuel
+// told to the phone, and the readings for its sensors: units, values that say nothing, none once the connection is
+// lost. Runs on the PC and on ARM under QEMU.
 #include <stdio.h>
 #include <string.h>
 
@@ -40,6 +42,7 @@ struct Sent {
     uint16_t fkt;
     uint32_t op;
     uint16_t len;
+    uint8_t first, second;  // the first two bytes of the parameters, 0xEE when absent
 };
 struct Shadow {
     uint8_t fblock, inst;
@@ -47,20 +50,27 @@ struct Shadow {
 };
 class FakePort : public evo::VmostPort {
 public:
-    FakePort() : shadowRc(0), sendRc(0), up(true) {}
+    FakePort() : shadowRc(0), sendRc(0), refused(0), up(true) {}
     int send(evo::VmostMsgOut& m) override {
-        Sent s = {m.fblock, m.inst, m.fkt, m.op, m.len};
+        Sent s = {m.fblock,
+                  m.inst,
+                  m.fkt,
+                  m.op,
+                  m.len,
+                  static_cast<uint8_t>(m.len > 0 && m.data ? m.data[0] : 0xEE),
+                  static_cast<uint8_t>(m.len > 1 && m.data ? m.data[1] : 0xEE)};
         sent.push_back(s);
         return sendRc;
     }
     int shadow(uint8_t fblock, uint8_t inst, bool on) override {
         Shadow s = {fblock, inst, on};
         shadows.push_back(s);
-        return shadowRc;
+        return fblock == refused ? 7 : shadowRc;
     }
     void pump(int) override {}
     bool linked() override { return up; }
     int shadowRc, sendRc;
+    uint8_t refused;  // a block whose copy vmostd refuses
     bool up;
     std::vector<Sent> sent;
     std::vector<Shadow> shadows;
@@ -92,6 +102,132 @@ bool decoders() {
     CHECK(evo::decodeEngineType(message(0x05, 0x00, 0x701, 0xC, speed50, 2)) == -1);
     const uint8_t outOfRange[] = {0x21, 0x04, 0x08, 0x16, 0x01, 0x02, 0x14};  // past the 0..15 CARPLAY reads
     CHECK(evo::decodeEngineType(message(0x05, 0x00, 0x701, 0xC, outOfRange, 7)) == -1);
+    // One-byte statuses of 05.00, each up to what iDrive's proxy reads.
+    const uint8_t b0[] = {0x00}, b2[] = {0x02}, b3[] = {0x03}, b4[] = {0x04}, b15[] = {0x0F}, b16[] = {0x10};
+    CHECK(evo::decodeGearBox(message(0x05, 0x00, 0x228, 0xC, b3, 1)) == 3);
+    CHECK(evo::decodeGearBox(message(0x05, 0x00, 0x228, 0xC, b15, 1)) == 15);
+    CHECK(evo::decodeGearBox(message(0x05, 0x00, 0x228, 0xC, b16, 1)) == -1);
+    CHECK(evo::decodeGearBox(message(0x05, 0x00, 0x228, 0xC, b3, 0)) == -1);
+    CHECK(evo::decodeGearBox(message(0x05, 0x00, 0x228, 0xC, nullptr, 1)) == -1);
+    CHECK(evo::decodeGearBox(message(0x05, 0x00, 0x228, 0xF, b3, 1)) == -1);
+    CHECK(evo::decodeGearBox(message(0x05, 0x01, 0x228, 0xC, b3, 1)) == -1);
+    CHECK(evo::decodeGearBox(message(0x05, 0x00, 0x22C, 0xC, b3, 1)) == -1);
+    CHECK(evo::decodeReverseGear(message(0x05, 0x00, 0x22C, 0xC, b2, 1)) == 2);
+    CHECK(evo::decodeReverseGear(message(0x05, 0x00, 0x22C, 0xC, b4, 1)) == -1);
+    CHECK(evo::decodeReverseGear(message(0x05, 0x00, 0x228, 0xC, b2, 1)) == -1);
+    CHECK(evo::decodeHandBrake(message(0x05, 0x00, 0xCB5, 0xC, b3, 1)) == 3);
+    CHECK(evo::decodeHandBrake(message(0x05, 0x00, 0xCB5, 0xC, b4, 1)) == -1);
+    CHECK(evo::decodeHandBrake(message(0x05, 0x00, 0xCB6, 0xC, b2, 1)) == -1);
+    const uint8_t standstill[] = {0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0};  // then 5 enums and 3 UWords
+    CHECK(evo::decodeStandstillParkingBrake(message(0x05, 0x00, 0xD01, 0xC, standstill, 11)) == 1);
+    CHECK(evo::decodeStandstillParkingBrake(message(0x05, 0x00, 0xD01, 0xC, b15, 1)) == 15);
+    CHECK(evo::decodeStandstillParkingBrake(message(0x05, 0x00, 0xD01, 0xC, b16, 1)) == -1);
+    CHECK(evo::decodeStandstillParkingBrake(message(0x05, 0x00, 0x701, 0xC, b0, 1)) == -1);
+    // MileageKM: one ULong, high byte first (libhmibase's readUInt32).
+    const uint8_t mileage[] = {0x00, 0x01, 0xE2, 0x40};  // 123456 km
+    uint32_t km = 7;
+    CHECK(evo::decodeMileage(message(0x05, 0x00, 0xCA0, 0xC, mileage, 4), km) && km == 123456);
+    const uint8_t wide[] = {0x12, 0x34, 0x56, 0x78};
+    CHECK(evo::decodeMileage(message(0x05, 0x00, 0xCA0, 0xC, wide, 4), km) && km == 0x12345678u);
+    km = 7;
+    CHECK(!evo::decodeMileage(message(0x05, 0x00, 0xCA0, 0xC, mileage, 3), km) && km == 7);
+    CHECK(!evo::decodeMileage(message(0x05, 0x00, 0xCA1, 0xC, mileage, 4), km));
+    CHECK(!evo::decodeMileage(message(0x05, 0x00, 0xCA0, 0x1, mileage, 4), km));
+    // TemperatureExterior of the Climate block 71.00: the raw byte, whatever it is.
+    const uint8_t cold[] = {0x00}, warm[] = {0x6E}, noValue[] = {0xFF};
+    CHECK(evo::decodeOutsideTemperature(message(0x71, 0x00, 0x256, 0xC, cold, 1)) == 0);
+    CHECK(evo::decodeOutsideTemperature(message(0x71, 0x00, 0x256, 0xC, warm, 1)) == 0x6E);
+    CHECK(evo::decodeOutsideTemperature(message(0x71, 0x00, 0x256, 0xC, noValue, 1)) == 0xFF);
+    CHECK(evo::decodeOutsideTemperature(message(0x71, 0x00, 0x255, 0xC, warm, 1)) == -1);  // the inside one
+    CHECK(evo::decodeOutsideTemperature(message(0x71, 0x01, 0x256, 0xC, warm, 1)) == -1);
+    CHECK(evo::decodeOutsideTemperature(message(0x05, 0x00, 0x256, 0xC, warm, 1)) == -1);
+    CHECK(evo::decodeOutsideTemperature(message(0x71, 0x00, 0x256, 0xC, warm, 0)) == -1);
+    // RangeTankStatus of the cluster E0.00: Pos, coolant, level, left, right, reserve, range (UWord, up to 0xFFF).
+    const uint8_t tank[] = {0x00, 0x00, 0x00, 0x2A, 0x15, 0x15, 0x01, 0x02, 0x0B};
+    evo::TankStatus t = {9, 9, 9};
+    CHECK(evo::decodeTankStatus(message(0xE0, 0x00, 0x512, 0xC, tank, 9), t));
+    CHECK(t.level == 42 && t.reserve == 1 && t.rangeKm == 523);
+    CHECK(!evo::decodeTankStatus(message(0xE0, 0x00, 0x512, 0xC, tank, 8), t));
+    CHECK(!evo::decodeTankStatus(message(0xE0, 0x00, 0x511, 0xC, tank, 9), t));
+    CHECK(!evo::decodeTankStatus(message(0xE0, 0x01, 0x512, 0xC, tank, 9), t));
+    CHECK(!evo::decodeTankStatus(message(0xE0, 0x00, 0x512, 0xF, tank, 9), t));
+    const uint8_t badReserve[] = {0x00, 0x00, 0x00, 0x2A, 0x15, 0x15, 0x04, 0x02, 0x0B};
+    const uint8_t badCoolant[] = {0x00, 0x00, 0x04, 0x2A, 0x15, 0x15, 0x00, 0x02, 0x0B};
+    const uint8_t badRange[] = {0x00, 0x00, 0x00, 0x2A, 0x15, 0x15, 0x00, 0x10, 0x00};
+    const uint8_t noRange[] = {0x00, 0x00, 0x03, 0x2A, 0x15, 0x15, 0x03, 0x0F, 0xFF};
+    CHECK(!evo::decodeTankStatus(message(0xE0, 0x00, 0x512, 0xC, badReserve, 9), t));
+    CHECK(!evo::decodeTankStatus(message(0xE0, 0x00, 0x512, 0xC, badCoolant, 9), t));
+    CHECK(!evo::decodeTankStatus(message(0xE0, 0x00, 0x512, 0xC, badRange, 9), t));
+    CHECK(t.level == 42 && t.reserve == 1 && t.rangeKm == 523);
+    CHECK(evo::decodeTankStatus(message(0xE0, 0x00, 0x512, 0xC, noRange, 9), t) && t.reserve == 3 &&
+          t.rangeKm == evo::kTankRangeNone);
+    return true;
+}
+
+// What the statuses say for the phone's sensors, as iDrive reads them.
+bool meanings() {
+    // The gear: 1 neutral, 2 reverse, 3 park, 4 to 14 forward, 0 and 15 nothing; ReverseGear 2 is reverse too.
+    for (int box = -1; box <= 16; ++box) {
+        int32_t gear = -7;
+        const bool known = evo::carGear(box, 1, gear);
+        if (box == 1) {
+            CHECK(known && gear == aa::kGearNeutral);
+        } else if (box == 2) {
+            CHECK(known && gear == aa::kGearReverse);
+        } else if (box == 3) {
+            CHECK(known && gear == aa::kGearPark);
+        } else if (box >= 4 && box <= 14) {
+            CHECK(known && gear == aa::kGearDrive);
+        } else {
+            CHECK(!known && gear == -7);
+        }
+        int32_t reverse = -7;
+        CHECK(evo::carGear(box, 2, reverse) && reverse == aa::kGearReverse);
+    }
+    int32_t gear = -7;
+    CHECK(!evo::carGear(-1, -1, gear) && !evo::carGear(15, 0, gear) && !evo::carGear(15, 3, gear) && gear == -7);
+    // The parking brake: the hand brake's contact, 2 applied and 1 released; when it says nothing (0, 3, none yet),
+    // StateStandstillFunctions' ParkingBrake, 1 applied.
+    bool applied = false;
+    CHECK(evo::parkingBrakeApplied(2, -1, applied) && applied);
+    CHECK(evo::parkingBrakeApplied(2, 0, applied) && applied);
+    CHECK(evo::parkingBrakeApplied(1, 1, applied) && !applied);
+    applied = true;
+    CHECK(!evo::parkingBrakeApplied(0, -1, applied) && !evo::parkingBrakeApplied(3, -1, applied) &&
+          !evo::parkingBrakeApplied(-1, -1, applied) && applied);
+    CHECK(evo::parkingBrakeApplied(0, 1, applied) && applied);
+    CHECK(evo::parkingBrakeApplied(3, 2, applied) && !applied);
+    applied = true;
+    CHECK(evo::parkingBrakeApplied(-1, 0, applied) && !applied);
+    CHECK(evo::parkingBrakeApplied(-1, 15, applied) && !applied);
+    // The outside temperature: value / 2 - 40 C, valid up to 250 (85 C).
+    int32_t e3 = 7;
+    CHECK(evo::outsideTemperatureE3(0, e3) && e3 == -40000);
+    CHECK(evo::outsideTemperatureE3(1, e3) && e3 == -39500);
+    CHECK(evo::outsideTemperatureE3(0x6E, e3) && e3 == 15000);
+    CHECK(evo::outsideTemperatureE3(80, e3) && e3 == 0);
+    CHECK(evo::outsideTemperatureE3(250, e3) && e3 == 85000);
+    e3 = 7;
+    CHECK(!evo::outsideTemperatureE3(251, e3) && !evo::outsideTemperatureE3(255, e3) &&
+          !evo::outsideTemperatureE3(-1, e3) && e3 == 7);
+    // The tank: its reserve 0 or 1 and its range unless 0xFFF; nothing at all when the reserve says nothing.
+    aa::CarReadings r;
+    evo::TankStatus t = {42, 0, 523};
+    evo::tankReadings(t, r);
+    CHECK(r.hasLowFuel && !r.lowFuel && r.hasFuelRange && r.fuelRangeKm == 523);
+    t.reserve = 1;
+    t.rangeKm = evo::kTankRangeNone;
+    evo::tankReadings(t, r);
+    CHECK(r.hasLowFuel && r.lowFuel && !r.hasFuelRange);
+    t.rangeKm = 0;
+    evo::tankReadings(t, r);
+    CHECK(r.hasFuelRange && r.fuelRangeKm == 0);
+    for (uint8_t reserve = 2; reserve <= 3; ++reserve) {
+        t.reserve = reserve;
+        t.rangeKm = 523;
+        evo::tankReadings(t, r);
+        CHECK(!r.hasLowFuel && !r.hasFuelRange);
+    }
     return true;
 }
 
@@ -139,30 +275,45 @@ bool engineTypes() {
     return true;
 }
 
+// Each read: its block and instance, its function, a Get, and its parameters' length (and first two bytes).
+bool isGet(const Sent& s, uint8_t fblock, uint16_t fkt, uint16_t len = 0) {
+    return s.fblock == fblock && s.inst == 0x00 && s.fkt == fkt && s.op == evo::kMostOpGet && s.len == len;
+}
+
 bool onTheBus() {
-    // At the first tick: a copy of 05.00, then one plain read of each function, and nothing more ever after.
+    // At the first tick: a copy of 05.00, 71.00 and E0.00, then one plain read of each function, and nothing more ever
+    // after.
     FakePort port;
     evo::CarVehicle vehicle;
     vehicle.readWheelSpeed(true);
     CHECK(vehicle.dueInMs(0) == 0);
     vehicle.tick(0, port);
-    CHECK(port.shadows.size() == 1 && port.shadows[0].fblock == 0x05 && port.shadows[0].inst == 0x00 &&
-          port.shadows[0].on);
-    CHECK(port.sent.size() == 2);
-    CHECK(port.sent[0].fblock == 0x05 && port.sent[0].inst == 0x00 && port.sent[0].fkt == 0x621 &&
-          port.sent[0].op == evo::kMostOpGet && port.sent[0].len == 0);
-    CHECK(port.sent[1].fblock == 0x05 && port.sent[1].inst == 0x00 && port.sent[1].fkt == 0x701 &&
-          port.sent[1].op == evo::kMostOpGet && port.sent[1].len == 0);
+    CHECK(port.shadows.size() == 3);
+    CHECK(port.shadows[0].fblock == 0x05 && port.shadows[0].inst == 0x00 && port.shadows[0].on);
+    CHECK(port.shadows[1].fblock == 0x71 && port.shadows[1].inst == 0x00 && port.shadows[1].on);
+    CHECK(port.shadows[2].fblock == 0xE0 && port.shadows[2].inst == 0x00 && port.shadows[2].on);
+    CHECK(port.sent.size() == 9);
+    CHECK(isGet(port.sent[0], 0x05, 0x621) && isGet(port.sent[1], 0x05, 0x701));
+    CHECK(isGet(port.sent[2], 0x05, 0x228) && isGet(port.sent[3], 0x05, 0x22C) && isGet(port.sent[4], 0x05, 0xCB5) &&
+          isGet(port.sent[5], 0x05, 0xD01) && isGet(port.sent[6], 0x05, 0xCA0));
+    CHECK(isGet(port.sent[7], 0x71, 0x256));
+    // The tank's read names position 0, as iDrive's car data asks it (TSimpleProperty0: get(0)).
+    CHECK(isGet(port.sent[8], 0xE0, 0x512, 2) && port.sent[8].first == 0x00 && port.sent[8].second == 0x00);
     CHECK(vehicle.dueInMs(0) > 100);
     vehicle.tick(100, port);
     vehicle.tick(5000, port);
-    CHECK(port.sent.size() == 2 && port.shadows.size() == 1);
-    // Its messages only: the block's instance 0.
+    CHECK(port.sent.size() == 9 && port.shadows.size() == 3);
+    // Its messages only: the three blocks' instance 0.
     CHECK(vehicle.wants(message(0x05, 0x00, 0x621, 0xC, nullptr, 0)) &&
-          vehicle.wants(message(0x05, 0x00, 0xC31, 0xC, nullptr, 0)));
+          vehicle.wants(message(0x05, 0x00, 0xC31, 0xC, nullptr, 0)) &&
+          vehicle.wants(message(0x71, 0x00, 0x256, 0xC, nullptr, 0)) &&
+          vehicle.wants(message(0xE0, 0x00, 0x512, 0xC, nullptr, 0)));
     CHECK(!vehicle.wants(message(0x05, 0x01, 0x621, 0xC, nullptr, 0)) &&
           !vehicle.wants(message(0x15, 0x00, 0x621, 0xC, nullptr, 0)) &&
-          !vehicle.wants(message(0x03, 0x00, 0xC03, 0xC, nullptr, 0)));
+          !vehicle.wants(message(0x03, 0x00, 0xC03, 0xC, nullptr, 0)) &&
+          !vehicle.wants(message(0x71, 0x01, 0x256, 0xC, nullptr, 0)) &&
+          !vehicle.wants(message(0xE0, 0x01, 0x512, 0xC, nullptr, 0)) &&
+          !vehicle.wants(message(0xE5, 0x00, 0x512, 0xC, nullptr, 0)));
     // The wheel speed as it comes, and the fuel the phone is told.
     CHECK(!vehicle.wheelSpeed().seen);
     aa::FuelType fuel = aa::FuelType::kUnleaded;
@@ -190,58 +341,160 @@ bool onTheBus() {
     const uint8_t error[] = {0x01, 0x02};  // an error answer changes nothing
     vehicle.onMessage(message(0x05, 0x00, 0x621, 0xF, error, 2));
     CHECK(vehicle.wheelSpeed().raw == evo::kCarSpeedInvalid);
-    // The end: the copy given back while the connection holds; nothing else sent.
+    // The end: each copy given back while the connection holds; nothing else sent.
     vehicle.finish(port);
-    CHECK(port.shadows.size() == 2 && port.shadows[1].fblock == 0x05 && port.shadows[1].inst == 0x00 &&
-          !port.shadows[1].on && port.sent.size() == 2);
+    CHECK(port.shadows.size() == 6 && port.sent.size() == 9);
+    CHECK(port.shadows[3].fblock == 0x05 && port.shadows[3].inst == 0x00 && !port.shadows[3].on);
+    CHECK(port.shadows[4].fblock == 0x71 && port.shadows[4].inst == 0x00 && !port.shadows[4].on);
+    CHECK(port.shadows[5].fblock == 0xE0 && port.shadows[5].inst == 0x00 && !port.shadows[5].on);
+    vehicle.summary();
+    return true;
+}
+
+// The statuses as they come, into the readings for the phone's sensors.
+bool readingsForThePhone() {
+    FakePort port;
+    evo::CarVehicle vehicle;
+    vehicle.keepLogs(true);
+    vehicle.tick(0, port);
+    aa::CarReadings r = vehicle.readings();
+    CHECK(!r.hasGear && !r.hasParkingBrake && !r.hasTemperature && !r.hasOdometer && !r.hasFuelRange && !r.hasLowFuel);
+    CHECK(aa::carSensorMask(r) == 0);
+    // The gear.
+    const uint8_t park[] = {0x03}, reverse[] = {0x02}, drive[] = {0x05}, unknown[] = {0x0F}, engaged[] = {0x02},
+                  released[] = {0x01};
+    vehicle.onMessage(message(0x05, 0x00, 0x228, 0xC, park, 1));
+    r = vehicle.readings();
+    CHECK(r.hasGear && r.gear == aa::kGearPark);
+    vehicle.onMessage(message(0x05, 0x00, 0x228, 0xC, drive, 1));
+    CHECK(vehicle.readings().gear == aa::kGearDrive);
+    vehicle.onMessage(message(0x05, 0x00, 0x228, 0xC, unknown, 1));
+    CHECK(!vehicle.readings().hasGear);  // no information: no stale gear either
+    vehicle.onMessage(message(0x05, 0x00, 0x22C, 0xC, engaged, 1));
+    r = vehicle.readings();
+    CHECK(r.hasGear && r.gear == aa::kGearReverse);  // a manual gearbox's reverse
+    vehicle.onMessage(message(0x05, 0x00, 0x22C, 0xC, released, 1));
+    CHECK(!vehicle.readings().hasGear);  // the GearBox still says nothing
+    vehicle.onMessage(message(0x05, 0x00, 0x228, 0xC, reverse, 1));
+    CHECK(vehicle.readings().gear == aa::kGearReverse);
+    // The parking brake: the hand brake's contact, else the standstill functions'.
+    const uint8_t noContact[] = {0x03}, standstillOn[] = {0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    vehicle.onMessage(message(0x05, 0x00, 0xCB5, 0xC, noContact, 1));
+    CHECK(!vehicle.readings().hasParkingBrake);
+    vehicle.onMessage(message(0x05, 0x00, 0xD01, 0xC, standstillOn, 11));
+    r = vehicle.readings();
+    CHECK(r.hasParkingBrake && r.parkingBrake);
+    vehicle.onMessage(message(0x05, 0x00, 0xCB5, 0xC, released, 1));
+    r = vehicle.readings();
+    CHECK(r.hasParkingBrake && !r.parkingBrake);
+    // The outside temperature, in thousandths of a degree.
+    const uint8_t minus5[] = {0x46}, none[] = {0xFF};
+    vehicle.onMessage(message(0x71, 0x00, 0x256, 0xC, minus5, 1));
+    r = vehicle.readings();
+    CHECK(r.hasTemperature && r.temperatureE3 == -5000);
+    vehicle.onMessage(message(0x71, 0x00, 0x256, 0xC, none, 1));
+    CHECK(!vehicle.readings().hasTemperature);
+    // The odometer in km.
+    const uint8_t mileage[] = {0x00, 0x01, 0xE2, 0x40}, huge[] = {0xFF, 0xFF, 0xFF, 0xFF};
+    vehicle.onMessage(message(0x05, 0x00, 0xCA0, 0xC, mileage, 4));
+    r = vehicle.readings();
+    CHECK(r.hasOdometer && r.odometerKm == 123456);
+    vehicle.onMessage(message(0x05, 0x00, 0xCA0, 0xC, huge, 4));
+    CHECK(!vehicle.readings().hasOdometer);  // past what the phone's field holds
+    vehicle.onMessage(message(0x05, 0x00, 0xCA0, 0xC, mileage, 4));
+    // The tank: range and reserve; a status whose reserve says nothing gives neither.
+    const uint8_t tank[] = {0x00, 0x00, 0x00, 0x2A, 0x15, 0x15, 0x00, 0x02, 0x0B};
+    const uint8_t silent[] = {0x00, 0x00, 0x00, 0x2A, 0x15, 0x15, 0x02, 0x02, 0x0B};
+    vehicle.onMessage(message(0xE0, 0x00, 0x512, 0xC, tank, 9));
+    r = vehicle.readings();
+    CHECK(r.hasFuelRange && r.fuelRangeKm == 523 && r.hasLowFuel && !r.lowFuel);
+    CHECK(aa::carSensorMask(r) == ((1u << 5) | (1u << 6) | (1u << 7) | (1u << 8)));
+    vehicle.onMessage(message(0xE0, 0x00, 0x512, 0xC, silent, 9));
+    r = vehicle.readings();
+    CHECK(!r.hasFuelRange && !r.hasLowFuel);
+    // Error answers change nothing.
+    const uint8_t error[] = {0x01, 0x02};
+    vehicle.onMessage(message(0x05, 0x00, 0x228, 0xF, error, 2));
+    vehicle.onMessage(message(0x71, 0x00, 0x256, 0xF, error, 2));
+    vehicle.onMessage(message(0xE0, 0x00, 0x512, 0xF, error, 2));
+    r = vehicle.readings();
+    CHECK(r.hasGear && r.gear == aa::kGearReverse && r.hasOdometer && r.hasParkingBrake);
+    // The connection lost: every reading stale, none given to the phone any more.
+    vehicle.connectionLost();
+    r = vehicle.readings();
+    CHECK(!r.hasGear && !r.hasParkingBrake && !r.hasTemperature && !r.hasOdometer && !r.hasFuelRange && !r.hasLowFuel);
     vehicle.summary();
     return true;
 }
 
 bool withoutWheelSpeed() {
-    // The car's position does not go to the phone (no GNSS ring, the phone's GPS box): the engine type alone.
+    // The car's position does not go to the phone (no GNSS ring, the phone's GPS box): everything but the speed.
     FakePort port;
     evo::CarVehicle vehicle;
     vehicle.tick(0, port);
-    CHECK(port.shadows.size() == 1 && port.sent.size() == 1 && port.sent[0].fkt == 0x701);
+    CHECK(port.shadows.size() == 3 && port.sent.size() == 8 && port.sent[0].fkt == 0x701);
+    for (size_t i = 0; i < port.sent.size(); ++i) {
+        CHECK(port.sent[i].fkt != 0x621);
+    }
     const uint8_t moving[] = {0x0C, 0x80};
     vehicle.onMessage(message(0x05, 0x00, 0x621, 0xC, moving, 2));  // let through by another read's filter bit
     CHECK(!vehicle.wheelSpeed().seen);
-    // vmostd refuses the copy: nothing is read, nothing given back.
+    // vmostd refuses the copies: nothing is read, nothing given back.
     FakePort refusing;
     refusing.shadowRc = 5;
     evo::CarVehicle unread;
     unread.readWheelSpeed(true);
     unread.tick(0, refusing);
-    CHECK(refusing.shadows.size() == 1 && refusing.sent.empty());
+    CHECK(refusing.shadows.size() == 3 && refusing.sent.empty());
     unread.finish(refusing);
-    CHECK(refusing.shadows.size() == 1);
-    // The connection lost: nothing more can be asked, the copy is not given back.
+    CHECK(refusing.shadows.size() == 3);
+    // vmostd refuses one block's copy: that block alone is neither read nor given back.
+    for (int which = 0; which < 3; ++which) {
+        static const uint8_t blocks[] = {0x05, 0x71, 0xE0};
+        FakePort partial;
+        partial.refused = blocks[which];
+        evo::CarVehicle some;
+        some.tick(0, partial);
+        CHECK(partial.shadows.size() == 3);
+        for (size_t i = 0; i < partial.sent.size(); ++i) {
+            CHECK(partial.sent[i].fblock != blocks[which]);
+        }
+        CHECK(partial.sent.size() == (which == 0 ? 2u : 7u));
+        some.finish(partial);
+        CHECK(partial.shadows.size() == 5);
+        for (size_t i = 3; i < partial.shadows.size(); ++i) {
+            CHECK(partial.shadows[i].fblock != blocks[which] && !partial.shadows[i].on);
+        }
+    }
+    // The connection lost: nothing more can be asked, the copies are not given back.
     FakePort lost;
     evo::CarVehicle cut;
     cut.readWheelSpeed(true);
     cut.tick(0, lost);
     cut.connectionLost();
     cut.finish(lost);
-    CHECK(lost.shadows.size() == 1 && lost.sent.size() == 2);
-    // The connection gone before the end: the copy is not given back either.
+    CHECK(lost.shadows.size() == 3 && lost.sent.size() == 9);
+    // The connection gone before the end: the copies are not given back either.
     FakePort down;
     evo::CarVehicle closing;
     closing.tick(0, down);
     down.up = false;
     closing.finish(down);
-    CHECK(down.shadows.size() == 1);
+    CHECK(down.shadows.size() == 3);
     return true;
 }
 
 }  // namespace
 
 int main() {
-    if (!decoders() || !speedScaleAndFreshness() || !engineTypes() || !onTheBus() || !withoutWheelSpeed()) {
+    if (!decoders() || !meanings() || !speedScaleAndFreshness() || !engineTypes() || !onTheBus() ||
+        !readingsForThePhone() || !withoutWheelSpeed()) {
         return 1;
     }
     puts(
         "PASS car vehicle: CarSpeed2 and VehiclePartType as CARPLAY decodes them, 1/64 km/h, fresh under 1 s only, "
-        "engine types as CarPlay names them, one copy and one Get per function, given back at the end");
+        "engine types as CarPlay names them; gear, parking brake, odometer, outside temperature and tank as iDrive "
+        "reads them, none once the connection is lost; one copy per block and one Get per function, given back at the "
+        "end");
     return 0;
 }

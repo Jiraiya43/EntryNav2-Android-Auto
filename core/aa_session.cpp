@@ -209,6 +209,10 @@ void AASession::postCarLocation(const CarLocation& location) {
     inbox_.postLocation(location);
 }
 
+void AASession::postCarReadings(const CarReadings& readings) {
+    inbox_.postCarReadings(readings);
+}
+
 void AASession::postMicData(const uint8_t* pcm, size_t len) {
     inbox_.postMicrophone(pcm, len);
 }
@@ -385,7 +389,7 @@ void AASession::run() {
 }
 
 void AASession::finish() {
-    inbox_.stopLocation();
+    inbox_.stopSensors();
     // This thread alone closes the socket, whether the session ended by itself or stop() asked; the ended callback
     // runs only in the first case.
     const bool endedByItself = clearRunning();
@@ -762,13 +766,16 @@ void AASession::sendCarFocus(FocusRequest focus) {
            projected ? "FOCUSED/projected" : "UNFOCUSED/native", sent ? "sent" : "SEND FAILED");
 }
 
-// Everything the car posted since the last turn, in a fixed order: location, microphone, night mode, video focus,
-// navigation focus, keys, touches.
+// Everything the car posted since the last turn, in a fixed order: location, the car's other readings, microphone,
+// night mode, video focus, navigation focus, keys, touches.
 void AASession::sendCarInput() {
     CarBatch batch;
     inbox_.take(batch);
     if (!sendLocation()) {
         printf("[AASession] location -> phone: SEND FAILED\n");
+    }
+    if (!sendCarSensors()) {
+        printf("[AASession] car readings -> phone: SEND FAILED\n");
     }
     for (size_t i = 0; i < batch.microphone.size(); ++i) {
         if (!sendSealed(channel::kMicrophone, message::micData(nowUs(), batch.microphone[i]))) {
@@ -848,10 +855,24 @@ bool AASession::sendLocation() {
     return true;
 }
 
-// Sensors with a source: the car's location, its day or night, and a driving status that never restricts.
+bool AASession::sendCarSensors() {
+    const std::vector<std::vector<uint8_t>> messages = inbox_.takeCarSensors();
+    for (size_t i = 0; i < messages.size(); ++i) {
+        if (!sendSealed(channel::kSensors, messages[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Sensors with a source: the car's location, its other readings, its day or night, and a driving status that never
+// restricts.
 bool AASession::sendSensorEvent(uint32_t type) {
     if (type == sensor::kLocation) {
         return sendLocation();
+    }
+    if (carSensorIndex(type) < kCarSensorCount) {
+        return sendCarSensors();
     }
     if (type == sensor::kNightMode) {
         const int state = inbox_.nightState();

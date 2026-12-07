@@ -504,10 +504,12 @@ int main(int argc, char** argv) {
             app.carMic.keepLogs(logsKept);  // the maintenance profile: the exchange with micin step by step
             knob.addPeer(&app.carMic);      // micin's scenario, asked on the same connection
         }
-        // The car's engine type for the phone, and its wheel speed where the car's position goes to the phone.
+        // The car's engine type, gear, parking brake, odometer, outside temperature and tank for the phone, and its
+        // wheel speed where the car's position goes to the phone.
         static_assert(evo::EvoKnob::kMaxPeers >= 4,
                       "the cluster's fields, the sound's routes, micin and the vehicle block");
         app.vehicle.readWheelSpeed(evo::carGpsPresent());
+        app.vehicle.keepLogs(logsKept);  // the maintenance profile: a line at each change of a reading
         knob.addPeer(&app.vehicle);
         if (!knob.start(input, evo::ServiceApp::knobEvent, &app)) {
             ELOG("Main", "controller unavailable for this run");
@@ -530,6 +532,7 @@ int main(int argc, char** argv) {
             break;
         }
         app.session.postCarLocation(gpsFeed.next(carGps, app.vehicle.wheelSpeed()));
+        app.session.postCarReadings(app.vehicle.readings());  // nothing known without the controller reader
         const evo::ServiceApp::Turn turn = app.turn(service);
         failed = turn.failed;
         // Inputs reach the phone only while its picture covers the screen; otherwise they stay with iDrive.

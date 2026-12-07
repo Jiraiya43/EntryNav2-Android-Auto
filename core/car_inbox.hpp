@@ -13,6 +13,7 @@
 
 #include "aa_input.hpp"
 #include "car_location.hpp"
+#include "car_sensors.hpp"
 
 namespace aa {
 
@@ -41,7 +42,8 @@ struct CarBatch {
 
 // One lock guards everything; a pipe wakes the session thread, which waits on it next to the phone's socket. Car
 // input waits for the phone to bind the input channel and is dropped before; microphone audio flows while the phone
-// keeps the microphone open; the location and night mode go once the phone started those sensors.
+// keeps the microphone open; the location, night mode and the car's other readings go once the phone started those
+// sensors.
 class CarInbox {
 public:
     CarInbox();
@@ -63,6 +65,9 @@ public:
     // It kept guiding through the stops asked for the phone's guidance: for this session only.
     void postCarKeptGuidance();
     void postLocation(const CarLocation& location);
+    // The car's gear, parking brake, outside temperature, odometer and fuel (car_sensors.hpp): the session is woken
+    // only when a sensor the phone started has something new.
+    void postCarReadings(const CarReadings& readings);
     void postMicrophone(const uint8_t* pcm, size_t size);
 
     // Session thread.
@@ -71,6 +76,9 @@ public:
     void emptyWake();
     void take(CarBatch& batch);
     std::vector<std::vector<uint8_t>> takeLocation(uint64_t nowMs);
+    std::vector<std::vector<uint8_t>> takeCarSensors();
+    // The car's sensors it gave a value for since the program started (bits 1 << sensor type), kept across sessions.
+    uint32_t carSensorsGiven();
     // The video is not set up yet: keep the focus until video setup completes, unless a newer one came meanwhile.
     void deferFocus(FocusRequest focus);
     FocusRequest takeFocus();
@@ -79,10 +87,12 @@ public:
     void bindInput();  // the phone bound the input channel: car input is accepted from now on
     void startNightMode();
     void startLocation(uint32_t periodMs);
+    bool startCarSensor(uint32_t type);  // false for a sensor the car's readings do not feed
     void setMicrophoneOpen(bool open);
-    void stopLocation();
+    // The session ends: the position and the car's other readings no longer wake it.
+    void stopSensors();
     // A new phone: everything of the previous session is forgotten but the car's day or night, its own navigation's
-    // guidance and its last position.
+    // guidance, its last position and its other readings.
     void reset();
 
 private:
@@ -105,6 +115,7 @@ private:
     bool nightStarted_, nightChanged_;
     bool carGuides_, guidanceChanged_, carKept_;
     LocationFeed location_;
+    CarSensorFeed carSensors_;
     bool microphoneOpen_;
     std::vector<std::vector<uint8_t>> microphone_;
 };

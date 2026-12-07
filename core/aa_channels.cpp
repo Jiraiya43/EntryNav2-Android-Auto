@@ -202,9 +202,9 @@ void AASession::onDiscovery() {
     audioOverAa_ = audioPath_ && audioPath_(audio_.user);
     FuelType carFuel = FuelType::kUnleaded;
     const bool fuelKnown = carFuel_.fn && carFuel_.fn(&carFuel, carFuel_.user);
-    const Message response = message::discoveryResponse(
-        buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicleFile_, softwareVersion_, display_,
-                                 carMake_, codedSide_, codedModel_, audioOverAa_, fuelKnown ? &carFuel : nullptr));
+    const Message response = message::discoveryResponse(buildCarServiceDiscovery(
+        kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicleFile_, softwareVersion_, display_, carMake_, codedSide_,
+        codedModel_, audioOverAa_, fuelKnown ? &carFuel : nullptr, inbox_.carSensorsGiven()));
     if (sendSealed(channel::kControl, response)) {
         printf("[AASession] >>> Sent ServiceDiscoveryResponse (%u bytes)\n", static_cast<unsigned>(response.size()));
     }
@@ -276,6 +276,9 @@ void AASession::onSensorStart(uint8_t channel, const Message& message) {
         const uint32_t periodMs = bodyField(message, 2);
         inbox_.startLocation(periodMs == kNoField ? sensor::kDefaultPeriodMs : periodMs);
         printf("[AASession] location: the phone subscribed to the car's position\n");
+    }
+    if (inbox_.startCarSensor(type)) {
+        printf("[AASession] %s: the phone subscribed to the car's reading\n", carSensorName(type));
     }
     if (type != kNoField) {
         sendSensorEvent(type);

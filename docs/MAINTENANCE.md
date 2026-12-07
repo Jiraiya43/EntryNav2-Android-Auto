@@ -321,7 +321,7 @@ To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` th
 ## The car's speed, engine type and navigation coding
 
 **Tested on PC only**: never tried in a car yet. What BMW's CarPlay reads of the car for the iPhone, read the same way
-for the phone:
+for the phone, and what iDrive reads of it for its own screens, given to the phone's sensors:
 
 - **The wheel speed** (Vehicle block `0x05` instance `0`, function `0x621` CarSpeed2: one 16-bit value in 1/64 km/h,
   `0xFFFF` none), the speed CarPlay sends the iPhone ten times a second with its position. While a value less than a
@@ -334,19 +334,41 @@ for the phone:
   the way CarPlay tells the iPhone: `0`, `4`, `5` petrol, `6`, `7` diesel, `8`, `9` electric (no charging connector:
   the car does not say which); any other value says nothing, and petrol stays. A `fuel=` line in the `vehicle` file
   wins.
+- **The gear, the parking brake, the odometer, the outside temperature and the fuel**, each to the phone's sensor of
+  that name (GEAR, PARKING_BRAKE, ODOMETER, ENVIRONMENT, FUEL), read as iDrive reads them:
+  - the gear from `GearBox` (same block, `0x228`: `1` neutral, `2` reverse, `3` park; `4` to `14`, which the car's
+    files do not name, as drive; `0` and `15` say nothing) and `ReverseGear` (`0x22C`, `2` reverse);
+  - the parking brake from `HandBrake` (`0xCB5`: `2` applied, `1` released), and when it says nothing (`0`, `3`) from
+    `StateStandstillFunctions` (`0xD01`, first byte `1` applied), as iDrive's speed lock does;
+  - the odometer from `MileageKM` (`0xCA0`, in km);
+  - the outside temperature from the Climate block (`0x71` instance `0`, function `0x256` TemperatureExterior: value
+    / 2 - 40 degrees Celsius, up to `250`, so -40 to +85);
+  - the fuel from the cluster (KombiInterface block `0xE0` instance `0`, function `0x512` RangeTankStatus): the range in
+    km (`0xFFF` none) and the reserve warning, both only when its reserve byte is `0` (no) or `1` (reserve), as iDrive's
+    on-board computer takes them. The tank's level comes too, but nothing in the car's files gives its unit, and
+    nothing on the unit knows the tank's size: it is logged, not sent (the phone wants a percentage).
+
+  A sensor is declared to the phone only once the car gave a value for it since the service started (a value that
+  comes after a phone connected is declared at its next connection). While a value says nothing, or once the controller
+  reader lost its connection, the phone is told the sensor is unavailable, never left on a stale value. The driving
+  status stays unrestricted (a project choice).
 - **The navigation coding**, read by the iDrive app as CarPlay reads it when it starts (the car's persistence key
   `coding/NAVIGATION`, byte 9, low half): variants `1`, `2`, `4`, `6`, `7` and `9` have BMW factory navigation; on any
   other, CarPlay switches the GPS receiver on itself, and the car may have no GPS antenna. Then, if the position
   drifts, tick *Use the phone's GPS*: the service never ticks it, and never switches the receiver on.
 
-The block is read on the controller reader's vMOST connection: without that reader (`--input off`), nothing of this
-runs. What it sends on the car's network, nothing else, and no BMW file is changed:
+The blocks are read on the controller reader's vMOST connection: without that reader (`--input off`), nothing of
+this runs. What it sends on the car's network, nothing else, and no BMW file is changed:
 
 | Message | When |
 |---|---|
 | Shadow registration of block `0x05` instance `0` (a copy of its messages) | When the controller reader starts; removed when it stops |
 | `05.00.621` Get (CarSpeed2, read only) | Once, when the controller reader starts, if the car's position goes to the phone: it opens `vmostd`'s filter for the speed's messages |
 | `05.00.701` Get (VehiclePartType, read only) | Once, when the controller reader starts |
+| `05.00.228`, `05.00.22C`, `05.00.CB5`, `05.00.D01`, `05.00.CA0` Get (GearBox, ReverseGear, HandBrake, StateStandstillFunctions, MileageKM, read only) | Once each, when the controller reader starts |
+| Shadow registration of block `0x71` instance `0` (Climate) and of block `0xE0` instance `0` (the cluster's KombiInterface) | When the controller reader starts; removed when it stops |
+| `71.00.256` Get (TemperatureExterior, read only) | Once, when the controller reader starts |
+| `E0.00.512` Get, position `0x0000` (RangeTankStatus, read only, the position iDrive's car data asks) | Once, when the controller reader starts |
 
 Service log, always (one line each at most per start, a summary at the end):
 
@@ -354,17 +376,23 @@ Service log, always (one line each at most per start, a summary at the end):
 |---|---|
 | `[GPS] car GNSS source (BMW navigation, CarPlay): present, read only; no BMW factory navigation (coding variant 0): if the position drifts, tick Use the phone's GPS` | The navigation coding the iDrive app read (`BMW factory navigation (coding variant 4)`, or `factory navigation not read` without the app's file) |
 | `[Vehicle] 05.00: shadow OK (0); read (Get) of 0x621 wheel speed sent (0), 0x701 engine type sent (0)` | The copy and the reads at the start |
+| `[Vehicle] car data: 05.00 read (Get) of 0x228 0x22c 0xcb5 0xd01 0xca0 sent (0); 71.00 shadow OK (0), read of 0x256 sent (0); e0.00 shadow OK (0), read of 0x512 sent (0)` | The other reads and copies at the start |
 | `[Vehicle] first wheel speed: 0x0000 = 0.0 km/h, sent with the car's position` | The first speed came: `vmostd` lets the copy through |
 | `[Vehicle] engine type 6: diesel, told to the phone unless the vehicle file says fuel=` | The engine type, and the fuel it gives |
-| `[Vehicle] 05.00 function 0x621 answered an error: …` | The block refused a read |
+| `[Vehicle] first gear: GearBox 3, ReverseGear none = park (101), for the phone's sensor` | The first status of each kind of value (`gear`, `parking brake`, `outside temperature`, `odometer`, `tank`), and what it gives the phone (`no information, nothing sent`) |
+| `[Vehicle] first tank: reserve 0 (no), range 523 km, level 42 (no unit known: not sent), for the phone's sensor` | The cluster's tank: its reserve, its range and its level as they come |
+| `[Vehicle] 05.00 function 0x621 (wheel speed) answered an error: …` | A block refused a read (one line per function) |
 | `[SDR] sensor source: fuel diesel (read in the car), no EV connector` | At each session: the fuel told to the phone, and where it came from |
+| `[SDR] sensors: 7 removed, 1 added, day/night + driving status + the car's odometer, fuel, parking brake, gear, outside temperature; car GPS missing (phone GPS)` | At each session: the car's readings declared to the phone (`1 added`: ENVIRONMENT, which the template lacks) |
+| `[AASession] gear: the phone subscribed to the car's reading` | The phone started one of them |
 | `[GPS] layout external: speed sent 13.9 m/s (x3.6 = 50 km/h), … (the car's wheel speed)` | Every 30 s with a fix: where the speed sent comes from (`the car stands still: position held`, `the receiver's speed`, `no speed`) |
-| `[Vehicle] summary: wheel_speeds=1234 longest_gap_ms=110 engine_type=6` | At the end: speeds received, the longest wait between two, the engine type (`-1`: none came) |
+| `[Vehicle] summary: wheel_speeds=1234 longest_gap_ms=110 engine_type=6 statuses=57 gear_box=3 reverse_gear=1 hand_brake=2 standstill_brake=-1 outside_raw=110 odometer_km=48213 tank_level=42 reserve=0 range_km=523` | At the end: speeds received, the longest wait between two, the engine type (`-1`: none came), the other statuses received and each one's last raw value (`-1`: none came, or the connection was lost) |
 
 With *Keep logs*, a `[GPS]` line each time the speed starts or stops counting (`wheel speed 0: the position is held
 while the car stands still`, `wheel speed 48.3 km/h: sent with the receiver's position`, `no wheel speed within 1000
-ms: the receiver's speed, as without it`), 200 at most. The app's log says `navigation coding: variant 4, BMW factory
-navigation` when iDrive starts.
+ms: the receiver's speed, as without it`), 200 at most, and a `[Vehicle]` line at each change of the gear, the parking
+brake, the outside temperature, the odometer or the tank (`gear: GearBox 2, ReverseGear 1 = reverse (102)`), 200 at
+most. The app's log says `navigation coding: variant 4, BMW factory navigation` when iDrive starts.
 
 To be checked in a car first, in this order:
 
@@ -380,6 +408,18 @@ To be checked in a car first, in this order:
 5. The navigation coding on a car with BMW navigation (the reference G20) and on one without (the M2 F87 of #265): the
    `[GPS] car GNSS source` line and `@info|navigation|` in `aa-supervisor --compat`.
 6. An iPhone on CarPlay in the same car: CarPlay unchanged.
+7. Car parked, Android Auto started: the `[Vehicle] car data` line (both copies OK, every read sent), then a `[Vehicle]
+   first …` line for the gear, the parking brake, the outside temperature, the odometer and the tank. A kind without its
+   line does not reach the unit on this car (a block or a function `vmostd` does not let through): the `[SDR] sensors`
+   line of the next connection leaves it out.
+8. With *Keep logs*, an automatic gearbox through P, R, N, D, then S or M: the `[Vehicle] gear:` lines say park,
+   reverse, neutral, drive, and which `GearBox` values S and M give; on a manual car, reverse.
+9. The parking brake applied and released, with *Keep logs*: the `[Vehicle] parking brake:` lines, on a car with a
+   lever and on one with an electric brake (a G20: through `StateStandstillFunctions` when the contact says nothing).
+10. Against the cluster: the outside temperature (`outside_raw` / 2 - 40), the odometer, the range; and the tank's
+    `level` against the gauge (full, half, near empty): its unit, litres or a share of the tank, decides whether it can
+    go to the phone as its fuel level.
+11. Low fuel: `reserve 1 (reserve)` when the cluster warns, and what Google Maps then proposes.
 
 ## Assistant microphone processed by the car (experimental)
 

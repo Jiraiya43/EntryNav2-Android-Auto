@@ -187,6 +187,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp -ldl \
 	    -o tests/test-car-vehicle
 	./tests/test-car-vehicle
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_sensors.cpp core/car_inbox.cpp -o tests/test-car-sensors
+	./tests/test-car-sensors
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_control.cpp platform/evo_control.cpp -o tests/test-evo-control
 	./tests/test-evo-control
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_peek_timing.cpp platform/peek_timing.cpp -o tests/test-peek-timing
@@ -295,6 +297,8 @@ test-unit-sanitizers:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp -ldl \
 	    -o tests/test-car-vehicle
 	./tests/test-car-vehicle
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_sensors.cpp core/car_inbox.cpp -o tests/test-car-sensors
+	./tests/test-car-sensors
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_control.cpp platform/evo_control.cpp -o tests/test-evo-control
 	./tests/test-evo-control
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_peek_timing.cpp platform/peek_timing.cpp -o tests/test-peek-timing
@@ -507,10 +511,13 @@ test-lm-cli-arm-build:
 test-gps-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_evo_gps.cpp -o tests/test-evo-gps-arm $(LDSHLIB) -lrt
 
-# The car's wheel speed and engine type (Vehicle 0x05.00) read on a fake vMOST connection.
+# What the car says of itself (Vehicle 0x05.00, Climate 0x71.00, the cluster 0xE0.00) read on a fake vMOST connection,
+# and its readings for the phone's sensors (core/car_sensors.hpp).
 test-vehicle-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp \
 	    -o tests/test-car-vehicle-arm $(LDSHLIB) -lpthread -ldl -lrt
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_sensors.cpp core/car_inbox.cpp -o tests/test-car-sensors-arm \
+	    $(LDSHLIB) -lpthread -lrt
 
 test-supervisor-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_spp_snapshot.cpp platform/evo_spp_snapshot.cpp -o tests/test-spp-snapshot-arm $(LDSHLIB)

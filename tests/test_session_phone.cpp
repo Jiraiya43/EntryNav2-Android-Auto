@@ -2058,6 +2058,133 @@ std::string carFuelAsked() {
     return std::string();
 }
 
+// The car's other readings (core/car_sensors.hpp), out of the golden: each discovery hands the platform's trim the
+// sensors the car gave a value for since the program started (none before the first, kept for the next phone of the
+// same session object); a sensor the phone starts gets its value at once, or a transient error while the car gives
+// none, then each change and only a change, and OK before the value once it is back. An empty verdict: passed.
+int g_trims = 0;
+uint32_t g_trimSensors = 0;
+int recordTrim(std::vector<uint8_t>&, uint32_t carSensors) {
+    ++g_trims;
+    g_trimSensors = carSensors;
+    return 0;
+}
+// The head unit's messages on the sensor channel since `from`, as "id body", joined with '|'.
+std::string sensorTrail(const std::vector<std::string>& log, size_t from) {
+    const std::string head = "hu ch=1 fl=0b ";
+    std::string trail;
+    for (size_t i = from; i < log.size(); ++i) {
+        if (log[i].compare(0, head.size(), head) == 0) {
+            trail += (trail.empty() ? "" : "|") + log[i].substr(head.size());
+        }
+    }
+    return trail;
+}
+std::string carReadingsTold(Link& link, std::vector<std::string>& log) {
+    Phone phone(link.phoneFd, log);
+    phone.handshake();
+    phone.discover();
+    if (g_trims != 1 || g_trimSensors != 0) {
+        return format("first discovery: the trim called %d times, with 0x%x", g_trims, g_trimSensors);
+    }
+    // GEAR started while the car gave nothing: the start response, then a transient error.
+    size_t from = log.size();
+    phone.send(1, kSealed, bytes({0x80, 0x01, 0x08, 0x08}));
+    phone.settle();
+    std::string trail = sensorTrail(log, from);
+    if (trail != "8002 0800|8004 08081002") {
+        return "gear started without a value: " + trail;
+    }
+    // Then the car's values, as they change.
+    struct Step {
+        const char* what;
+        bool hasGear;
+        int32_t gear;
+        bool hasOdometer;
+        const char* expected;
+    };
+    const Step steps[] = {
+        {"park", true, aa::kGearPark, false, "8004 08081001|8003 42020865"},
+        {"park again", true, aa::kGearPark, false, ""},
+        {"reverse", true, aa::kGearReverse, false, "8003 42020866"},
+        {"an odometer the phone did not start", true, aa::kGearReverse, true, ""},
+        {"no gear", false, 0, true, "8004 08081002"},
+        {"no gear again", false, 0, true, ""},
+        {"drive", true, aa::kGearDrive, true, "8004 08081001|8003 42020864"},
+    };
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
+        aa::CarReadings r;
+        r.hasGear = steps[i].hasGear;
+        r.gear = steps[i].gear;
+        r.hasOdometer = steps[i].hasOdometer;
+        r.odometerKm = 12345;
+        from = log.size();
+        link.session.postCarReadings(r);
+        phone.settle();
+        trail = sensorTrail(log, from);
+        if (trail != steps[i].expected) {
+            return std::string(steps[i].what) + ": '" + trail + "' instead of '" + steps[i].expected + "'";
+        }
+    }
+    // Everything the car reads, before the phone leaves.
+    aa::CarReadings all;
+    all.hasGear = all.hasParkingBrake = all.hasTemperature = all.hasOdometer = all.hasFuelRange = all.hasLowFuel = true;
+    all.gear = aa::kGearDrive;
+    all.parkingBrake = false;
+    all.temperatureE3 = -5500;
+    all.odometerKm = 12345;
+    all.fuelRangeKm = 523;
+    all.lowFuel = false;
+    link.session.postCarReadings(all);
+    phone.leave();
+    if (!waitEnded(link.session)) {
+        return "the first phone's session did not end";
+    }
+    // The next phone, on the same session: the five sensors declared, each started gets the latest value.
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0 || !link.session.start(fds[0])) {
+        return "second connection";
+    }
+    Phone next(fds[1], log);
+    next.handshake();
+    next.discover();
+    std::string verdict;
+    if (g_trims != 2 || g_trimSensors != ((1u << 5) | (1u << 6) | (1u << 7) | (1u << 8) | (1u << 11))) {
+        verdict = format("second discovery: the trim called %d times, with 0x%x", g_trims, g_trimSensors);
+    }
+    from = log.size();
+    next.send(1, kSealed, bytes({0x80, 0x01, 0x08, 0x0b}));  // ENVIRONMENT
+    next.send(1, kSealed, bytes({0x80, 0x01, 0x08, 0x06}));  // FUEL
+    next.send(1, kSealed, bytes({0x80, 0x01, 0x08, 0x05}));  // ODOMETER
+    next.send(1, kSealed, bytes({0x80, 0x01, 0x08, 0x07}));  // PARKING_BRAKE
+    next.settle();
+    trail = sensorTrail(log, from);
+    if (verdict.empty() && trail !=
+                               "8002 0800|8003 5a0b0884d5ffffffffffffff01|8002 0800|8003 320610f8f51f1800|"
+                               "8002 0800|8003 2a0408bac407|8002 0800|8003 3a020800") {
+        verdict = "the next phone's sensors: " + trail;
+    }
+    next.leave();
+    if (!waitEnded(link.session) && verdict.empty()) {
+        verdict = "the second phone's session did not end";
+    }
+    close(fds[1]);
+    return verdict;
+}
+std::string carReadings() {
+    g_trims = 0;
+    g_trimSensors = 0;
+    aa::setDiscoveryTrim(recordTrim);
+    std::vector<std::string> log;
+    std::string verdict;
+    {
+        Link link;
+        verdict = carReadingsTold(link, log);
+    }
+    aa::setDiscoveryTrim(nullptr);
+    return verdict;
+}
+
 // Sound through Android Auto, the music acked as the car plays it (core/played_acks.hpp). With the output's counts
 // (CarAudio::takenQuery), the music's setup gives the phone the wider window; a message of channel 9 is acked once its
 // end is within the lead of what the output took (here 16 bytes: 40 bytes a second), or a second after it came; what
@@ -2601,6 +2728,8 @@ int main(int argc, char** argv) {
     takeEvents();
     const std::string fuel = writing ? std::string() : carFuelAsked();
     takeEvents();
+    const std::string readings = writing ? std::string() : carReadings();
+    takeEvents();
     const bool oversized = writing || streamVideo(2);
     fflush(stdout);
     dup2(console, 1);
@@ -2716,6 +2845,13 @@ int main(int argc, char** argv) {
         return 1;
     }
     puts("PASS session, the car's fuel: asked once at each discovery, declared when the car says it");
+    if (!readings.empty()) {
+        printf("FAIL session, the car's readings: %s\n", readings.c_str());
+        return 1;
+    }
+    puts(
+        "PASS session, the car's readings: declared once given, each started sensor its value at once, a change only, "
+        "a transient error while none, OK once back, the latest to the next phone");
     if (!musicAcks.empty()) {
         printf("FAIL session, music acked as played: %s\n", musicAcks.c_str());
         return 1;

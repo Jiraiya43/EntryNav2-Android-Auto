@@ -199,6 +199,17 @@ void CarInbox::postLocation(const CarLocation& location) {
     }
 }
 
+void CarInbox::postCarReadings(const CarReadings& readings) {
+    bool due;
+    {
+        MutexLock lock(mutex_);
+        due = carSensors_.update(readings);
+    }
+    if (due) {
+        wake();
+    }
+}
+
 void CarInbox::postMicrophone(const uint8_t* pcm, size_t size) {
     if (!pcm || size == 0 || size > kMaxMicrophoneChunk) {
         return;
@@ -251,6 +262,16 @@ std::vector<std::vector<uint8_t>> CarInbox::takeLocation(uint64_t nowMs) {
     return location_.take(nowMs);
 }
 
+std::vector<std::vector<uint8_t>> CarInbox::takeCarSensors() {
+    MutexLock lock(mutex_);
+    return carSensors_.take();
+}
+
+uint32_t CarInbox::carSensorsGiven() {
+    MutexLock lock(mutex_);
+    return carSensors_.everGiven;
+}
+
 void CarInbox::deferFocus(FocusRequest focus) {
     MutexLock lock(mutex_);
     if (focus_ == kFocusNone) {
@@ -293,6 +314,11 @@ void CarInbox::startLocation(uint32_t periodMs) {
     location_.subscribe(periodMs);
 }
 
+bool CarInbox::startCarSensor(uint32_t type) {
+    MutexLock lock(mutex_);
+    return carSensors_.start(type);
+}
+
 void CarInbox::setMicrophoneOpen(bool open) {
     MutexLock lock(mutex_);
     microphoneOpen_ = open;
@@ -301,9 +327,10 @@ void CarInbox::setMicrophoneOpen(bool open) {
     }
 }
 
-void CarInbox::stopLocation() {
+void CarInbox::stopSensors() {
     MutexLock lock(mutex_);
     location_.reset();
+    carSensors_.reset();
 }
 
 void CarInbox::reset() {
@@ -319,6 +346,7 @@ void CarInbox::reset() {
     // The car's guidance is kept, not its changes: they were for the last phone, a new one is told none.
     guidanceChanged_ = carKept_ = false;
     location_.reset();
+    carSensors_.reset();
     microphoneOpen_ = false;
     microphone_.clear();
     emptyWake();

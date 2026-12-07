@@ -113,7 +113,7 @@ public:
     EvoVideo video;
     CarAudio
         carAudio;  // sound through Android Auto (the box); declared first: destroyed after the session posting to it
-    CarVehicle vehicle;  // wheel speed and engine type, on the controller reader; destroyed after the session asking it
+    CarVehicle vehicle;  // the car's speed and readings (controller reader); destroyed after the session asking it
     aa::AASession session;
     CarMic carMic;                     // the Assistant's processed microphone (experimental): destroyed after mic
     EvoMic mic;                        // car mic for the Assistant (stopped before the session it posts to)

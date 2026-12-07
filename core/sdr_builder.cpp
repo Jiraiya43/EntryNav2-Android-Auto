@@ -424,7 +424,7 @@ void setDiscoveryTrim(DiscoveryTrim trim) {
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,
                                               const char* softwareVersion, const DisplayPlan& display, const char* make,
                                               DriverPosition codedSide, const char* codedModel, bool audioOverAa,
-                                              const FuelType* carFuel) {
+                                              const FuelType* carFuel, uint32_t carSensors) {
     SdrIdentity identity;
     identity.driverPosition = codedSide;  // before the file, whose "side=" and "model=" win
     if (codedModel && validCarModel(codedModel)) {
@@ -463,7 +463,7 @@ std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLe
         removeMediaChannel(sdr);
     }
     if (g_trim) {
-        g_trim(sdr);
+        g_trim(sdr, carSensors);
     }
     if (!audioOverAa) {
         retypeGuidanceSink(sdr);

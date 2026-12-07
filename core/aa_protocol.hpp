@@ -123,8 +123,14 @@ const uint32_t kMediaStatusOk = 2;  // in a setup response
 const uint32_t kMaxUnacked = 10;    // media frames the phone may send ahead of our acks
 
 namespace sensor {
-const uint32_t kLocation = 1;  // a type, and the field of its data in a sensor event
+// Each a type, and the field of its data in a sensor event.
+const uint32_t kLocation = 1;
+const uint32_t kOdometer = 5;
+const uint32_t kFuel = 6;
+const uint32_t kParkingBrake = 7;
+const uint32_t kGear = 8;
 const uint32_t kNightMode = 10;
+const uint32_t kEnvironment = 11;
 const uint32_t kDrivingStatus = 13;
 const uint32_t kDrivingUnrestricted = 0;
 const uint32_t kDefaultPeriodMs = 1000;  // when the phone asks for location without a period
