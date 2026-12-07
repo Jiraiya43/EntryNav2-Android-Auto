@@ -42,6 +42,7 @@ __pycache__/
 !/tests/*.cpp
 !/tests/*.hpp
 !/tests/*.py
+!/tests/host.mk
 !/tests/fixtures/
 
 # tools/: what the build, the release and the checks use

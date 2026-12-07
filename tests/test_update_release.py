@@ -7,7 +7,7 @@ A key made for the test signs an archive built by the packager's own functions; 
 reproducible), a key the programs do not trust is refused at packaging, and the project's key in
 platform/update_key.hpp reads as a DER key.
 
-Usage: test_update_release.py <tests/test-update-package>
+Usage: test_update_release.py <tests/build-host/normal/test-update-package>
 """
 
 import subprocess

@@ -68,6 +68,12 @@ Any command meant for the car is first tested with the car's BusyBox 1.21 under 
 | Validated programs | `make verify_binary verify_wireless` | same |
 | Installation procedure | the commands of [docs/INSTALLATION.md](docs/INSTALLATION.md), with the car's BusyBox under QEMU | same |
 
+Host checks support `make -j4 test-host` and share objects in `tests/build-host/normal`; sanitizer outputs live in
+`tests/build-host/sanitized`. Compiler or flag changes invalidate the objects. `make clean` removes both directories.
+Individual executables are there too, for example `tests/build-host/normal/test-update-package`.
+CI runs the host suite serially and in parallel, comparing completed checks and skips, and dry-runs `test-arm-all`
+(including media). The dry-run and link-only SDK do not replace firmware-linked ARM/QEMU tests or trials in a car.
+
 ## Style
 
 | Language | Rules | Tool |

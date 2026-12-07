@@ -15,7 +15,7 @@ if [ "${1:-}" = "--sdk" ]; then
     work="$(mktemp -d "$sdk/.work.XXXXXXXX")"
     trap 'rm -rf -- "$work"' EXIT
     tar -C "$project" --exclude='*.o' --exclude='*.d' --exclude='*.so' \
-        -cf - Makefile VERSION core platform hmiapp tools | tar -C "$work" -xf -
+        -cf - Makefile VERSION tests/host.mk core platform hmiapp tools | tar -C "$work" -xf -
     docker run --rm -u "$(id -u):$(id -g)" -v "$work:/work" -w /work \
         entrynav2-sdk:4.7 "$@" SYSROOT=/opt/sdk
     for file in entry-aad aa-supervisor hmiapp/libEntryAad.so; do

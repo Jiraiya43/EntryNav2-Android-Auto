@@ -43,10 +43,10 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
-          key: ccache-debian12-${{ runner.arch }}-host-${{ github.sha }}
-          restore-keys: ccache-debian12-${{ runner.arch }}-host-
+          key: ccache-debian12-${{ runner.arch }}-host-shared-v1-${{ github.sha }}
+          restore-keys: ccache-debian12-${{ runner.arch }}-host-shared-v1-
       - name: PC tests
-        run: CCACHE_DIR="$PWD/.ccache" make test-host HOST_CXX=g++ HOST_CACHE=ccache
+        run: CCACHE_DIR="$PWD/.ccache" python3 tests/test_host_runner.py
       - name: Save PC compiler cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.host-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -63,15 +63,15 @@ jobs:
       - name: Install the tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates ccache g++ git libssl-dev make
+          apt-get install -y --no-install-recommends ca-certificates ccache g++ git libdbus-1-dev libssl-dev make pkg-config
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Restore sanitizer compiler cache
         id: sanitizer-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
-          key: ccache-debian12-${{ runner.arch }}-sanitizers-${{ github.sha }}
-          restore-keys: ccache-debian12-${{ runner.arch }}-sanitizers-
+          key: ccache-debian12-${{ runner.arch }}-sanitizers-shared-v1-${{ github.sha }}
+          restore-keys: ccache-debian12-${{ runner.arch }}-sanitizers-shared-v1-
       - name: PC tests with ASan, UBSan and LSan
         run: CCACHE_DIR="$PWD/.ccache" make -j2 test-host-sanitizers HOST_CACHE=ccache
       - name: Save sanitizer compiler cache
