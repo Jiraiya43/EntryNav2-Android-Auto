@@ -104,7 +104,7 @@ bool haveFinal(const Session& s) {
 }  // namespace
 
 bool requestWlanAccessPoint(unsigned waitMs, WlanRequestResult* result) {
-    WlanRequestResult local;
+    WlanRequestResult local = WlanRequestResult();
     WlanRequestResult& r = result ? *result : local;
     r.connected = false;
     r.stateBefore = -1;

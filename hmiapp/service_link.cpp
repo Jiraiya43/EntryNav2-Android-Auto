@@ -189,10 +189,7 @@ ServiceState readServiceState() {
         int n = sscanf(buf, "%23s %d %d", st, &pid, &ov);
         if (n >= 2 && pid > 1 && pid != static_cast<int>(getpid()) && pidAlive(pid) &&
             processMatches(static_cast<pid_t>(pid), "entry-aad")) {
-            strcpy(d.state, st);
-            d.pid = pid;
-            d.overlay = (n >= 3) ? ov : 0;
-            return d;
+            return ServiceState(st, pid, n >= 3 ? ov : 0);
         }
         unlink(contract::kStateFile);  // left by a service that is gone, or invalid
     }
