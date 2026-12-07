@@ -3,7 +3,7 @@
 """iDrive's per-thread lookups stay behind the posted-task guard (hmiapp/posted_task.hpp).
 
 hmiplugin::get<...>() and HmiMain3D's instance cache only work outside the app's posted tasks. The app asks them in one
-place, hmiapp/idrive_coding.cpp, whose three entry points refuse to run inside a posted task; and the app's runnables
+place, hmiapp/idrive_coding.cpp, whose four entry points refuse to run inside a posted task; and the app's runnables
 run marked. A lookup added anywhere else, or the guard or the marking dropped, fails here before it reaches a car.
 """
 
@@ -12,7 +12,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LOOKUP = re.compile(r"_ZN9hmiplugin|_ZNK9hmiplugin")  # hmiplugin::get, its cache and usage objects
+# hmiplugin::get, its cache and usage objects; getHmiProcUnit(), the thread's proc unit from the same cache
+LOOKUP = re.compile(r"_ZN9hmiplugin|_ZNK9hmiplugin|_Z14getHmiProcUnitv")
 HOME = "hmiapp/idrive_coding.cpp"
 
 
@@ -35,6 +36,7 @@ def main():
         "bool writeIdriveCoding() {",
         "DriveModePopup readDriveModePopup() {",
         "IdriveTouchSwitch findTouchSwitch() {",
+        "bool armSkipHook(SkipCallback callback) {",
     ):
         body = entry_body(home, signature) if signature in home else ""
         guard = body.find("lookupRefused(")

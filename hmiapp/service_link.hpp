@@ -21,7 +21,8 @@ void launchService();
 bool launchCoolingDown(long now);
 // Collects the supervisor and the stopped jobs that have ended, without waiting: first thing of each status poll.
 void reapChildren();
-void sendToService(const char* message);
+// False when no service holds the control name or its queue is full: the message is lost, nothing waits.
+bool sendToService(const char* message);
 // The state file when its process is alive; else "connecting" while the supervisor prepares, "running" when the
 // control port answers without a state file, "idle" otherwise.
 ServiceState readServiceState();

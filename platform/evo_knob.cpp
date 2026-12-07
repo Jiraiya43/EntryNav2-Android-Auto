@@ -153,6 +153,9 @@ EvoKnob::EvoKnob()
       wheelOthers_(0),
       rockerUnsent_(0),
       skipButtons_(0),
+      rockerMuteLogged_(false),
+      idriveSent_(0),
+      idriveUnsent_(0),
       volumeSteps_(0),
       otherProtocolLogged_(false),
       messages_(0),
@@ -163,6 +166,7 @@ EvoKnob::EvoKnob()
     nHeld_ = 0;
     memset(held_, 0, sizeof(held_));
     memset(pushPrev_, 0, sizeof(pushPrev_));
+    pthread_mutex_init(&gateMu_, nullptr);
     configureHardKeys(decoder_);
 }
 
@@ -199,6 +203,7 @@ void EvoKnob::setCoding(const aa::ControllerCoding& coding) {
 
 EvoKnob::~EvoKnob() {
     stop();
+    pthread_mutex_destroy(&gateMu_);
 }
 
 bool EvoKnob::load() {
@@ -222,9 +227,11 @@ bool EvoKnob::start(InputMode mode, Callback cb, void* user) {
     if (started_ || mode == INPUT_OFF) {
         return mode == INPUT_OFF;
     }
+    pthread_mutex_lock(&gateMu_);  // the control thread reads them for iDrive's skips (idriveSkip)
     mode_ = mode;
     cb_ = cb;
     user_ = user;
+    pthread_mutex_unlock(&gateMu_);
     if (!load()) {
         return false;
     }
@@ -266,6 +273,46 @@ void* EvoKnob::threadMain(void* self) {
 
 bool EvoKnob::rockerRelease(void* self, uint32_t* atMs) {
     return self && static_cast<const EvoKnob*>(self)->rocker_.lastRelease(atMs);
+}
+
+// iDrive's own skip decision, on the control thread: the same conditions as the rocker's, the same gate.
+void EvoKnob::idriveSkip(bool next) {
+    const uint32_t key = next ? aa::AAK_MEDIA_NEXT : aa::AAK_MEDIA_PREVIOUS;
+    const char* what = next ? "IDRIVE_NEXT" : "IDRIVE_PREVIOUS";
+    uint32_t since = 0;
+    pthread_mutex_lock(&gateMu_);
+    const char* why = mode_ != INPUT_FORWARD     ? "input not forwarded to Android Auto"
+                      : !cb_                     ? "no key callback"
+                      : !trackQuery_             ? "sound through Android Auto is off"
+                      : !trackQuery_(trackUser_) ? "the phone's music is not on the car's sound route"
+                                                 : nullptr;
+    const TrackKeyGate::Verdict verdict =
+        why ? TrackKeyGate::kMuted : gate_.offer(TrackKeyGate::kIdrive, key, monoMs(), &since);
+    const bool sent = !why && verdict == TrackKeyGate::kSend;
+    if (sent) {  // a press and its release, as the rocker's
+        aa::CcsEvent e;
+        e.kind = 1;
+        e.keycode = key;
+        e.delta = 0;
+        e.what = what;
+        e.down = 1;
+        cb_(e, user_);
+        e.down = 0;
+        cb_(e, user_);
+    }
+    pthread_mutex_unlock(&gateMu_);
+    if (sent) {
+        if (++idriveSent_ <= 50) {
+            ELOG("Knob", "-> AA %s code=%u down=1 delta=0 (iDrive's own skip decision)", what, key);
+        }
+    } else if (++idriveUnsent_ <= 16) {
+        if (why) {
+            ELOG("Knob", "iDrive's skip: %s not sent, %s", what, why);
+        } else {
+            ELOG("Knob", "iDrive's skip: %s not sent, the track rocker sent it %u ms before", what,
+                 static_cast<unsigned>(since));
+        }
+    }
 }
 
 // What the steering wheel sends besides its volume and phone buttons, while the track keys are on: a car where the
@@ -444,13 +491,35 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
                               : !cb_                     ? "no key callback"
                               : !trackQuery_(trackUser_) ? "the phone's music is not on the car's sound route"
                                                          : nullptr;
+            // The gate shared with iDrive's own skip decision (idriveSkip): one key per press, whichever comes first.
+            TrackKeyGate::Verdict verdict = TrackKeyGate::kSend;
+            uint32_t since = 0;
             if (!why) {
-                if (++events_ <= 400) {
-                    ELOG("Knob", "-> AA %s code=%u down=1 delta=0", what, track);
+                pthread_mutex_lock(&gateMu_);
+                verdict = gate_.offer(TrackKeyGate::kRocker, track, monoMs(), &since);
+                if (verdict == TrackKeyGate::kSend) {
+                    if (++events_ <= 400) {
+                        ELOG("Knob", "-> AA %s code=%u down=1 delta=0", what, track);
+                    }
+                    forwardKey(track, what);
                 }
-                forwardKey(track, what);
-            } else if (++rockerUnsent_ <= 16) {
-                ELOG("Knob", "track rocker: %s not sent, %s", what, why);
+                pthread_mutex_unlock(&gateMu_);
+            }
+            if (why) {
+                if (++rockerUnsent_ <= 16) {
+                    ELOG("Knob", "track rocker: %s not sent, %s", what, why);
+                }
+            } else if (verdict == TrackKeyGate::kDuplicate) {
+                if (++rockerUnsent_ <= 16) {
+                    ELOG("Knob", "track rocker: %s not sent, iDrive's own skip sent it %u ms before", what,
+                         static_cast<unsigned>(since));
+                }
+            } else if (verdict == TrackKeyGate::kMuted && !rockerMuteLogged_) {
+                rockerMuteLogged_ = true;
+                ELOG("Knob",
+                     "track rocker: %s not sent, nor any rocker key from now on: iDrive's own skip decision reaches "
+                     "the phone (this run)",
+                     what);
             }
         }
         // The steering wheel voice button stays with iDrive: it does not start Android Auto's Assistant.

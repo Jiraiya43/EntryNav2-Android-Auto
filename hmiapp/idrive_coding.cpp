@@ -315,5 +315,56 @@ IdriveTouchSwitch findTouchSwitch() {
     return sw;
 }
 
+namespace {
+// The exported names (nm -D, software 202111011321): the thread's proc unit (libhmicom, from iDrive's instance cache),
+// CHmiProcUnit's two member functions, which the vtables of HmiMain3D's proc units (CHmiAppProcUnit, CHmiICProcUnit)
+// hold at slots 9 and 10, and CHmiSkipEvent's group (HmiMain3D, 2 bytes, set by its start-up code).
+const char kGetHmiProcUnit[] = "_Z14getHmiProcUnitv";
+const char kDoRegisterEvent[] = "_ZN12CHmiProcUnit15doRegisterEventEPvM15CDelegateTargetFvPK9CHmiEventEtt";
+const char kDoUnregisterEvent[] = "_ZN12CHmiProcUnit17doUnregisterEventEPvM15CDelegateTargetFvPK9CHmiEventEtt";
+const char kSkipEventGroup[] = "_ZN13CHmiSkipEvent10EVENTGROUPE";
+const unsigned kDoRegisterSlot = 9;
+const unsigned kDoUnregisterSlot = 10;
+typedef void* (*GetProcUnitFn)();
+SkipHook g_skipHook;
+}  // namespace
+
+bool armSkipHook(SkipCallback callback) {
+    static bool refusalLogged = false;
+    if (lookupRefused("skip hook", refusalLogged)) {
+        return false;
+    }
+    GetProcUnitFn getUnit = reinterpret_cast<GetProcUnitFn>(dlsym(RTLD_DEFAULT, kGetHmiProcUnit));
+    const uint16_t* const group = static_cast<const uint16_t*>(dlsym(RTLD_DEFAULT, kSkipEventGroup));
+    void* const unit = getUnit ? getUnit() : nullptr;
+    void** const vtable = unit ? *static_cast<void***>(unit) : nullptr;
+    const VtableSlot expected[] = {
+        {static_cast<int>(kDoRegisterSlot), dlsym(RTLD_DEFAULT, kDoRegisterEvent)},
+        {static_cast<int>(kDoUnregisterSlot), dlsym(RTLD_DEFAULT, kDoUnregisterEvent)},
+    };
+    const char* why = !getUnit                                ? "getHmiProcUnit not found"
+                      : !unit                                 ? "no proc unit on this thread"
+                      : !group || !*group                     ? "CHmiSkipEvent's group not found"
+                      : !vtableSlotsHold(vtable, expected, 2) ? "the proc unit's vtable is another layout"
+                                                              : nullptr;
+    if (!why && !g_skipHook.arm(unit, reinterpret_cast<EventListenerFn>(vtable[kDoRegisterSlot]),
+                                reinterpret_cast<EventListenerFn>(vtable[kDoUnregisterSlot]), *group, callback)) {
+        why = "already registered";
+    }
+    if (why) {
+        alog("iDrive skip hook (experimental): not registered, %s", why);
+        return false;
+    }
+    alog("iDrive skip hook (experimental): registered, CHmiSkipEvent group 0x%x on proc unit %p",
+         static_cast<unsigned>(*group), unit);
+    return true;
+}
+
+void disarmSkipHook() {
+    if (g_skipHook.disarm()) {
+        alog("iDrive skip hook (experimental): taken off");
+    }
+}
+
 }  // namespace app
 }  // namespace evo

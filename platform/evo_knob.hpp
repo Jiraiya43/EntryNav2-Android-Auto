@@ -35,6 +35,7 @@
 
 #include "evo_ccs.hpp"
 #include "input_mode.hpp"
+#include "track_key_gate.hpp"
 #include "vmost_client.hpp"
 #include "volume_state.hpp"
 
@@ -190,6 +191,11 @@ public:
     // When the wheel's track rocker last came back from a push (TrackRocker::lastRelease), for a peer's log: false
     // before the first. The knob thread only, as the peers' calls are. self: the EvoKnob.
     static bool rockerRelease(void* self, uint32_t* atMs);
+    // iDrive's own skip decision ("skip next|prev" from the iDrive app's experimental hook), on the control thread:
+    // the next or previous track for the phone on the rocker's terms (input forwarded, the track keys on, the music on
+    // the car's route), through the gate both share (track_key_gate.hpp): the same press is never sent twice, and the
+    // rocker sends nothing more once this has sent a key.
+    void idriveSkip(bool next);
     // Raw MEDIA state even while Android Auto is hidden; 7 cancels a gesture after another input.
     using MediaCallback = void (*)(unsigned, void*);
     void setMediaCallback(MediaCallback cb, void* user) {
@@ -283,6 +289,12 @@ private:
     // With the track keys only, capped per run: the rocker's statuses, the wheel's errors, its other functions, the
     // keys held back and the centre console's skip buttons. Knob thread only.
     unsigned rockerStatuses_, wheelErrors_, wheelOthers_, rockerUnsent_, skipButtons_;
+    bool rockerMuteLogged_;  // knob thread only
+    // The track keys' two sources (the rocker on this thread, iDrive's decision on the control thread): the gate,
+    // and the keys sent to the phone, under gateMu_; mode_, cb_ and user_ set under it too.
+    pthread_mutex_t gateMu_;
+    TrackKeyGate gate_;
+    unsigned idriveSent_, idriveUnsent_;  // the control thread's lines, capped per run
     void logWheel(const VmostMsgView& m);
     // The other skip inputs' reads (kMflOtherFkts, kSkipButtonFkt), with the track keys only: one line.
     void readOtherSkipInputs();

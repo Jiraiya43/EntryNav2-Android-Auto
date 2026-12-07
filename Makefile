@@ -232,6 +232,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	./tests/test-idrive-touch
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_vtable_check.cpp -o tests/test-vtable-check
 	./tests/test-vtable-check
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_skip_hook.cpp -o tests/test-skip-hook
+	./tests/test-skip-hook
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_posted_task.cpp -o tests/test-posted-task
 	./tests/test-posted-task
 	python3 tests/test_idrive_lookups.py
@@ -330,6 +332,8 @@ test-unit-sanitizers:
 	./tests/test-idrive-touch
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_vtable_check.cpp -o tests/test-vtable-check
 	./tests/test-vtable-check
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_skip_hook.cpp -o tests/test-skip-hook
+	./tests/test-skip-hook
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_pending_restart.cpp -o tests/test-pending-restart
 	./tests/test-pending-restart
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_guard_file.cpp -o tests/test-guard-file
@@ -508,6 +512,7 @@ test-spawn-arm-build:
 test-hmiapp-arm-build: hmiapp/libEntryAad.so
 	$(CXX) $(CXXFLAGS) tests/test_hmiapp_load.cpp -o tests/test-hmiapp-load-arm $(LDSHLIB) $(HMI_LIBDIRS) -ldl
 	$(CXX) $(CXXFLAGS) tests/test_hold_machine.cpp hmiapp/hold_machine.cpp -o tests/test-hold-machine-arm $(LDSHLIB)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_skip_hook.cpp -o tests/test-skip-hook-arm $(LDSHLIB) -lpthread
 
 # LD_PRELOAD stub for the car's own LayerManagerControl (tests/test_real_lm_cli.py).
 test-lm-cli-arm-build:

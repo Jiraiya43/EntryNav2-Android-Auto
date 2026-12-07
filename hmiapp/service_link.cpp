@@ -176,8 +176,8 @@ void reapChildren() {
 }
 
 // ---- control messages and state -------------------------------------------------------------------------------------
-void sendToService(const char* message) {
-    sendControl(contract::kControlName, message);
+bool sendToService(const char* message) {
+    return sendControl(contract::kControlName, message);
 }
 
 ServiceState readServiceState() {

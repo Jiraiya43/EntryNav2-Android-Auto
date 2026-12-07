@@ -64,6 +64,12 @@ int main() {
     CHECK(!evo::parseControlCommand("gear", 4, c) && !evo::parseControlCommand("show 1", 6, c));
     CHECK(!evo::parseControlCommand("reboot", 6, c) && !evo::parseControlCommand("", 0, c));
     CHECK(!evo::parseControlCommand("gear 2 x", 8, c));
+    // iDrive's own skip decision (the app's experimental hook): next or previous, nothing else.
+    CHECK(evo::parseControlCommand("skip next", 9, c) && c.verb == "skip" && c.hasArg && c.arg == evo::kSkipNext);
+    CHECK(evo::parseControlCommand("skip prev\n", 10, c) && c.verb == "skip" && c.arg == evo::kSkipPrevious);
+    CHECK(!evo::parseControlCommand("skip", 4, c) && !evo::parseControlCommand("skip 1", 6, c));
+    CHECK(!evo::parseControlCommand("skip nextt", 10, c) && !evo::parseControlCommand("skip next prev", 14, c));
+    CHECK(!evo::parseControlCommand("skip Next", 9, c) && !evo::parseControlCommand("skip ", 5, c));
     char name[48];
     snprintf(name, sizeof(name), "entry-aad-control-test-%d", (int)getpid());
     char state[] = "/tmp/entry-aad-state-test-XXXXXX";

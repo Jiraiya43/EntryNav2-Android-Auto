@@ -66,6 +66,7 @@ CASES = [
     ("wireless-phone", "tests/test-wireless-phone-arm", [str(ROOT / "tests/fixtures/wireless_phone.golden")], None),
     ("hmi-load", "tests/test-hmiapp-load-arm", [str(ROOT / "hmiapp/libEntryAad.so")], None),
     ("hold-machine", "tests/test-hold-machine-arm", [], None),
+    ("skip-hook", "tests/test-skip-hook-arm", [], None),
     ("spawn-glibc", "tests/test-spawn-attr-arm", ["--hu-glibc"], None),
     # The developer tools: the recorder's parser on 32 bits, and evo-check's loading with every symbol bound.
     ("capture-selftest", "evo-capture", ["--selftest"], None),

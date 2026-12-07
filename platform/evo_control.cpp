@@ -47,6 +47,16 @@ bool parseControlCommand(const char* data, size_t len, ControlCommand& out) {
             return false;
         }
     }
+    // iDrive's own skip decision (the app's experimental hook): "skip next" or "skip prev", nothing else.
+    if (!strcmp(verb, "skip")) {
+        if (!argStr || (strcmp(argStr, "next") != 0 && strcmp(argStr, "prev") != 0)) {
+            return false;
+        }
+        out.verb = verb;
+        out.arg = !strcmp(argStr, "next") ? kSkipNext : kSkipPrevious;
+        out.hasArg = true;
+        return true;
+    }
     static const char* const known[] = {"ping", "show",     "hide",      "quit", "gear", "await",
                                         "pdc",  "daynight", "drivemode", "call", "popup"};
     bool ok = false;
@@ -244,9 +254,10 @@ void EvoControl::run() {
             }
             continue;
         }
-        if (c.hasArg) {
+        const bool logged = c.verb != "skip";  // one per skip: the knob logs what it did with it, capped
+        if (logged && c.hasArg) {
             ELOG("Control", "app command: %s %d", c.verb.c_str(), c.arg);
-        } else {
+        } else if (logged) {
             ELOG("Control", "app command: %s", c.verb.c_str());
         }
         if (cb_) {

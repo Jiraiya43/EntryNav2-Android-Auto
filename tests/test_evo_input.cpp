@@ -1077,6 +1077,82 @@ int main(int argc, char** argv) {
                 "PASS steering wheel log with the track keys: rocker statuses, errors, other functions, keys held "
                 "back, capped");
         }
+        // iDrive's own skip decision ("skip next|prev" from the app's experimental hook): on the rocker's terms, and
+        // through the gate both share: the same press never sent twice, the rocker silent once iDrive's has sent one.
+        {
+            Rec ir;
+            memset(&ir, 0, sizeof(ir));
+            evo::EvoKnob ki;
+            ki.attachForTest(evo::INPUT_FORWARD, &Rec::ev, &ir);
+            ki.setOwned(true);
+            char path[] = "/tmp/entry-evo-idrive-skip-XXXXXX";
+            const int fd = mkstemp(path);
+            CHECK(fd >= 0);
+            fflush(stdout);
+            const int console = dup(STDOUT_FILENO);
+            CHECK(console >= 0 && dup2(fd, STDOUT_FILENO) >= 0);
+            ki.idriveSkip(true);  // the track keys off (sound through Android Auto unticked): nothing
+            ki.setTrackKeys(&musicPlays, nullptr);
+            g_musicPlays = false;
+            ki.idriveSkip(true);  // the phone's music not on the car's route: nothing
+            CHECK(ir.n == 0);
+            g_musicPlays = true;
+            sv.data = st[0];
+            ki.onMessage(sv);  // the rocker's first status: the read
+            // The rocker first, then iDrive's decision for the same press: one key.
+            sv.data = st[2];
+            ki.onMessage(sv);
+            sv.data = st[0];
+            ki.onMessage(sv);
+            CHECK(ir.n == 2 && ir.e[0].keycode == aa::AAK_MEDIA_NEXT);
+            ki.idriveSkip(true);
+            CHECK(ir.n == 2);
+            // iDrive's decision for another key: a press and a release; from then on the rocker sends nothing.
+            ki.idriveSkip(false);
+            CHECK(ir.n == 4 && ir.e[2].keycode == aa::AAK_MEDIA_PREVIOUS && ir.e[2].down == 1 &&
+                  ir.e[3].keycode == aa::AAK_MEDIA_PREVIOUS && ir.e[3].down == 0);
+            for (int i = 0; i < 2; ++i) {
+                sv.data = st[i ? 2 : 1];
+                ki.onMessage(sv);
+                sv.data = st[0];
+                ki.onMessage(sv);
+            }
+            CHECK(ir.n == 4);
+            ki.idriveSkip(true);  // iDrive's own presses: each sent
+            CHECK(ir.n == 6 && ir.e[4].keycode == aa::AAK_MEDIA_NEXT && ir.e[5].down == 0);
+            ki.attachForTest(evo::INPUT_OBSERVE, &Rec::ev, &ir);
+            ki.idriveSkip(true);
+            CHECK(ir.n == 6);
+            ki.setTrackKeys(nullptr, nullptr);
+            fflush(stdout);
+            dup2(console, STDOUT_FILENO);
+            close(console);
+            std::string all;
+            char buf[512];
+            ssize_t got;
+            lseek(fd, 0, SEEK_SET);
+            while ((got = read(fd, buf, sizeof(buf))) > 0) {
+                all.append(buf, static_cast<size_t>(got));
+            }
+            close(fd);
+            unlink(path);
+            CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, sound through Android Auto is off\n") == 1);
+            CHECK(countOf(all,
+                          "iDrive's skip: IDRIVE_NEXT not sent, the phone's music is not on the car's sound "
+                          "route\n") == 1);
+            CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, the track rocker sent it ") == 1);
+            CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, input not forwarded to Android Auto\n") == 1);
+            CHECK(countOf(all, "-> AA IDRIVE_PREVIOUS code=") == 1 && countOf(all, "-> AA IDRIVE_NEXT code=") == 1);
+            CHECK(countOf(all, "(iDrive's own skip decision)\n") == 2);
+            CHECK(countOf(all, "-> AA WHEEL_NEXT code=") == 1 && countOf(all, "-> AA WHEEL_PREVIOUS") == 0);
+            CHECK(countOf(all,
+                          "track rocker: WHEEL_PREVIOUS not sent, nor any rocker key from now on: iDrive's own "
+                          "skip decision reaches the phone (this run)\n") == 1);
+            CHECK(countOf(all, "nor any rocker key") == 1);
+            puts(
+                "PASS iDrive's own skip decision: on the rocker's terms, one key per press with the rocker, the rocker "
+                "silent after it");
+        }
     }
     // The track rocker as iDrive's skip service reads it: the key at the release, the way it was pushed; nothing after
     // a long push (iDrive seeks), after "no information", for a repeated status, or for the first status (a read).

@@ -20,6 +20,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
 | `assistant-car-mic` | Present: experimental, set by hand (no menu box yet), the Assistant hears the car's processed microphone (its echo cancellation and noise reduction, as Siri on CarPlay) instead of the raw one, see [below](#assistant-microphone-processed-by-the-car-experimental). Absent: the raw microphone `mic1`, as always |
+| `skip-hook-experimental` | Present: set by hand (no menu box), experimental, read when iDrive loads the app (at the unit's start): the app hears iDrive's own skip decision (wheel, centre console, cluster) and tells the service, which sends it to the phone with the *Android Auto sound (experimental)* box ticked, see [below](#idrives-own-skip-decision-experimental). Absent: as before, only the wheel's track buttons read on vMOST |
 | `bmw-guidance-keep` | Present: set by hand (no menu box), the BMW guidance is never stopped when the phone starts guiding, as in 0.13.0-rc.23; read at each start of the phone's guidance, no restart needed, see [below](#one-guidance-at-a-time). Absent: the phone's guidance stops the BMW one, as iDrive stops it for CarPlay |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
@@ -333,6 +334,43 @@ To be checked in a car first, in this order, car parked:
 15. The Assistant during a call, if the phone allows it: `asks 0x31a` only, no `0x319`, the call unchanged.
 
 To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` then stop and start Android Auto.
+
+### iDrive's own skip decision (experimental)
+
+**Tested on PC only**, off unless set by hand, for a car where the track buttons skip nothing with the box ticked
+(a rocker that is not `0x511`, statuses that never reach the service):
+
+```sh
+touch /var/local/data/AA/skip-hook-experimental
+```
+
+then restart the unit: the app reads the file when iDrive loads it. iDrive decides each skip itself, whatever the input
+(the wheel's rocker, the centre console's buttons, the cluster's list), and posts it inside `HmiMain3D` as an event
+(`CHmiSkipEvent`). With the file, the app adds a listener of that event the way iDrive's own skip service does (through
+its thread's proc unit, whose two functions are checked in its vtable first; nothing else is touched), reads next or
+previous from it and tells the service (`skip next`, `skip prev` on the control channel). The service sends it to the
+phone on the rocker's terms: input forwarded, the box ticked, the phone's music on the car's route. The rocker and this
+share one gate: the same key from the other one within 700 ms is dropped, and once iDrive's decision has sent a key,
+the rocker sends nothing more until Android Auto stops. A long push (iDrive seeks) is not sent. The listener is taken
+off when iDrive closes the app.
+
+What it logs:
+
+- `app.log`, once per load: `iDrive skip hook (experimental): registered, CHmiSkipEvent group 0x…`, or `not
+  registered, …` with why (`getHmiProcUnit not found`, `no proc unit on this thread`, `CHmiSkipEvent's group not
+  found`, `the proc unit's vtable is another layout`). Then one line per skip, 50 at most: `iDrive skip decision: next
+  (reason 1), told to the service` (`previous (reason 2)`; `no service to tell` without Android Auto; `reason 3`, `4`
+  or `5`: a long push or its end, not sent).
+- The service's log: `[Knob] -> AA IDRIVE_NEXT code=87 down=1 delta=0 (iDrive's own skip decision)` (or
+  `IDRIVE_PREVIOUS code=88`) for each one sent, 50 at most; `[Knob] iDrive's skip: IDRIVE_NEXT not sent, …` with why,
+  16 at most (`sound through Android Auto is off`, `the phone's music is not on the car's sound route`, `the track
+  rocker sent it N ms before`); `track rocker: WHEEL_NEXT not sent, iDrive's own skip sent it N ms before`, and once
+  `track rocker: … not sent, nor any rocker key from now on: iDrive's own skip decision reaches the phone (this run)`.
+
+To be checked in a car, the box ticked and the phone's music playing: the `registered` line; one track per press of the
+wheel's buttons, of the centre console's and of the cluster's list, each with its `IDRIVE_…` line; with Bluetooth audio
+(the box unticked), iDrive skipping by itself as before; CarPlay with an iPhone unchanged. To turn it off:
+`rm /var/local/data/AA/skip-hook-experimental`, then restart the unit.
 
 ## The car's speed, engine type and navigation coding
 

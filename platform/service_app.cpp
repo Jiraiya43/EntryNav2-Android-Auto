@@ -354,7 +354,8 @@ void ServiceApp::mediaKey(unsigned state, void* user) {
     pthread_mutex_unlock(&a->mu);
 }
 
-// Commands from the iDrive app (service mode): show, hide, await, drivemode, popup, gear, pdc, call, daynight, quit.
+// Commands from the iDrive app (service mode): show, hide, await, drivemode, popup, gear, pdc, call, daynight, skip,
+// quit.
 void ServiceApp::command(const ControlCommand& c, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);
@@ -428,6 +429,9 @@ void ServiceApp::command(const ControlCommand& c, void* user) {
     }
     if (c.verb == "daynight") {
         a->applyDayNight(c.arg, "iDrive app");
+    }
+    if (c.verb == "skip" && a->knob) {  // outside mu: the knob's gate has its own lock
+        a->knob->idriveSkip(c.arg == kSkipNext);
     }
     if (c.verb == "quit") {
         *a->quit_ = 1;

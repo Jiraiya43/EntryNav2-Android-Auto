@@ -680,6 +680,29 @@ void subscribeRun(void*) {
     }
 }
 
+// ---- iDrive's own skip decision (experimental, contract::kSkipHook; skip_hook.hpp, idrive_coding.cpp) ---------------
+// On iDrive's thread, inside its dispatcher: a datagram to the service, which never waits, and one line (50 at most).
+// The service decides whether the phone gets it (the phone's music on the car's sound route).
+unsigned g_skipLogs = 0;
+void onIdriveSkip(int reason) {
+    try {
+        const char* message = skipMessage(reason);
+        const bool told = message && sendToService(message);
+        if (++g_skipLogs <= 50) {
+            if (message) {
+                alog("iDrive skip decision: %s (reason %d), %s", reason == kSkipNext ? "next" : "previous", reason,
+                     told ? "told to the service" : "no service to tell");
+            } else {
+                alog("iDrive skip decision: reason %d (a long push or its end), not sent", reason);
+            }
+        }
+    } catch (abi::__forced_unwind&) {
+        throw;  // a thread being cancelled
+    } catch (...) {
+        alog("exception in onIdriveSkip");
+    }
+}
+
 // ---- the app object -------------------------------------------------------------------------------------------------
 bool appOnInit(bmw::PluginApp* self) {
     try {
@@ -703,6 +726,9 @@ bool appOnInit(bmw::PluginApp* self) {
         writeIdriveCoding();   // the car's keys, brand and driver's side, for the service
         readDriveModePopup();  // only logged here: read again at each driving mode change
         g_touch.set(findTouchSwitch());
+        if (access(contract::kSkipHook, F_OK) == 0) {
+            armSkipHook(&onIdriveSkip);  // set by hand only (docs/MAINTENANCE.md)
+        }
         alog(
             "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
             "Android Auto sound %s",
@@ -742,6 +768,7 @@ void appOnFinalize(bmw::PluginApp* self) {
             g_touch.release();  // iDrive gets its touchscreen back, whatever was on screen
         }
         detachCarSignals();
+        disarmSkipHook();
         self->onFinalize();
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
@@ -803,6 +830,7 @@ void destroyApp(void* app) {
             g_stopShown = -1;
             detachCarSignals();
         }
+        disarmSkipHook();  // before HmiMain3D unloads the library (CAppManager::shutdown: destroy, then free)
         deletePluginApp(app);
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
