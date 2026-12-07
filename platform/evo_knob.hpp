@@ -255,6 +255,10 @@ private:
     TrackKeysQuery trackQuery_;
     void* trackUser_;
     TrackRocker rocker_;  // knob thread only
+    // With the track keys only, capped per run: the rocker's statuses, the wheel's errors, its other functions and
+    // the keys held back. Knob thread only.
+    unsigned rockerStatuses_, wheelErrors_, wheelOthers_, rockerUnsent_;
+    void logWheel(const VmostMsgView& m);
     uint8_t pushPrev_[8];
     unsigned volumeSteps_;
     aa::CcsDecoder decoder_;

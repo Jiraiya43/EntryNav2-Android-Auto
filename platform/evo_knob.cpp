@@ -148,6 +148,10 @@ EvoKnob::EvoKnob()
       telDown_(false),
       trackQuery_(nullptr),
       trackUser_(nullptr),
+      rockerStatuses_(0),
+      wheelErrors_(0),
+      wheelOthers_(0),
+      rockerUnsent_(0),
       volumeSteps_(0),
       otherProtocolLogged_(false),
       messages_(0),
@@ -257,6 +261,34 @@ void EvoKnob::summary() const {
 void* EvoKnob::threadMain(void* self) {
     static_cast<EvoKnob*>(self)->run();
     return nullptr;
+}
+
+// What the steering wheel sends besides its volume and phone buttons, while the track keys are on: a car where the
+// rocker skips nothing then tells why (no status at all, an error to the read, another function for the rocker).
+void EvoKnob::logWheel(const VmostMsgView& m) {
+    if (m.inst != kVolumeMflInstance) {
+        return;
+    }
+    const int first = m.data && m.len ? m.data[0] : -1;
+    if (m.op == 0xF) {
+        if (++wheelErrors_ <= 8) {
+            ELOG("Knob", "steering wheel 15.02 function 0x%03x: error 0x%02x from the car",
+                 static_cast<unsigned>(m.fkt), first < 0 ? 0u : static_cast<unsigned>(first));
+        }
+    } else if (m.fkt == kMflSearchFkt) {
+        static const char* const names[4] = {"released", "down", "up", "no information"};
+        if (++rockerStatuses_ <= 16) {
+            ELOG("Knob", "track rocker: status %d (%s), op 0x%x", first,
+                 first >= 0 && first < 4 ? names[first] : "unknown", static_cast<unsigned>(m.op));
+        }
+    } else if (m.fkt != kMflTelephoneFkt && m.fkt != kVolumeMflFkt && ++wheelOthers_ <= 16) {
+        char bytes[16] = "";
+        for (unsigned i = 0; m.data && i < m.len && i < 4; ++i) {
+            snprintf(bytes + 3 * i, sizeof(bytes) - 3 * i, " %02x", m.data[i]);
+        }
+        ELOG("Knob", "steering wheel 15.02 function 0x%03x: op 0x%x, %u byte(s)%s%s", static_cast<unsigned>(m.fkt),
+             static_cast<unsigned>(m.op), static_cast<unsigned>(m.len), m.len ? ":" : "", bytes);
+    }
 }
 
 // One key press + release to Android Auto (steering wheel phone button: one MOST status per change).
@@ -387,13 +419,24 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
             telDown_ = false;
         }
         // The track rocker, for the phone's music the car plays: next or previous track, as iDrive skips.
+        if (trackQuery_) {
+            logWheel(m);
+        }
         const uint32_t track = trackQuery_ ? rocker_.status(decodeSearchSwitch(m), monoMs()) : 0;
-        if (track && mode_ == INPUT_FORWARD && cb_ && trackQuery_(trackUser_)) {
+        if (track) {
             const char* what = track == aa::AAK_MEDIA_NEXT ? "WHEEL_NEXT" : "WHEEL_PREVIOUS";
-            if (++events_ <= 400) {
-                ELOG("Knob", "-> AA %s code=%u down=1 delta=0", what, track);
+            const char* why = mode_ != INPUT_FORWARD     ? "input not forwarded to Android Auto"
+                              : !cb_                     ? "no key callback"
+                              : !trackQuery_(trackUser_) ? "the phone's music is not on the car's sound route"
+                                                         : nullptr;
+            if (!why) {
+                if (++events_ <= 400) {
+                    ELOG("Knob", "-> AA %s code=%u down=1 delta=0", what, track);
+                }
+                forwardKey(track, what);
+            } else if (++rockerUnsent_ <= 16) {
+                ELOG("Knob", "track rocker: %s not sent, %s", what, why);
             }
-            forwardKey(track, what);
         }
         // The steering wheel voice button stays with iDrive: it does not start Android Auto's Assistant.
         return;

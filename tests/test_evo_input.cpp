@@ -976,6 +976,81 @@ int main(int argc, char** argv) {
         kk.onMessage(sv);
         CHECK(rec.n == beforeRocker + 4 && rec.e[beforeRocker + 2].keycode == aa::AAK_MEDIA_PREVIOUS);
         kk.setTrackKeys(nullptr, nullptr);
+        // With the track keys, the log tells what the wheel sends: the rocker's statuses, an error to a read, its
+        // other functions (not volume, not phone), and why a key was held back; each capped per run.
+        {
+            Rec wr;
+            memset(&wr, 0, sizeof(wr));
+            evo::EvoKnob kw;
+            kw.attachForTest(evo::INPUT_FORWARD, &Rec::ev, &wr);
+            kw.setOwned(true);
+            char path[] = "/tmp/entry-evo-wheel-XXXXXX";
+            const int fd = mkstemp(path);
+            CHECK(fd >= 0);
+            fflush(stdout);
+            const int console = dup(STDOUT_FILENO);
+            CHECK(console >= 0 && dup2(fd, STDOUT_FILENO) >= 0);
+            evo::VmostMsgView wv = sv;
+            uint8_t err[1] = {0x03}, other[5] = {1, 2, 3, 4, 5};
+            sv.data = st[2];
+            kw.onMessage(sv);  // track keys off: nothing logged
+            kw.setTrackKeys(&musicPlays, nullptr);
+            g_musicPlays = false;
+            kw.onMessage(sv);
+            sv.data = st[0];
+            kw.onMessage(sv);
+            wv.op = 0xF;
+            wv.data = err;
+            kw.onMessage(wv);
+            wv.op = 0xC;
+            wv.fkt = 0x514;
+            wv.len = 5;
+            wv.data = other;
+            kw.onMessage(wv);
+            wv.fkt = 0x401;
+            wv.len = 1;
+            kw.onMessage(wv);  // volume: not an other function
+            wv.fkt = 0x511;
+            wv.inst = 0x0C;
+            kw.onMessage(wv);  // centre console: not the wheel
+            for (int i = 0; i < 40; ++i) {
+                sv.data = st[i % 2 ? 0 : 2];
+                kw.onMessage(sv);
+            }
+            fflush(stdout);
+            dup2(console, STDOUT_FILENO);
+            close(console);
+            std::string all;
+            char buf[512];
+            ssize_t got;
+            lseek(fd, 0, SEEK_SET);
+            while ((got = read(fd, buf, sizeof(buf))) > 0) {
+                all.append(buf, static_cast<size_t>(got));
+            }
+            close(fd);
+            unlink(path);
+            size_t statuses = 0, unsent = 0;
+            for (size_t at = 0; (at = all.find("track rocker: status", at)) != std::string::npos; ++at) {
+                ++statuses;
+            }
+            for (size_t at = 0; (at = all.find("not sent, the phone's music", at)) != std::string::npos; ++at) {
+                ++unsent;
+            }
+            CHECK(all.find("track rocker: status 2 (up), op 0xc") != std::string::npos);
+            CHECK(all.find("track rocker: status 0 (released), op 0xc") != std::string::npos);
+            CHECK(all.find("track rocker: WHEEL_NEXT not sent, the phone's music is not on the car's sound route") !=
+                  std::string::npos);
+            CHECK(all.find("steering wheel 15.02 function 0x511: error 0x03 from the car") != std::string::npos);
+            CHECK(all.find("steering wheel 15.02 function 0x514: op 0xc, 5 byte(s): 01 02 03 04\n") !=
+                  std::string::npos);
+            CHECK(all.find("function 0x401") == std::string::npos && all.find("-> AA") == std::string::npos);
+            CHECK(statuses == 16 && unsent == 16 && wr.n == 0);
+            kw.setTrackKeys(nullptr, nullptr);
+            g_musicPlays = true;
+            puts(
+                "PASS steering wheel log with the track keys: rocker statuses, errors, other functions, keys held "
+                "back, capped");
+        }
     }
     // The track rocker as iDrive's skip service reads it: the key at the release, the way it was pushed; nothing after
     // a long push (iDrive seeks), after "no information", for a repeated status, or for the first status (a read).

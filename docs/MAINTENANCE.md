@@ -250,7 +250,11 @@ During a session the sound never ends or delays Android Auto:
   second or more changes nothing (iDrive seeks then; seeking is not done). Their status is read only with the box
   ticked (one `Get` at the start, which opens `vmostd`'s filter, in the same `[Knob]` line as the phone button's), and
   sent only while the music's route is held: never with Bluetooth audio, where iDrive skips by itself. Each one sent
-  gives a `[Knob] -> AA WHEEL_NEXT code=87` (or `WHEEL_PREVIOUS code=88`) line.
+  gives a `[Knob] -> AA WHEEL_NEXT code=87` (or `WHEEL_PREVIOUS code=88`) line. With the box ticked, the log also
+  says what the wheel sends, a few lines each per start: the buttons' statuses (`[Knob] track rocker: status 2 (up),
+  op 0xc`), an error the car gives to a read (`steering wheel 15.02 function 0x511: error 0x03 from the car`), the
+  wheel's other functions, and why a press was not sent (`track rocker: WHEEL_NEXT not sent, ...`). No status line
+  at all: the car sent nothing on that function.
 - The vMOST link lost: nothing can be sent to the car any more. The outputs close, the phone is told it lost the sound,
   and the next sessions use Bluetooth; a route the car holds stays built until the driver picks a source in iDrive.
 - A prompt is played at once or not at all: what waited more than 1.5 s for its route (a slow `ProcessingAck`) is
