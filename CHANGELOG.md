@@ -12,10 +12,21 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [0.13.0-rc.21] - 2026-12-07 · PC
+
+Release candidate: the experimental *Android Auto sound* now follows the car's clock, so a slow Wi-Fi link no
+longer cuts the music, and a music route the car drops is asked for again, never over the driver's choice.
+Installs from a USB stick since 0.13.0-rc.10. Tested on PC and under QEMU.
+
+### Added
+
+- For contributors: an ARM SDK of open-source libraries and link-only stubs builds the three programs without a copy of the car's system (#165), and `make package-local` packs them into an unsigned archive for an SSH install (#336). Releases are still built and checked against the car's own libraries.
+
 ### Fixed
 
-- *Android Auto sound (experimental)*: the phone's music is acked as the car plays it instead of as it arrives, keeping the phone 400 ms ahead of the car plus a window of 32 messages (10 before, for the music only), so that the music plays on the car's clock: round trips of the Wi-Fi up to 300 ms and a stall of 400 ms are not heard. Until now the phone ran on its own clock: after a Wi-Fi stall it sent at once all it held back, and a phone whose clock runs fast filled the car's queue until its oldest sound was dropped, a skip in the music. A message the car cannot play yet (its route not granted) is acked a second after it came, so the phone slows down but never stops; with *Keep logs*, the `[Session]` line counts them. Prompts are still acked as they arrive. Tested on PC only.
-- *Android Auto sound (experimental)*: when the car drops the music's route with nothing new in its place (its sound system restarted while the phone stayed connected), the route is asked for again 2 s later, three times per session at most, instead of the music staying silent until the phone reconnects. Never over the driver: another source of any kind picked in iDrive, or the audio knob pressed in the 5 s before, still pauses the phone, as does anything new appearing before the route is asked again; nothing is then connected in its place. Tested on PC only.
+- *Android Auto sound (experimental)*: the music is acknowledged as the car plays it, not as it arrives, so the phone stays about 400 ms ahead of the car and follows its clock. Wi-Fi round trips up to 300 ms, or a 400 ms stall, no longer cut the music, and a phone whose clock runs fast no longer fills the car's queue until some music is dropped. Music the car cannot play yet is acknowledged after 1 s, so the phone never stops; with *Keep logs*, the `[Session]` line counts it. Prompts are acknowledged as they arrive, as before.
+- *Android Auto sound (experimental)*: when the car drops the music's route with nothing new in its place, the route is asked for again 2 s later, three times per session at most, instead of the music staying silent until the phone reconnects. Never over the driver: any other source picked in iDrive, or the audio knob pressed within the 5 s before, pauses the phone instead, and nothing is connected in its place.
+- Small robustness fixes found by static analysis: the knob's callback, iDrive's usage handle, the plugin's memory at exit (#329).
 
 ## [0.13.0-rc.20] - 2026-12-06 · PC
 
