@@ -36,7 +36,7 @@ const unsigned kActKeepLogs = 27;
 const unsigned kActCopyLogs = 28;
 const unsigned kActUpdate = 29;
 const unsigned kActPhoneGps = 30;
-const unsigned kActPhoneAudio = 31;
+const unsigned kActPhoneAudio = 23;  // never 31: the start row's text model has it (unique ids, tests/test_rhmi_ids.py)
 
 // ---- the entry button ----------------------------------------------------------------------------------------------
 const unsigned kEntryTextModel = 3;

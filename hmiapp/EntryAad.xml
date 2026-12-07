@@ -9,13 +9,13 @@
       <raAction id="2"/>
       <raAction id="21"/>
       <raAction id="22"/>
+      <raAction id="23"/>
       <raAction id="24"/>
       <raAction id="26"/>
       <raAction id="27"/>
       <raAction id="28"/>
       <raAction id="29"/>
       <raAction id="30"/>
-      <raAction id="31"/>
       <hmiAction id="25" target="12"/>
     </actions>
     <models>
@@ -102,7 +102,7 @@
           <checkbox action="24" id="64" model="34" text="Demarrage automatique" textModel="35"/>
           <checkbox action="26" id="68" model="38" text="Cable USB au lieu du sans-fil" textModel="39"/>
           <checkbox action="30" id="72" model="44" text="Utiliser le GPS du telephone" textModel="45"/>
-          <checkbox action="31" id="73" model="46" text="Son par Android Auto (experimental)" textModel="47"/>
+          <checkbox action="23" id="73" model="46" text="Son par Android Auto (experimental)" textModel="47"/>
           <checkbox action="27" id="69" model="33" text="Garder les journaux" textModel="41"/>
           <button action="28" id="63" model="42" text="Copier les journaux sur cle USB"/>
           <button action="29" id="60" model="43" text="Mettre a jour par cle USB"/>

@@ -12,6 +12,10 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Fixed
+
+- The *Android Auto sound (experimental)* box could not be ticked: a press on it did nothing, as its action had the id of the start row's text in the menu's description, and iDrive kept only the text. It has an id of its own, and a PC test checks that no id of the menu is given twice.
+
 ## [0.13.0-rc.21] - 2026-12-07 · PC
 
 Release candidate: the experimental *Android Auto sound* now follows the car's clock, so a slow Wi-Fi link no
