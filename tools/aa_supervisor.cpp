@@ -623,6 +623,11 @@ int compatReport() {
     std::string source;
     compatLine(evo::loadAccessPoint(ap, source) ? "ok" : "info", "hotspot");
     compatLine(evo::carGpsPresent() ? "ok" : "info", "gps");
+    // BMW's factory navigation, as the iDrive app read the car's coding (nav_coding.hpp): once the app has run.
+    const int navigation = evo::codedNavigationVariant();
+    if (navigation >= 0) {
+        compatLine("info", "navigation", evo::navigationText(navigation));
+    }
     return 0;
 }
 // STOP, created there by the iDrive app: the service stops.

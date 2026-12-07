@@ -46,6 +46,7 @@ CASES = [
     ("wifi-link", "tests/test-wifi-link-arm", [], None),
     ("session-silence", "tests/test-session-silence-arm", [], None),
     ("gps-native", "tests/test-evo-gps-arm", [], None),
+    ("car-vehicle", "tests/test-car-vehicle-arm", [], None),
     ("video-presentation", "tests/test-video-presentation-arm", [], None),
     ("input", "tests/test-evo-input-arm", [str(ROOT / "tests/fake-vmostclient-arm.so")], None),
     ("audio-routes", "tests/test-audio-routes-arm", [], None),

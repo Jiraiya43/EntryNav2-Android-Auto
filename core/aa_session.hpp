@@ -47,6 +47,8 @@ using AudioPathQuery = bool (*)(void*);
 // in bytes, each count wrapping at 2^32, and the bytes a second of its format; false when the channel's messages are
 // to be acked as they come.
 using AudioTakenQuery = bool (*)(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void* user);
+// Asked at each service discovery, on the session thread: true and the fuel when the car told which it runs on.
+using CarFuelQuery = bool (*)(FuelType* fuel, void* user);
 
 class AASession {
 public:
@@ -106,6 +108,12 @@ public:
     // The model as the car is coded (its series, "G20"); kept by the caller. The vehicle file's "model=" still wins.
     // Null: "iDrive".
     void setCodedModel(const char* model) { codedModel_ = model; }
+    // The fuel as the car says it; the vehicle file's "fuel=" still wins. Without a query, or when it says nothing:
+    // petrol.
+    void setCarFuel(CarFuelQuery query, void* user_data) {
+        carFuel_.fn = query;
+        carFuel_.user = user_data;
+    }
 
     // Car input for the phone, from any thread: queued, then sent by the session thread.
     void postTouchEvent(const TouchEventOut& ev);
@@ -218,6 +226,7 @@ private:
     const char* carMake_;
     DriverPosition codedSide_;
     const char* codedModel_;
+    Callback<CarFuelQuery> carFuel_;
     AudioPathQuery audioPath_;
     AudioTakenQuery audioTaken_;
     DisplayPlan display_;

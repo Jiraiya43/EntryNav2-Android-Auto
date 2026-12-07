@@ -17,6 +17,7 @@
 #include "driver_side.hpp"
 #include "evo_gps.hpp"
 #include "evo_sdr_sensors.hpp"
+#include "nav_coding.hpp"
 #include "pb.hpp"
 #include "sdr_builder.hpp"
 
@@ -475,6 +476,102 @@ int main() {
     CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, nullptr, false) == unversioned);
     puts("PASS sound through Android Auto: channel 9 kept and the prompts as GUIDANCE only when the car takes them");
+    // The fuel the car says it runs on (its engine type, platform/car_vehicle.hpp): told to the phone, one fuel and no
+    // connector, unless the vehicle file says "fuel="; not known, the very bytes of before.
+    CHECK(static_cast<int>(aa::FuelType::kElectric) == 10);  // the template's FUEL_TYPE_ELECTRIC
+    const aa::FuelType carDiesel = aa::FuelType::kDiesel, carElectric = aa::FuelType::kElectric;
+    const std::vector<uint8_t> diesel =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+                                     aa::DriverPosition::kLeft, nullptr, false, &carDiesel);
+    CHECK(service(diesel, 1, sensorService) && sub(sensorService, 2, source));
+    CHECK(values(source, 3) == std::vector<uint64_t>({4}) && values(source, 4).empty());
+    const std::vector<uint8_t> charged =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+                                     aa::DriverPosition::kLeft, nullptr, false, &carElectric);
+    CHECK(service(charged, 1, sensorService) && sub(sensorService, 2, source));
+    CHECK(values(source, 3) == std::vector<uint64_t>({10}) && values(source, 4).empty());
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+                                       aa::DriverPosition::kLeft, nullptr, false, nullptr) == unversioned);
+    f = fopen(vehicle, "w");  // the file says petrol: it wins over the car's diesel
+    CHECK(f);
+    fputs("model=320d\nfuel=petrol\n", f);
+    fclose(f);
+    const std::vector<uint8_t> filePetrol =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, same, nullptr,
+                                     aa::DriverPosition::kLeft, nullptr, false, &carDiesel);
+    CHECK(service(filePetrol, 1, sensorService) && sub(sensorService, 2, source));
+    CHECK(values(source, 3) == std::vector<uint64_t>({1}));
+    f = fopen(vehicle, "w");  // a file without a valid "fuel=": the car's
+    CHECK(f);
+    fputs("model=320d\nfuel=electric\nfuel=diesel \n", f);
+    fclose(f);
+    aa::SdrIdentity unsaid;
+    CHECK(unsaid.loadVehicleFile(vehicle) && !unsaid.fuelFromFile && unsaid.fuel == aa::FuelType::kUnleaded);
+    const std::vector<uint8_t> fileWithoutFuel =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, same, nullptr,
+                                     aa::DriverPosition::kLeft, nullptr, false, &carElectric);
+    CHECK(service(fileWithoutFuel, 1, sensorService) && sub(sensorService, 2, source));
+    CHECK(values(source, 3) == std::vector<uint64_t>({10}));
+    f = fopen(vehicle, "w");
+    CHECK(f);
+    fputs("fuel=diesel\n", f);
+    fclose(f);
+    aa::SdrIdentity said;
+    CHECK(!said.fuelFromFile && said.loadVehicleFile(vehicle) && said.fuelFromFile);
+    const std::vector<uint8_t> fileDiesel =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, same, nullptr,
+                                     aa::DriverPosition::kLeft, nullptr, false, &carElectric);
+    unlink(vehicle);
+    CHECK(service(fileDiesel, 1, sensorService) && sub(sensorService, 2, source));
+    CHECK(values(source, 3) == std::vector<uint64_t>({4}));
+    puts("PASS fuel: the car's engine type told to the phone unless the vehicle file says fuel=, electric as 10");
+    // BMW's factory navigation as CarPlay reads the car's coding (nav_coding.hpp): "coding/NAVIGATION", byte 9's low
+    // nibble; 1, 2, 4, 6, 7 and 9 are a car with it.
+    uint8_t block[100];
+    memset(block, 0xA5, sizeof(block));
+    block[9] = 0x34;
+    CHECK(aa::navigationVariant(block, 100) == 4 && aa::navigationVariant(block, 10) == 4);
+    CHECK(aa::navigationVariant(block, 9) == -1 && aa::navigationVariant(block, -2) == -1 &&
+          aa::navigationVariant(nullptr, 100) == -1);
+    for (int variant = 0; variant <= 15; ++variant) {
+        const bool coded = variant == 1 || variant == 2 || variant == 4 || variant == 6 || variant == 7 || variant == 9;
+        CHECK(aa::factoryNavigation(variant) == coded);
+    }
+    CHECK(!aa::factoryNavigation(-1) && !aa::factoryNavigation(16) && !aa::factoryNavigation(33));
+    int navigation = -1;
+    CHECK(aa::parseNavigationVariant("4\n", navigation) && navigation == 4);
+    CHECK(aa::parseNavigationVariant("15\r\n", navigation) && navigation == 15);
+    CHECK(aa::parseNavigationVariant("0", navigation) && navigation == 0);
+    CHECK(!aa::parseNavigationVariant("16", navigation) && !aa::parseNavigationVariant("04", navigation) &&
+          !aa::parseNavigationVariant("", navigation) && !aa::parseNavigationVariant("a", navigation) &&
+          !aa::parseNavigationVariant("4 ", navigation) && !aa::parseNavigationVariant("123", navigation) &&
+          !aa::parseNavigationVariant("1a", navigation) && !aa::parseNavigationVariant(nullptr, navigation) &&
+          navigation == 0);
+    // The file the iDrive app writes, read back as the service and aa-supervisor --compat read it.
+    char navFile[96];
+    snprintf(navFile, sizeof(navFile), "/tmp/entry-sdr-navigation-%d", int(getpid()));
+    evo::navigationFilePath() = navFile;
+    unlink(navFile);
+    CHECK(evo::codedNavigationVariant() == -1 && evo::navigationText(-1) == "factory navigation not read");
+    f = fopen(navFile, "w");
+    CHECK(f);
+    fputs("0\n", f);
+    fclose(f);
+    CHECK(evo::codedNavigationVariant() == 0);
+    CHECK(evo::navigationText(0) ==
+          "no BMW factory navigation (coding variant 0): if the position drifts, tick Use the phone's GPS");
+    f = fopen(navFile, "w");
+    CHECK(f);
+    fputs("4\n", f);
+    fclose(f);
+    CHECK(evo::codedNavigationVariant() == 4 && evo::navigationText(4) == "BMW factory navigation (coding variant 4)");
+    f = fopen(navFile, "w");
+    CHECK(f);
+    fputs("x\n", f);
+    fclose(f);
+    CHECK(evo::codedNavigationVariant() == -1);
+    unlink(navFile);
+    puts("PASS navigation coding: CarPlay's variant byte and mask, the app's file read back");
     puts(
         "PASS capteurs AA : modele DHU reduit a NIGHT_MODE + DRIVING_STATUS (le telephone garde son GPS), canal 9 "
         "toujours retire par le coeur, autres canaux identiques, fichier voiture (modele, annee, cote, carburant), "

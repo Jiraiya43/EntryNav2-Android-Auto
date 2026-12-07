@@ -64,6 +64,8 @@ constexpr char kBrandFile[] = "/tmp/entry-aad-brand";             // "BMW" or "M
 constexpr char kDriverSideFile[] = "/tmp/entry-aad-driver-side";  // "left" or "right", as the car is coded
 // The car's series as iDrive is coded ("G20"), written by the app; the model told to the phone without one in vehicle.
 constexpr char kSeriesFile[] = "/tmp/entry-aad-series";
+// The car's navigation variant as BMW's CarPlay reads its coding ("4"), written by the app (nav_coding.hpp).
+constexpr char kNavigationFile[] = "/tmp/entry-aad-navigation";
 constexpr char kWirelessLock[] = "/tmp/entry-aad-wireless.lock";  // one wireless start at a time
 // "<device> <inode>" of the hostapd control socket whose start had its beacon rebuilt without U-APSD (ap_uapsd.hpp).
 constexpr char kUapsdBeaconFile[] = "/tmp/entry-aad-uapsd-beacon";

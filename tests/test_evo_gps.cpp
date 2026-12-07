@@ -34,6 +34,104 @@ static uint64_t varint(const std::vector<uint8_t>& b, size_t& p) {
     assert(false);
     return 0;
 }
+// The car's wheel speed on the fixes (evo::StandstillHold): held only while a fresh speed says 0, the car's speed sent
+// while it is fresh, the fix as the receiver gives it otherwise.
+static aa::CarLocation fixAt(int32_t latE6, uint64_t sampledMs) {
+    aa::CarLocation p = evo::gpsDegrees(latE6 / 1000000.0, 11.5, sampledMs);
+    p.hasSpeed = p.hasBearing = p.hasAltitude = p.hasAccuracy = true;
+    p.speedMps = 0.7;  // a receiver drifting at a standstill
+    p.bearingDeg = 213;
+    p.altitudeM = 512;
+    p.accuracyM = 10;
+    p.utcSeconds = 1700000000 + sampledMs / 1000;
+    return p;
+}
+static void standstillRule() {
+    evo::StandstillHold hold;
+    const aa::CarLocation a = fixAt(48100000, 10000);
+    // Fresh and 0: the last valid fix, speed 0, no heading.
+    aa::CarLocation p = hold.apply(a, evo::WheelSpeed(0, 10000), 10500);
+    assert(hold.holding() && p.valid && p.latitudeE6 == a.latitudeE6 && p.longitudeE6 == a.longitudeE6);
+    assert(p.hasSpeed && p.speedMps == 0 && !p.hasBearing && p.hasAltitude && p.altitudeM == 512);
+    // The receiver drifts while the car stands still: each new fix goes, at its pace, where the car stopped.
+    aa::CarLocation b = fixAt(48100250, 11000);
+    b.altitudeM = 530;
+    p = hold.apply(b, evo::WheelSpeed(0, 10900), 11050);
+    assert(p.valid && p.latitudeE6 == a.latitudeE6 && p.altitudeM == 512 && p.sampledMs == 11000);
+    assert(p.utcSeconds == b.utcSeconds && p.hasAccuracy && p.speedMps == 0 && !p.hasBearing);
+    // A fix lost meanwhile is not made up; where the car stopped stays for the next one.
+    aa::CarLocation lost = b;
+    lost.valid = false;
+    p = hold.apply(lost, evo::WheelSpeed(0, 11500), 11600);
+    assert(!p.valid && hold.holding());
+    p = hold.apply(fixAt(48100400, 12000), evo::WheelSpeed(0, 11950), 12000);
+    assert(p.valid && p.latitudeE6 == a.latitudeE6);
+    // A stale 0 (a second old) holds nothing: the receiver's fix as it is.
+    p = hold.apply(b, evo::WheelSpeed(0, 11000), 12000);
+    assert(!hold.holding() && p.latitudeE6 == b.latitudeE6 && p.speedMps == 0.7 && p.hasBearing);
+    // Nor does "no value" (0xFFFF), nor a speed never received.
+    p = hold.apply(b, evo::WheelSpeed(evo::kCarSpeedInvalid, 12000), 12000);
+    assert(!hold.holding() && p.latitudeE6 == b.latitudeE6 && p.speedMps == 0.7 && p.hasBearing);
+    p = hold.apply(b, evo::WheelSpeed(), 12000);
+    assert(!hold.holding() && p.latitudeE6 == b.latitudeE6 && p.speedMps == 0.7);
+    // Stopped again: held where it stands now, not where it stood before.
+    p = hold.apply(b, evo::WheelSpeed(0, 12900), 13000);
+    assert(hold.holding() && p.latitudeE6 == b.latitudeE6);
+    // Moving: the receiver's position with the car's speed (3200 / 64 = 50 km/h), the heading kept.
+    const aa::CarLocation c = fixAt(48101000, 14000);
+    p = hold.apply(c, evo::WheelSpeed(3200, 13950), 14000);
+    assert(!hold.holding() && p.latitudeE6 == c.latitudeE6 && p.hasSpeed && p.hasBearing && p.bearingDeg == 213);
+    assert(p.speedMps > 13.888 && p.speedMps < 13.889);
+    // 70 m/s (252 km/h, 16128) and over: neither speed nor heading, never clamped (evo::gpsSpeedSendable).
+    p = hold.apply(c, evo::WheelSpeed(16128, 14000), 14000);
+    assert(p.valid && !p.hasSpeed && !p.hasBearing && p.latitudeE6 == c.latitudeE6);
+    p = hold.apply(c, evo::WheelSpeed(16127, 14000), 14000);
+    assert(p.hasSpeed && p.speedMps < evo::kGpsSpeedLimitMps && p.hasBearing);
+    // A receiver without a fix while the car moves: nothing to send.
+    p = hold.apply(lost, evo::WheelSpeed(3200, 14000), 14000);
+    assert(!p.valid && !hold.holding());
+    // Stopped with no fix yet: nothing held until a valid one comes, then that one.
+    evo::StandstillHold cold;
+    p = cold.apply(lost, evo::WheelSpeed(0, 20000), 20000);
+    assert(!p.valid && !cold.holding());
+    p = cold.apply(a, evo::WheelSpeed(0, 20100), 20100);
+    assert(cold.holding() && p.valid && p.latitudeE6 == a.latitudeE6 && p.speedMps == 0);
+}
+// The same through the feed the main loop calls, on a ring like this car's (external layout).
+static void standstillFeed() {
+    char path[96];
+    snprintf(path, sizeof(path), "/tmp/entry-gps-hold-%d", int(getpid()));
+    evo::setCarGpsSourceForTest(path);
+    std::vector<uint8_t> ring(0x6048, 0);
+    double lat = 48.1, lon = 11.5;
+    uint32_t stamp = 1;
+    const auto write = [&]() {
+        put32(ring, 0x48, stamp++);
+        memcpy(&ring[0x50], &lat, 8);
+        memcpy(&ring[0x58], &lon, 8);
+        put32(ring, 0x64, 3);
+        save(path, ring);
+    };
+    evo::CarGpsReader reader;
+    evo::CarGpsFeed feed;
+    feed.keepLogs(true);
+    write();
+    assert(!feed.next(reader, evo::WheelSpeed(0, evo::monoMs())).valid);  // the first record proves nothing
+    usleep(120000);                                                       // the reader looks every 100 ms
+    write();
+    aa::CarLocation p = feed.next(reader, evo::WheelSpeed(0, evo::monoMs()));
+    assert(p.valid && p.latitudeE6 == 48100000 && p.hasSpeed && p.speedMps == 0 && !p.hasBearing);
+    usleep(120000);
+    lat = 48.1003;  // 33 m of drift while the car stands still
+    write();
+    p = feed.next(reader, evo::WheelSpeed(0, evo::monoMs()));
+    assert(p.valid && p.latitudeE6 == 48100000 && p.speedMps == 0);
+    p = feed.next(reader, evo::WheelSpeed(0, evo::monoMs() - evo::kWheelSpeedFreshMs));  // a second old
+    assert(p.valid && p.latitudeE6 == 48100300);
+    p = feed.next(reader);  // no wheel speed at all: as before it existed
+    assert(p.valid && p.latitudeE6 == 48100300);
+    unlink(path);
+}
 int main(int argc, char** argv) {
     // PC/QEMU oracle driver: emit the actual native-ring decoder's degree conversion + AA encoder.
     // tests/test_gps_wire_oracle.py compares this with independently generated aasdk protobuf messages.
@@ -254,6 +352,11 @@ int main(int argc, char** argv) {
     unlink(choice);
     unlink(path);
     assert(!reader.poll(now + 14000).valid && !evo::carGpsPresent());
+    standstillRule();
+    standstillFeed();
+    puts(
+        "PASS GPS wheel speed: position held only while a fresh speed says 0 (never a stale, invalid or missing one), "
+        "the car's speed sent while it is fresh, under 70 m/s");
     puts(
         "PASS GPS BMW: native internal/external rings, parked clock, cold cache, validity, expiry/recovery, signed AA "
         "wire, subscription/rate, reset, phone GPS file, every speed sent under 70 m/s");

@@ -12,6 +12,11 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Added
+
+- The car's own speed goes with its position, as BMW's CarPlay gives it to the iPhone: the wheel speed, read on the car's network (MOST block `0x05`, function `0x621`, read only), is the speed sent with the car's GPS fix, and while it says 0 the position stays where the car stopped, without a heading, so that a receiver drifting at a standstill no longer moves the car on the phone ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)). A speed older than a second, or none, changes nothing. What is read and the lines to check are in [maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding). Tested on PC only.
+- Without a `fuel=` line in the `vehicle` file, the fuel told to the phone is the car's own: its engine type, read as BMW's CarPlay reads it (block `0x05`, function `0x701`), as petrol, diesel or electric; petrol when the car says none. Tested on PC only.
+- The service log (`[GPS] car GNSS source` line) and the compatibility check (`@info|navigation|`, once the app has run) say whether the car has BMW factory navigation, read in its coding as BMW's CarPlay reads it. Without it, the car may have no GPS antenna: if the position drifts, tick *Use the phone's GPS*. Tested on PC only.
 - One guidance at a time, as iDrive keeps it with CarPlay: while the BMW navigation guides, the phone is told the car's navigation holds the navigation focus, and iDrive's map key (MAP, or NAV on an F-style controller) opens the BMW map instead of Android Auto's navigation; once the BMW guidance ends, the phone's next request gets the focus back. Without a BMW guidance nothing changes. Tested on PC only: what Google Maps or Waze then does is to be seen in a car ([maintenance](docs/MAINTENANCE.md#one-guidance-at-a-time)).
 
 ## [0.13.0-rc.22] - 2026-12-07 · PC

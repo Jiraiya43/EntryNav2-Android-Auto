@@ -38,7 +38,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `pb.hpp` | Writing protobuf messages, bounded reading of what the phone sends |
 | `tcp_server` | Waiting for the phone's connection on the car's Wi-Fi |
 | `wireless_setup` | Bluetooth exchange that gives the Wi-Fi to the phone |
-| `sdr_builder` | Description of the car sent to the phone (driver's side and fuel included); the platform gives it the `vehicle` file and removes the missing sensors from it |
+| `sdr_builder` | Description of the car sent to the phone (driver's side and fuel included); the platform gives it the `vehicle` file and the car's fuel, and removes the missing sensors from it |
 | `car_location.hpp` | The car's position to the Android Auto sensor |
 | `crash_handler` | Trace of a crash, then the cleanup registered by the platform |
 | `display_plan.hpp` | Picture asked of the phone according to the screen size, and area shown |
@@ -69,7 +69,9 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `car_brand.hpp` | Brand coded in iDrive (BMW or MINI): brand announced to the phone, edges of the screen hidden by the MINIs' round frame |
 | `driver_side.hpp` | Driver's side coded in the car (left- or right-hand drive), announced to the phone unless the `vehicle` file has a `side=` line |
 | `car_series.hpp` | Series coded in the car (G20, F56…), announced to the phone as the model unless the `vehicle` file has a `model=` line |
-| `evo_gps` | Passive reading of the car's GPS |
+| `evo_gps` | Passive reading of the car's GPS; the car's wheel speed on each fix, as CarPlay sends it: the speed sent while it is fresh, the position held where the car stopped while it says 0 (tested on PC) |
+| `car_vehicle`, `wheel_speed.hpp` | The car's wheel speed (CarSpeed2, 1/64 km/h) and engine type (VehiclePartType) read from the Vehicle block `0x05` through the controller reader's vMOST connection, as CarPlay reads them: a copy and one read of each, nothing else sent; the engine type as the fuel told to the phone (tested on PC) |
+| `nav_coding.hpp` | Whether the car has BMW factory navigation, from its `coding/NAVIGATION` variant as CarPlay reads it; logged by the service and shown by `--compat` (pure, tested on PC) |
 | `evo_mic` | The car's microphone for the Assistant, read without blocking; reopened at most once per second after a failure |
 | `car_audio` | Android Auto sound (experimental, `android-auto-sound`): the phone's music and prompts played by the car as CarPlay's are, its routes asked through the controller reader's vMOST connection, given back once the outputs are closed; checked at the start and at each session, Bluetooth otherwise or once the link is lost (tested on PC) |
 | `audio_routes.hpp` | The car's routes for that sound (ConnectionMaster `0x03`: `0x315` music, `0x31A` prompts), each following what is wanted of it: table read at the start, at each session and every 3 s while held, asked, held, lost to another source once listed, asked again when the car drops the music's with no source in its place, given back to the entertainment source they replaced, then checked in the table (pure, tested on PC) |
@@ -110,7 +112,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `service_link` | Starting the supervisor, commands to the service, stop, copying the logs and update from a USB stick |
 | `update_flow.hpp` | *Update from USB stick* row: check at the first press, installation at the second, Android Auto stopped before (and started again, once stopped, if nothing was installed), texts shown (pure class, tested on PC) |
 | `car_signals` | Reverse gear, calls, day and night, driving mode, read from iDrive |
-| `idrive_coding` | The car's coding read from iDrive when the app starts and written for the service: controller keys, brand (BMW or MINI), driver's side, series; the driving mode popup setting, read for the app; iDrive's touchscreen switch (`CHmiInputManager`) and the coding of its speed lock |
+| `idrive_coding` | The car's coding read from iDrive when the app starts and written for the service: controller keys, brand (BMW or MINI), driver's side, series, and the navigation variant (read from the car's persistence library, as CarPlay reads it); the driving mode popup setting, read for the app; iDrive's touchscreen switch (`CHmiInputManager`) and the coding of its speed lock |
 | `idrive_touch` | Touchscreen switched off for iDrive while Android Auto is on screen, with its blank page or without it (iDrive refused it over one of its screens), on units that keep the touch port to themselves (software 202402191339): the hidden iDrive no longer reacts to touches; never with the speed lock coded; switched back on when the picture goes or the app closes (tested on PC, `tests/test_idrive_touch.cpp`) |
 | `posted_task.hpp` | The app's deferred tasks marked while they run: iDrive lookups (HmiMain3D's per-thread cache) are refused in them, they would stop its thread (tested on PC, `tests/test_idrive_lookups.py` keeps these lookups in `idrive_coding`) |
 | `app_guards` | On/off switch, crash guard, automatic start, menu boxes |
@@ -156,6 +158,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `tests/test_no_inherit.cpp` | The service's connections and pipes closed for the programs it starts: a program started while listening does not keep the port |
 | `tests/test_update_package.cpp`, `tests/test_update_release.py` | Update archive: versions, hostile tar archives, list, signatures, the project's key; archive written by `package_release.py` read back by the car's code |
 | `tests/test_update_install.cpp`, `tests/test_update_flow.cpp` | Update from a USB stick on a fake car: check that changes nothing, installation, refusal without change, power cut after each rename finished by the journal; menu row |
+| `tests/test_car_vehicle.cpp`, `tests/test_evo_gps.cpp` | The Vehicle block on a fake vMOST connection: wheel speed and engine type decoded as CarPlay decodes them, the copy and the two reads only, freshness and scale, the fuel; the position held only while a fresh speed says 0, never on a stale, invalid or missing one |
 | `tests/test_evo_reboot.cpp` | Restart on a fake car and a fake clock: each answer of the unit's processor (accepted, pending, refused, vMOST error, none, from another tester) and the delay before the restart from before; vMOST session on a fake library; log in the maintenance profile only |
 | `make verify_binary verify_wireless` | ARM programs: libraries resolved on the car, checksums of the validated programs |
 | `tools/verify_repo.py`, `tools/verify_core.py` | Content of git: no password, no signing key, no compiled program, no BMW file; licence |

@@ -161,7 +161,8 @@ SdrIdentity::SdrIdentity()
       swBuild("entry-aad"),
       swVersion("0.0.0"),
       driverPosition(DriverPosition::kLeft),
-      fuel(FuelType::kUnleaded) {}
+      fuel(FuelType::kUnleaded),
+      fuelFromFile(false) {}
 
 bool validCarModel(const std::string& s) {
     if (s.empty() || s.size() > 24) {
@@ -212,8 +213,10 @@ bool SdrIdentity::loadVehicleFile(const char* path) {
             const std::string kind = line.substr(5);
             if (kind == "diesel") {
                 fuel = FuelType::kDiesel;
+                fuelFromFile = true;
             } else if (kind == "petrol") {
                 fuel = FuelType::kUnleaded;
+                fuelFromFile = true;
             }
         }
     }
@@ -246,7 +249,7 @@ std::vector<uint8_t> buildServiceDiscovery(const uint8_t* base, size_t baseLen, 
     return out;
 }
 
-bool declareFuel(std::vector<uint8_t>& sdr, FuelType fuel) {
+bool declareFuel(std::vector<uint8_t>& sdr, FuelType fuel, bool fromCar) {
     bool changed = false;
     const bool ok = rewriteChannel(
         sdr, channel::kSensors,
@@ -267,7 +270,8 @@ bool declareFuel(std::vector<uint8_t>& sdr, FuelType fuel) {
         },
         changed);
     if (ok && changed) {
-        printf("[SDR] sensor source: fuel %s, no EV connector\n", fuel == FuelType::kDiesel ? "diesel" : "petrol");
+        const char* name = fuel == FuelType::kDiesel ? "diesel" : fuel == FuelType::kElectric ? "electric" : "petrol";
+        printf("[SDR] sensor source: fuel %s%s, no EV connector\n", name, fromCar ? " (read in the car)" : "");
     }
     return ok && changed;
 }
@@ -379,7 +383,8 @@ void setDiscoveryTrim(DiscoveryTrim trim) {
 
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,
                                               const char* softwareVersion, const DisplayPlan& display, const char* make,
-                                              DriverPosition codedSide, const char* codedModel, bool audioOverAa) {
+                                              DriverPosition codedSide, const char* codedModel, bool audioOverAa,
+                                              const FuelType* carFuel) {
     SdrIdentity identity;
     identity.driverPosition = codedSide;  // before the file, whose "side=" and "model=" win
     if (codedModel && validCarModel(codedModel)) {
@@ -387,6 +392,10 @@ std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLe
     }
     if (vehicleFile) {
         identity.loadVehicleFile(vehicleFile);
+    }
+    const bool fuelFromCar = carFuel && !identity.fuelFromFile;  // the file's "fuel=" wins
+    if (fuelFromCar) {
+        identity.fuel = *carFuel;
     }
     if (make && *make) {
         identity.carMake = identity.huMake = make;
@@ -398,7 +407,7 @@ std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLe
     printf("[SDR] ServiceDiscovery identity: %s %s %s, %s-hand drive (BT channel: none)\n", identity.carMake.c_str(),
            identity.carModel.c_str(), identity.carYear.c_str(),
            identity.driverPosition == DriverPosition::kRight ? "right" : "left");
-    declareFuel(sdr, identity.fuel);
+    declareFuel(sdr, identity.fuel, fuelFromCar);
     tuneMainDisplay(sdr, display);
     declareTouchscreen(sdr, display);
     if (audioOverAa) {

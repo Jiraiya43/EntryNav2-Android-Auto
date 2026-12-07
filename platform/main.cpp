@@ -345,7 +345,8 @@ int main(int argc, char** argv) {
     app.usbPort = usbPort ? usbPort : "";
     app.session.setTouchForwarding(input == evo::INPUT_FORWARD);
     app.session.setVehicleFile(evo::contract::kVehicle);  // the car's model, year, side, fuel; written at installation
-    app.session.setSoftwareVersion(ENTRY_AAD_VERSION);    // the file VERSION, given by the Makefile
+    app.session.setCarFuel(evo::CarVehicle::fuelQuery, &app.vehicle);  // its engine type, unless the file says fuel=
+    app.session.setSoftwareVersion(ENTRY_AAD_VERSION);                 // the file VERSION, given by the Makefile
     // Declared after app: destroyed (and joined) before the session their callbacks post to.
     evo::EvoTouch touch;
     touch.setPhoneDisplay(display.leftInset(), display.phoneWidth(), display.phoneHeight(), display.touchScale());
@@ -394,7 +395,8 @@ int main(int argc, char** argv) {
     app.kombi.start(evo::kombi::probeBmwGuidance);  // HUD/cluster arrows; the BMW navigation always wins
     evo::CarGpsReader carGps;
     evo::CarGpsFeed gpsFeed;
-    gpsFeed.logSource();
+    gpsFeed.keepLogs(logsKept);  // the wheel speed's changes, one line each
+    gpsFeed.logSource(evo::codedNavigationVariant());
     app.session.postCarLocation(carGps.poll(aa::locationClockMs()));
     if (!usb && !app.server.start()) {
         return 1;
@@ -487,6 +489,10 @@ int main(int argc, char** argv) {
             knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
             knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays
         }
+        // The car's engine type for the phone, and its wheel speed where the car's position goes to the phone.
+        static_assert(evo::EvoKnob::kMaxPeers >= 3, "the cluster's fields, the sound's routes and the vehicle block");
+        app.vehicle.readWheelSpeed(evo::carGpsPresent());
+        knob.addPeer(&app.vehicle);
         if (!knob.start(input, evo::ServiceApp::knobEvent, &app)) {
             ELOG("Main", "controller unavailable for this run");
         }
@@ -507,7 +513,7 @@ int main(int argc, char** argv) {
         if (limitSeconds && evo::monoMs() - startedMs >= limitSeconds * 1000) {
             break;
         }
-        app.session.postCarLocation(gpsFeed.next(carGps));
+        app.session.postCarLocation(gpsFeed.next(carGps, app.vehicle.wheelSpeed()));
         const evo::ServiceApp::Turn turn = app.turn(service);
         failed = turn.failed;
         // Inputs reach the phone only while its picture covers the screen; otherwise they stay with iDrive.
@@ -586,6 +592,7 @@ int main(int argc, char** argv) {
     if (input != evo::INPUT_OFF) {
         touch.summary();
         knob.summary();
+        app.vehicle.summary();
     }
     bool firstFrame = app.video.firstFrameSeen();
     ELOG("Main",

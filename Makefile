@@ -46,7 +46,7 @@ DAEMON_SRC = platform/alps_spp.cpp platform/alps_spp_codec.cpp platform/evo_ap.c
              platform/vmost_client.cpp platform/evo_control.cpp platform/evo_sdr_sensors.cpp platform/evo_mic.cpp \
              platform/car_audio.cpp platform/evo_audio_out.cpp $(KOMBI_SRC) platform/evo_bmw_guidance.cpp platform/evo_pill.cpp \
              platform/peek_timing.cpp platform/wireless_loop.cpp platform/service_app.cpp platform/main.cpp \
-             platform/wifi_link.cpp $(USB_SRC)
+             platform/wifi_link.cpp platform/car_vehicle.cpp $(USB_SRC)
 DAEMON_OBJ = $(CORE_OBJ) $(DAEMON_SRC:.cpp=.o)
 SUPERVISOR_OBJ = tools/aa_supervisor.o platform/evo_spp_snapshot.o platform/alps_spp.o platform/alps_spp_codec.o \
             platform/evo_ilm.o platform/evo_process.o platform/evo_ap.o platform/evo_ap_config.o platform/evo_wlan.o \
@@ -58,7 +58,7 @@ ARM_OBJ = $(sort $(DAEMON_OBJ) $(PLATFORM_OBJ) $(SUPERVISOR_OBJ) $(CHECK_OBJ) $(
 # The service's modules tests/test_wireless_lifecycle.cpp links around its fake Alps link and handshake.
 LIFECYCLE_OBJ = $(PLATFORM_OBJ) platform/evo_touch.o platform/evo_knob.o platform/vmost_client.o platform/evo_control.o \
                 platform/evo_mic.o platform/car_audio.o platform/evo_audio_out.o platform/evo_pill.o $(KOMBI_OBJ) platform/evo_bmw_guidance.o platform/peek_timing.o \
-                platform/wifi_link.o $(USB_OBJ)
+                platform/wifi_link.o platform/car_vehicle.o $(USB_OBJ)
 
 VIDEO_LIBS = -l:libxsvideo.so.4 -l:libdrm_omap.so.1 -l:libdrm.so.2 -lpthread -lrt
 
@@ -69,7 +69,7 @@ VIDEO_LIBS = -l:libxsvideo.so.4 -l:libdrm_omap.so.1 -l:libdrm.so.2 -lpthread -lr
         test-session-silence-arm-build test-presentation-arm-build test-wireless-lifecycle-arm-build \
         test-gps-arm-build test-supervisor-arm-build test-hmiapp-arm-build test-spawn-arm-build test-lm-cli-arm-build \
         test-phone-arm-build test-usb-host test-usb-arm-build test-wifi-arm-build test-update-arm-build \
-        test-audio-arm-build
+        test-audio-arm-build test-vehicle-arm-build
 all: daemon aa-supervisor hmiapp
 
 %.o: %.cpp
@@ -183,6 +183,9 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_input.cpp platform/evo_touch.cpp platform/evo_knob.cpp platform/vmost_client.cpp \
 	    -ldl -o tests/test-evo-input
 	./tests/test-evo-input $(CURDIR)/tests/fake-vmostclient.so
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp -ldl \
+	    -o tests/test-car-vehicle
+	./tests/test-car-vehicle
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_control.cpp platform/evo_control.cpp -o tests/test-evo-control
 	./tests/test-evo-control
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_peek_timing.cpp platform/peek_timing.cpp -o tests/test-peek-timing
@@ -286,6 +289,9 @@ test-unit-sanitizers:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_input.cpp platform/evo_touch.cpp platform/evo_knob.cpp \
 	    platform/vmost_client.cpp -ldl -o tests/test-evo-input
 	./tests/test-evo-input $(CURDIR)/tests/fake-vmostclient.so
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp -ldl \
+	    -o tests/test-car-vehicle
+	./tests/test-car-vehicle
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_control.cpp platform/evo_control.cpp -o tests/test-evo-control
 	./tests/test-evo-control
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_peek_timing.cpp platform/peek_timing.cpp -o tests/test-peek-timing
@@ -454,7 +460,7 @@ test-touch-live:
 test-arm-all: dev-tools test-pb-arm-build test-sdr-arm-build test-kombi-arm-build test-session-silence-arm-build test-media-arm-build \
               test-presentation-arm-build test-wireless-lifecycle-arm-build test-gps-arm-build test-supervisor-arm-build \
               test-hmiapp-arm-build test-spawn-arm-build test-lm-cli-arm-build test-phone-arm-build \
-              test-usb-arm-build test-wifi-arm-build test-update-arm-build test-audio-arm-build
+              test-usb-arm-build test-wifi-arm-build test-update-arm-build test-audio-arm-build test-vehicle-arm-build
 
 # The stand-in vMOST library (tests/fake_vmostclient.c) for the ARM tests that load it: input and evo-reboot.
 tests/fake-vmostclient-arm.so: tests/fake_vmostclient.c
@@ -495,6 +501,11 @@ test-lm-cli-arm-build:
 
 test-gps-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_evo_gps.cpp -o tests/test-evo-gps-arm $(LDSHLIB) -lrt
+
+# The car's wheel speed and engine type (Vehicle 0x05.00) read on a fake vMOST connection.
+test-vehicle-arm-build:
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp \
+	    -o tests/test-car-vehicle-arm $(LDSHLIB) -lpthread -ldl -lrt
 
 test-supervisor-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_spp_snapshot.cpp platform/evo_spp_snapshot.cpp -o tests/test-spp-snapshot-arm $(LDSHLIB)

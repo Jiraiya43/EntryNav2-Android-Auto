@@ -10,14 +10,14 @@ The service reads no setting from its environment: its values are fixed, in the 
 
 | File | Effect |
 |---|---|
-| `vehicle` | The car announced to the phone, one line per setting: `model=…`, `year=…`, `side=left` or `side=right` (driver's side: Android Auto lays out its screen for that side), `fuel=petrol` or `fuel=diesel`. Without this file or without a line: the series coded in the car ("G20", "F56"; "iDrive" if the coding does not say), 2019, petrol, and the side coded in the car (left-hand drive if it is unreadable); a `side=` line wins over the coding. The brand (BMW or MINI) comes from iDrive's coding |
+| `vehicle` | The car announced to the phone, one line per setting: `model=…`, `year=…`, `side=left` or `side=right` (driver's side: Android Auto lays out its screen for that side), `fuel=petrol` or `fuel=diesel`. Without this file or without a line: the series coded in the car ("G20", "F56"; "iDrive" if the coding does not say), 2019, the fuel of the car's engine type (petrol, diesel or electric, [below](#the-cars-speed-engine-type-and-navigation-coding); petrol if the car says none), and the side coded in the car (left-hand drive if it is unreadable); a `side=` or `fuel=` line wins over the car. The brand (BMW or MINI) comes from iDrive's coding |
 | `usb` | Present: Android Auto over a USB cable instead of wireless (the menu's *USB cable instead of wireless* box). Empty, or the name of the only socket to watch: see [USB](USB.md) |
 | `autostart` | Present: Android Auto starts with iDrive (the menu's *Start automatically* box) |
 | `entry-direct` | Present: iDrive's *Android Auto* row opens Android Auto directly, instead of its menu |
 | `kombi-off` | Present: nothing is sent to the cluster or the head-up display (Ethernet on the G series or MOST on the F series) |
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's address and the fields the BMW navigation uses on it, learned during guidance ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is learned again at the next BMW guidance; damaged, it is ignored then written again |
 | `kombi-single-maneuver` | Present at start: graph limited to the next maneuver, for a cluster that refuses the full route (see below). Without this file: historical graph |
-| `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box) |
+| `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
@@ -241,6 +241,69 @@ To be checked in a car first, in this order, car parked:
     empty screen and the cluster may show no source.
 
 To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` then stop and start Android Auto.
+
+## The car's speed, engine type and navigation coding
+
+**Tested on PC only**: never tried in a car yet. What BMW's CarPlay reads of the car for the iPhone, read the same way
+for the phone:
+
+- **The wheel speed** (Vehicle block `0x05` instance `0`, function `0x621` CarSpeed2: one 16-bit value in 1/64 km/h,
+  `0xFFFF` none), the speed CarPlay sends the iPhone ten times a second with its position. While a value less than a
+  second old says 0, the position sent stays where the car stopped (the last valid fix then, with its altitude), with
+  speed 0 and no heading: a receiver drifting at a standstill no longer moves the car on the phone (#265). While it
+  says more, it is the speed sent with the receiver's position. A value a second old or more, `0xFFFF`, or none at all
+  changes nothing: the receiver's fix as before. Read only where the car's position goes to the phone (its GNSS ring
+  there, the *Use the phone's GPS* box unticked).
+- **The engine type** (same block, function `0x701` VehiclePartType, its fourth byte), told to the phone as its fuel
+  the way CarPlay tells the iPhone: `0`, `4`, `5` petrol, `6`, `7` diesel, `8`, `9` electric (no charging connector:
+  the car does not say which); any other value says nothing, and petrol stays. A `fuel=` line in the `vehicle` file
+  wins.
+- **The navigation coding**, read by the iDrive app as CarPlay reads it when it starts (the car's persistence key
+  `coding/NAVIGATION`, byte 9, low half): variants `1`, `2`, `4`, `6`, `7` and `9` have BMW factory navigation; on any
+  other, CarPlay switches the GPS receiver on itself, and the car may have no GPS antenna. Then, if the position
+  drifts, tick *Use the phone's GPS*: the service never ticks it, and never switches the receiver on.
+
+The block is read on the controller reader's vMOST connection: without that reader (`--input off`), nothing of this
+runs. What it sends on the car's network, nothing else, and no BMW file is changed:
+
+| Message | When |
+|---|---|
+| Shadow registration of block `0x05` instance `0` (a copy of its messages) | When the controller reader starts; removed when it stops |
+| `05.00.621` Get (CarSpeed2, read only) | Once, when the controller reader starts, if the car's position goes to the phone: it opens `vmostd`'s filter for the speed's messages |
+| `05.00.701` Get (VehiclePartType, read only) | Once, when the controller reader starts |
+
+Service log, always (one line each at most per start, a summary at the end):
+
+| Line | Meaning |
+|---|---|
+| `[GPS] car GNSS source (BMW navigation, CarPlay): present, read only; no BMW factory navigation (coding variant 0): if the position drifts, tick Use the phone's GPS` | The navigation coding the iDrive app read (`BMW factory navigation (coding variant 4)`, or `factory navigation not read` without the app's file) |
+| `[Vehicle] 05.00: shadow OK (0); read (Get) of 0x621 wheel speed sent (0), 0x701 engine type sent (0)` | The copy and the reads at the start |
+| `[Vehicle] first wheel speed: 0x0000 = 0.0 km/h, sent with the car's position` | The first speed came: `vmostd` lets the copy through |
+| `[Vehicle] engine type 6: diesel, told to the phone unless the vehicle file says fuel=` | The engine type, and the fuel it gives |
+| `[Vehicle] 05.00 function 0x621 answered an error: …` | The block refused a read |
+| `[SDR] sensor source: fuel diesel (read in the car), no EV connector` | At each session: the fuel told to the phone, and where it came from |
+| `[GPS] layout external: speed sent 13.9 m/s (x3.6 = 50 km/h), … (the car's wheel speed)` | Every 30 s with a fix: where the speed sent comes from (`the car stands still: position held`, `the receiver's speed`, `no speed`) |
+| `[Vehicle] summary: wheel_speeds=1234 longest_gap_ms=110 engine_type=6` | At the end: speeds received, the longest wait between two, the engine type (`-1`: none came) |
+
+With *Keep logs*, a `[GPS]` line each time the speed starts or stops counting (`wheel speed 0: the position is held
+while the car stands still`, `wheel speed 48.3 km/h: sent with the receiver's position`, `no wheel speed within 1000
+ms: the receiver's speed, as without it`), 200 at most. The app's log says `navigation coding: variant 4, BMW factory
+navigation` when iDrive starts.
+
+To be checked in a car first, in this order:
+
+1. Car parked, Android Auto started: the `[Vehicle] first wheel speed` line (`vmostd` lets the copy of `0x621` through
+   after the read), then the summary's `wheel_speeds` and `longest_gap_ms` after a few minutes: the speed must come at
+   least once a second, car stopped included, or nothing is ever held (CarPlay reads it every 100 ms).
+2. Driving at a steady speed with *Keep logs*: the speed in the `[GPS]` lines against the speedometer (the unit: 1/64
+   km/h).
+3. Stopped at a light with Google Maps open: the arrow stays still, then follows the car as soon as it moves; on the
+   M2 F87 of #265 with the *Use the phone's GPS* box unticked, the drift gone.
+4. The `[Vehicle] engine type` line on a petrol, a diesel and an electric or plug-in car (i3, a 330e), and the fuel
+   Maps proposes.
+5. The navigation coding on a car with BMW navigation (the reference G20) and on one without (the M2 F87 of #265): the
+   `[GPS] car GNSS source` line and `@info|navigation|` in `aa-supervisor --compat`.
+6. An iPhone on CarPlay in the same car: CarPlay unchanged.
 
 ## Logs
 

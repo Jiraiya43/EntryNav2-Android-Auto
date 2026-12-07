@@ -195,13 +195,16 @@ bool AASession::onTlsHandshake(const Message& message) {
 }
 
 // The description of this car: Google's Desktop Head Unit template, adapted by core/sdr_builder.cpp. Whether the car
-// takes the phone's sound is asked here, once: the phone keeps what it is told for the whole session.
+// takes the phone's sound is asked here, once: the phone keeps what it is told for the whole session. So is the fuel
+// the car says it runs on.
 void AASession::onDiscovery() {
     printf("[AASession] >>> Received ServiceDiscoveryRequest from phone! Sending ServiceDiscoveryResponse...\n");
     audioOverAa_ = audioPath_ && audioPath_(audio_.user);
+    FuelType carFuel = FuelType::kUnleaded;
+    const bool fuelKnown = carFuel_.fn && carFuel_.fn(&carFuel, carFuel_.user);
     const Message response = message::discoveryResponse(
         buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicleFile_, softwareVersion_, display_,
-                                 carMake_, codedSide_, codedModel_, audioOverAa_));
+                                 carMake_, codedSide_, codedModel_, audioOverAa_, fuelKnown ? &carFuel : nullptr));
     if (sendSealed(channel::kControl, response)) {
         printf("[AASession] >>> Sent ServiceDiscoveryResponse (%u bytes)\n", static_cast<unsigned>(response.size()));
     }

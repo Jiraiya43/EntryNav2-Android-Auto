@@ -77,6 +77,7 @@ programs stay in `/tmp`, in memory.
 | `usb` | USB mode chosen: file `/var/local/data/AA/usb` present ([USB](USB.md)) | Information; file that holds anything other than a socket name: blocking |
 | `running` | Android Auto already running: the screen and Bluetooth are not checked | Information |
 | `hotspot`, `gps` | The car's Wi-Fi available, the car's GPS recognised. Recognised does not mean an antenna is connected: a car without BMW factory navigation may have none ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)); if the position drifts, tick *Use the phone's GPS* | Information |
+| `navigation` | Only once the iDrive app has run: whether the car has BMW factory navigation, read in its coding as BMW's CarPlay reads it (`BMW factory navigation (coding variant 4)`, or `no BMW factory navigation (coding variant 0): if the position drifts, tick Use the phone's GPS`) | Information |
 
 Two mechanisms do this work:
 

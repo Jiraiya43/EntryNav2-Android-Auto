@@ -1984,6 +1984,57 @@ std::string phoneSound() {
     return std::string();
 }
 
+// The fuel the car says it runs on (platform/car_vehicle.cpp, CarVehicle::fuelQuery): asked once at each discovery,
+// and what it answers is the fuel declared; a query that says nothing leaves the description of before. Kept out of
+// the golden. An empty verdict: passed.
+unsigned g_fuelAsked;
+bool g_fuelKnown;
+bool carFuel(aa::FuelType* fuel, void*) {
+    ++g_fuelAsked;
+    if (g_fuelKnown) {
+        *fuel = aa::FuelType::kDiesel;
+    }
+    return g_fuelKnown;
+}
+std::string carFuelAsked() {
+    std::string description[3];  // no query, a query that says nothing, a query that says diesel
+    for (int run = 0; run < 3; ++run) {
+        g_fuelAsked = 0;
+        g_fuelKnown = run == 2;
+        std::vector<std::string> log;
+        Link link;
+        if (run > 0) {
+            link.session.setCarFuel(carFuel, nullptr);
+        }
+        Phone phone(link.phoneFd, log);
+        phone.handshake();
+        phone.discover();
+        for (size_t i = 0; i < log.size(); ++i) {
+            description[run] = log[i].find(" 0006 ") != std::string::npos ? log[i] : description[run];
+        }
+        phone.leave();
+        if (!waitEnded(link.session)) {
+            return format("run %d: the session did not end", run);
+        }
+        if (g_fuelAsked != (run > 0 ? 1u : 0u)) {
+            return format("run %d: the fuel asked %u times at one discovery", run, g_fuelAsked);
+        }
+    }
+    if (description[0].empty() || description[1] != description[0]) {
+        return "a fuel query that says nothing changed the description";
+    }
+    // Unleaded (1) becomes diesel (4): the same length, one hex digit apart.
+    size_t differing = 0;
+    for (size_t i = 0; i < description[0].size() && i < description[2].size(); ++i) {
+        differing += description[0][i] != description[2][i] ? 1 : 0;
+    }
+    if (description[2].size() != description[0].size() || differing != 1 ||
+        description[2].find("1804") == std::string::npos) {
+        return "the car's diesel not declared alone in place of unleaded: " + description[2];
+    }
+    return std::string();
+}
+
 // Sound through Android Auto, the music acked as the car plays it (core/played_acks.hpp). With the output's counts
 // (CarAudio::takenQuery), the music's setup gives the phone the wider window; a message of channel 9 is acked once its
 // end is within the lead of what the output took (here 16 bytes: 40 bytes a second), or a second after it came; what
@@ -2373,6 +2424,8 @@ int main(int argc, char** argv) {
     takeEvents();
     const std::string guidance = writing ? std::string() : carGuidance();
     takeEvents();
+    const std::string fuel = writing ? std::string() : carFuelAsked();
+    takeEvents();
     const bool oversized = writing || streamVideo(2);
     fflush(stdout);
     dup2(console, 1);
@@ -2483,6 +2536,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     puts("PASS session, sound through Android Auto: declared and played only with the car's yes, the loss told");
+    if (!fuel.empty()) {
+        printf("FAIL session, the car's fuel: %s\n", fuel.c_str());
+        return 1;
+    }
+    puts("PASS session, the car's fuel: asked once at each discovery, declared when the car says it");
     if (!musicAcks.empty()) {
         printf("FAIL session, music acked as played: %s\n", musicAcks.c_str());
         return 1;

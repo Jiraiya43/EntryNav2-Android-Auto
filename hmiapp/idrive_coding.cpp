@@ -13,6 +13,7 @@
 #include "../platform/car_series.hpp"
 #include "../platform/controller_layout.hpp"
 #include "../platform/driver_side.hpp"
+#include "../platform/nav_coding.hpp"
 #include "../platform/service_contract.hpp"
 #include "app_log.hpp"
 #include "posted_task.hpp"
@@ -218,6 +219,34 @@ bool writeSeries(const VariantServer& server) {
     return written;
 }
 
+// The navigation variant, read as BMW's CarPlay reads it (nav_coding.hpp): the car's persistence library, which
+// HmiMain3D links and has set up for its own coding blocks (libhmicoding reads them the same way), asked for the
+// public key "coding/NAVIGATION". Only a read; only the variant's nibble is kept, the block is wiped.
+typedef int (*PclKeyReadDataFn)(unsigned int ldbid, const char* resource, unsigned int user, unsigned int seat,
+                                unsigned char* buffer, int size);
+const char kPclKeyReadData[] = "pclKeyReadData";
+
+bool writeNavigationCoding() {
+    PclKeyReadDataFn keyRead = reinterpret_cast<PclKeyReadDataFn>(dlsym(RTLD_DEFAULT, kPclKeyReadData));
+    unsigned char block[aa::kNavigationCodingRead];
+    memset(block, 0, sizeof(block));
+    const int size = keyRead ? keyRead(0, aa::kNavigationCodingKey, 0, 0, block, sizeof(block)) : -1;
+    const int variant = aa::navigationVariant(block, size);
+    memset(block, 0, sizeof(block));
+    if (variant < 0) {
+        unlink(contract::kNavigationFile);
+        alog("navigation coding: not read (%s, %d)", keyRead ? "persistence read" : "no persistence library", size);
+        return false;
+    }
+    char line[4];
+    snprintf(line, sizeof(line), "%d", variant);
+    const bool written = writeLine(contract::kNavigationFile, line);
+    alog("navigation coding: variant %d, %s%s", variant,
+         aa::factoryNavigation(variant) ? "BMW factory navigation" : "no BMW factory navigation",
+         written ? "" : ", not written");
+    return written;
+}
+
 }  // namespace
 
 bool writeIdriveCoding() {
@@ -225,6 +254,7 @@ bool writeIdriveCoding() {
     if (lookupRefused("coding", refusalLogged)) {
         return false;  // the files written before stay
     }
+    const bool navigation = writeNavigationCoding();  // not through the variant server: read even without it
     VariantServer server;
     if (!server.find()) {
         unlink(contract::kControllerFile);
@@ -237,7 +267,7 @@ bool writeIdriveCoding() {
     const bool brand = writeBrand(server);
     const bool side = writeDriverSide(server);
     const bool series = writeSeries(server);
-    return keys && brand && side && series;
+    return keys && brand && side && series && navigation;
 }
 
 DriveModePopup readDriveModePopup() {

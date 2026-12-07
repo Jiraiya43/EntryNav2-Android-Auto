@@ -724,6 +724,27 @@ static void compatSlotCases(const std::vector<uint8_t>& bmw, const std::vector<u
     text = compatOutput();
     assert(reported(text, "@ok|alps|SPP 0"));
 }
+// --compat says whether the car has BMW's factory navigation once the iDrive app has read its coding
+// (nav_coding.hpp); before that, nothing is said.
+static void compatNavigationCases() {
+    char path[96];
+    snprintf(path, sizeof(path), "/tmp/entry-aa-compat-navigation-%d", int(getpid()));
+    evo::navigationFilePath() = path;
+    unlink(path);
+    std::string text = compatOutput();
+    assert(text.find("|navigation|") == std::string::npos);
+    FILE* f = fopen(path, "w");
+    assert(f && fputs("0\n", f) >= 0 && fclose(f) == 0);
+    text = compatOutput();
+    assert(reported(text,
+                    "@info|navigation|no BMW factory navigation (coding variant 0): if the position drifts, tick Use "
+                    "the phone's GPS"));
+    f = fopen(path, "w");
+    assert(f && fputs("6\n", f) >= 0 && fclose(f) == 0);
+    text = compatOutput();
+    assert(reported(text, "@info|navigation|BMW factory navigation (coding variant 6)"));
+    assert(unlink(path) == 0);
+}
 int main() {
     const uint8_t generic[] = {1, 0x11, 1, 1, 0x11, 1};
     const std::vector<uint8_t> genericPair(generic, generic + 6);
@@ -764,8 +785,10 @@ int main() {
     advertisementCases();
     compatBluetoothCases();
     compatSlotCases(bmw, genericPair);
+    compatNavigationCases();
     puts(
         "PASS supervisor: actual BMW and generic preflight, exact child snapshot, saved pairs reloaded/restored, "
         "partial failures and busy/third-party refusals, slot 5 with slot 0 left to BMW Apps, a phone back on the "
-        "slot during the restore, Bluetooth points of the check for wireless only and on the slot a start takes");
+        "slot during the restore, Bluetooth points of the check for wireless only and on the slot a start takes, "
+        "the car's factory navigation once the app read it");
 }
