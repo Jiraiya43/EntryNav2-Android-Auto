@@ -24,7 +24,7 @@ jobs:
       - name: Install the tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates dbus g++ gcc git libdbus-1-dev libssl-dev make \
+          apt-get install -y --no-install-recommends ca-certificates ccache dbus g++ gcc git libdbus-1-dev libssl-dev make \
             openssl pkg-config protobuf-compiler python3 python3-protobuf python3-venv shellcheck
           python3 -m venv /opt/style
           /opt/style/bin/pip install --quiet clang-format==18.1.8 ruff==0.6.9
@@ -38,8 +38,21 @@ jobs:
           git config --global --add safe.directory "$PWD"
           make verify_core verify_repo
           python3 -m unittest discover -s tests -p test_verify_repo.py
+      - name: Restore PC compiler cache
+        id: host-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-debian12-${{ runner.arch }}-host-${{ github.sha }}
+          restore-keys: ccache-debian12-${{ runner.arch }}-host-
       - name: PC tests
-        run: make test-host HOST_CXX=g++
+        run: CCACHE_DIR="$PWD/.ccache" make test-host HOST_CXX=g++ HOST_CACHE=ccache
+      - name: Save PC compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.host-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ${{ steps.host-cache.outputs.cache-primary-key }}
 
   sanitizers:
     name: PC sanitizers (ASan, UBSan, leaks)
@@ -50,10 +63,23 @@ jobs:
       - name: Install the tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates g++ git libssl-dev make
+          apt-get install -y --no-install-recommends ca-certificates ccache g++ git libssl-dev make
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore sanitizer compiler cache
+        id: sanitizer-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-debian12-${{ runner.arch }}-sanitizers-${{ github.sha }}
+          restore-keys: ccache-debian12-${{ runner.arch }}-sanitizers-
       - name: PC tests with ASan, UBSan and LSan
-        run: make -j2 test-host-sanitizers
+        run: CCACHE_DIR="$PWD/.ccache" make -j2 test-host-sanitizers HOST_CACHE=ccache
+      - name: Save sanitizer compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.sanitizer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ${{ steps.sanitizer-cache.outputs.cache-primary-key }}
 
   arm-sdk:
     name: ARM link-only SDK

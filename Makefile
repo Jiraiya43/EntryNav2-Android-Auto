@@ -362,8 +362,21 @@ test-frame-host:
 	./tests/test-aa-frame
 
 test-session-host:
+ifneq ($(strip $(HOST_CACHE)),)
+	@set -eu; \
+	    objects=$$(mktemp -d); \
+	    trap 'rm -f -- "$$objects"/*.o; rmdir -- "$$objects"' EXIT; \
+	    set --; \
+	    for source in tests/test_session_phone.cpp $(SESSION_SRC); do \
+	        object="$$objects/$$#.o"; \
+	        $(HOST_CACHE) $(HOST_CXX) $(HOST_FLAGS) $(HOST_SSL_FLAGS) -Icore/include -c "$$source" -o "$$object"; \
+	        set -- "$$@" "$$object"; \
+	    done; \
+	    $(HOST_CXX) $(HOST_FLAGS) "$$@" -lssl -lcrypto -o tests/test-session-phone
+else
 	$(HOST_CXX) $(HOST_FLAGS) $(HOST_SSL_FLAGS) -Icore/include tests/test_session_phone.cpp $(SESSION_SRC) -lssl -lcrypto \
 	    -o tests/test-session-phone
+endif
 	./tests/test-session-phone tests/fixtures/session_phone.golden
 
 test-parsers:
