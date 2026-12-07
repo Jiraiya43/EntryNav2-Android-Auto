@@ -33,6 +33,7 @@ def main():
             "qemu_hu_libraries_LD_BIND_NOW": "PASS",
             "architecture": "ARMv7 hard-float",
         }
+    check_arm_elf(ROOT / "hmiapp/libEntryAad.so", shared=True)
     (ROOT / "artifacts").mkdir(exist_ok=True)
     (ROOT / "artifacts/wireless-validation.json").write_text(json.dumps(report, indent=2) + "\n")
     print("PASS release programs: ARM ABI and eager loading with the copied HU libraries; hardware NOT RUN")
