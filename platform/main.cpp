@@ -499,6 +499,10 @@ int main(int argc, char** argv) {
             knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays
             // CarPlay's routes for the processed microphone: the box's table, which knows its own routes.
             app.carMic.useRoutesOf(evo::CarAudio::carPlayRoutes, &app.carAudio);
+            // What CARPLAY tells iDrive while the music is on its route: which way iDrive skips, and its answers.
+            app.carPlaySource.setMusicQuery(evo::CarAudio::musicOnRoute, &app.carAudio);
+            app.carPlaySource.setRockerRelease(evo::EvoKnob::rockerRelease, &knob);
+            knob.addPeer(&app.carPlaySource);
         }
         if (carMic) {
             app.carMic.keepLogs(logsKept);  // the maintenance profile: the exchange with micin step by step
@@ -506,8 +510,8 @@ int main(int argc, char** argv) {
         }
         // The car's engine type, gear, parking brake, odometer, outside temperature and tank for the phone, and its
         // wheel speed where the car's position goes to the phone.
-        static_assert(evo::EvoKnob::kMaxPeers >= 4,
-                      "the cluster's fields, the sound's routes, micin and the vehicle block");
+        static_assert(evo::EvoKnob::kMaxPeers >= 5,
+                      "the cluster's fields, the sound's routes, CarPlay's source, micin and the vehicle block");
         app.vehicle.readWheelSpeed(evo::carGpsPresent());
         app.vehicle.keepLogs(logsKept);  // the maintenance profile: a line at each change of a reading
         knob.addPeer(&app.vehicle);

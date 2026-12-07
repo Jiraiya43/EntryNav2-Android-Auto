@@ -152,6 +152,7 @@ EvoKnob::EvoKnob()
       wheelErrors_(0),
       wheelOthers_(0),
       rockerUnsent_(0),
+      skipButtons_(0),
       volumeSteps_(0),
       otherProtocolLogged_(false),
       messages_(0),
@@ -263,13 +264,27 @@ void* EvoKnob::threadMain(void* self) {
     return nullptr;
 }
 
+bool EvoKnob::rockerRelease(void* self, uint32_t* atMs) {
+    return self && static_cast<const EvoKnob*>(self)->rocker_.lastRelease(atMs);
+}
+
 // What the steering wheel sends besides its volume and phone buttons, while the track keys are on: a car where the
-// rocker skips nothing then tells why (no status at all, an error to the read, another function for the rocker).
+// rocker skips nothing then tells why (no status at all, an error to the read, another function for the rocker). The
+// centre console's skip buttons too, iDrive's other skip input.
 void EvoKnob::logWheel(const VmostMsgView& m) {
+    const int first = m.data && m.len ? m.data[0] : -1;
+    if (m.inst == kVolumeCsInstance) {
+        static const char* const names[4] = {"released", "left", "right", "no information"};
+        if (m.fkt == kSkipButtonFkt && (m.op == 0xC || m.op == 0xF) && ++skipButtons_ <= 12) {
+            ELOG("Knob", "centre console skip buttons 15.0c function 0xc07: %s %d (%s), op 0x%x",
+                 m.op == 0xF ? "error" : "status", first, m.op == 0xC && first >= 0 && first < 4 ? names[first] : "-",
+                 static_cast<unsigned>(m.op));
+        }
+        return;
+    }
     if (m.inst != kVolumeMflInstance) {
         return;
     }
-    const int first = m.data && m.len ? m.data[0] : -1;
     if (m.op == 0xF) {
         if (++wheelErrors_ <= 8) {
             ELOG("Knob", "steering wheel 15.02 function 0x%03x: error 0x%02x from the car",
@@ -281,7 +296,7 @@ void EvoKnob::logWheel(const VmostMsgView& m) {
             ELOG("Knob", "track rocker: status %d (%s), op 0x%x", first,
                  first >= 0 && first < 4 ? names[first] : "unknown", static_cast<unsigned>(m.op));
         }
-    } else if (m.fkt != kMflTelephoneFkt && m.fkt != kVolumeMflFkt && ++wheelOthers_ <= 16) {
+    } else if (m.fkt != kMflTelephoneFkt && m.fkt != kVolumeMflFkt && ++wheelOthers_ <= 20) {
         char bytes[16] = "";
         for (unsigned i = 0; m.data && i < m.len && i < 4; ++i) {
             snprintf(bytes + 3 * i, sizeof(bytes) - 3 * i, " %02x", m.data[i]);
@@ -573,6 +588,33 @@ int EvoKnob::shadow(uint8_t fblock, uint8_t inst, bool on) {
     return on ? vmost_.shadowRegister(fblock, inst) : vmost_.shadowDeregister(fblock, inst);
 }
 
+// The other inputs iDrive skips with (kMflOtherFkts on the wheel, kSkipButtonFkt on the centre console): one read
+// (Get) each, only to open vmostd's filter for their statuses, which logWheel shows; on the copies taken above.
+void EvoKnob::readOtherSkipInputs() {
+    static const uint8_t none[1] = {0};
+    char line[160] = "";
+    for (int i = 0; i < nVolRegistered_; ++i) {
+        const bool wheel = volRegistered_[i] == kVolumeMflInstance;
+        const size_t n = wheel ? sizeof(kMflOtherFkts) / sizeof(kMflOtherFkts[0]) : 1;
+        char part[24];
+        snprintf(part, sizeof(part), "%s15.%02x", line[0] ? "; " : "", volRegistered_[i]);
+        strncat(line, part, sizeof(line) - strlen(line) - 1);
+        for (size_t f = 0; f < n; ++f) {
+            const uint16_t fkt = wheel ? kMflOtherFkts[f] : kSkipButtonFkt;
+            VmostMsgOut m;
+            buildVmostGet(m, kVolumeFblock, volRegistered_[i], fkt, none);
+            const int rc = vmost_.send(&m);
+            if (rc == 0) {
+                ++gets_;
+            }
+            snprintf(part, sizeof(part), " 0x%03x %s", fkt, rc == 0 ? "sent" : "not sent");
+            strncat(line, part, sizeof(line) - strlen(line) - 1);
+        }
+    }
+    ELOG("Knob", "the other skip inputs, read (Get) to open vmostd's filter: %s",
+         line[0] ? line : "no copy of 15.02 or 15.0c");
+}
+
 // Only while the reader closes (VmostPeer::finish): the answers to the last calls.
 void EvoKnob::pump(int ms) {
     const uint32_t until = monoMs() + static_cast<uint32_t>(ms > 0 ? ms : 0);
@@ -679,6 +721,9 @@ void EvoKnob::run() {
                 ELOG("Knob", "steering wheel phone button 15.%02x function 0x%03x: read (Get) %s (%d)%s",
                      kVolumeMflInstance, kMflTelephoneFkt, tr == 0 ? "sent" : "not sent", tr, track);
             }
+        }
+        if (trackQuery_) {
+            readOtherSkipInputs();
         }
         // Volume level: same passive copy; the Get (record PosX 1, PosY 0, read-only) opens vmostd's filter for it.
         {

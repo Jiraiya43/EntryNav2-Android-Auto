@@ -310,12 +310,20 @@ static void trackRockerRead(const char* lib) {
         CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
         CHECK(countOf(l, "send addr=ffff 15.02.400 op=1") == 1);
         CHECK(countOf(l, "send addr=ffff 15.02.511 op=1") == (withKeys ? 1u : 0u));
+        // The other skip inputs, read once each with the track keys only: the wheel's and the centre console's.
+        static const char* const others[] = {"15.02.512", "15.02.513", "15.02.c30", "15.02.c31", "15.0c.c07"};
+        for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
+            CHECK(countOf(l, (std::string("send addr=ffff ") + others[i] + " op=1 len=0").c_str()) ==
+                  (withKeys ? 1u : 0u));
+        }
     }
     close(s);
     unlink(sock.c_str());
     unlink(log.c_str());
     rmdir(dir);
-    puts("PASS controller reader: the track rocker's read only with track keys (sound through Android Auto)");
+    puts(
+        "PASS controller reader: the track rocker's read and the other skip inputs' only with track keys (sound "
+        "through Android Auto)");
 }
 
 int main(int argc, char** argv) {
@@ -1013,6 +1021,21 @@ int main(int argc, char** argv) {
             wv.fkt = 0x511;
             wv.inst = 0x0C;
             kw.onMessage(wv);  // centre console: not the wheel
+            // The centre console's skip buttons 15.0C.C07: their statuses and an error, capped at 12; nothing else
+            // of the centre console.
+            wv.fkt = 0xC07;
+            wv.data = st[2];
+            kw.onMessage(wv);
+            wv.op = 0xF;
+            wv.data = err;
+            kw.onMessage(wv);
+            wv.op = 0xC;
+            for (int i = 0; i < 20; ++i) {
+                wv.data = st[i % 2];
+                kw.onMessage(wv);
+            }
+            wv.fkt = 0xC05;
+            kw.onMessage(wv);
             for (int i = 0; i < 40; ++i) {
                 sv.data = st[i % 2 ? 0 : 2];
                 kw.onMessage(sv);
@@ -1045,6 +1068,9 @@ int main(int argc, char** argv) {
                   std::string::npos);
             CHECK(all.find("function 0x401") == std::string::npos && all.find("-> AA") == std::string::npos);
             CHECK(statuses == 16 && unsent == 16 && wr.n == 0);
+            CHECK(countOf(all, "centre console skip buttons 15.0c function 0xc07: status 2 (right), op 0xc\n") == 1);
+            CHECK(countOf(all, "centre console skip buttons 15.0c function 0xc07: error 3 (-), op 0xf\n") == 1);
+            CHECK(countOf(all, "centre console skip buttons") == 12 && all.find("0xc05") == std::string::npos);
             kw.setTrackKeys(nullptr, nullptr);
             g_musicPlays = true;
             puts(
@@ -1066,6 +1092,18 @@ int main(int argc, char** argv) {
         CHECK(r.status(0, 11100) == 0 && r.status(-1, 11200) == 0);
         CHECK(r.status(2, 0xFFFFFF00u) == 0 && r.status(0, 0x10) == aa::AAK_MEDIA_NEXT);  // the clock wraps
         puts("PASS track rocker: next or previous at the release, nothing held 1 s, after no information or a repeat");
+        // Its last release, short or long, for the log of CarPlay's answers; none before the first push.
+        evo::TrackRocker q;
+        uint32_t at = 7;
+        CHECK(!q.lastRelease(&at) && at == 7);
+        CHECK(q.status(0, 50) == 0 && !q.lastRelease(&at));
+        CHECK(q.status(1, 100) == 0 && !q.lastRelease(&at));
+        CHECK(q.status(0, 300) == aa::AAK_MEDIA_PREVIOUS && q.lastRelease(&at) && at == 300);
+        CHECK(q.status(2, 1000) == 0 && q.status(0, 3000) == 0 && q.lastRelease(&at) && at == 3000);  // held long
+        CHECK(q.status(2, 4000) == 0 && q.status(3, 4100) == 0 && q.status(0, 4200) == 0 && q.lastRelease(&at) &&
+              at == 3000);  // a push cancelled by "no information": not a release
+        CHECK(q.lastRelease(nullptr));
+        puts("PASS track rocker: its last release kept, short or long, not after no information");
     }
     // Volume level, AudioMaster 20.00.C08 Status [PosX, PosY, value, min, max], and the Get that opens the filter.
     {

@@ -254,7 +254,16 @@ During a session the sound never ends or delays Android Auto:
   says what the wheel sends, a few lines each per start: the buttons' statuses (`[Knob] track rocker: status 2 (up),
   op 0xc`), an error the car gives to a read (`steering wheel 15.02 function 0x511: error 0x03 from the car`), the
   wheel's other functions, and why a press was not sent (`track rocker: WHEEL_NEXT not sent, ...`). No status line
-  at all: the car sent nothing on that function.
+  at all: the car sent nothing on that function. The other inputs iDrive skips with are read once too (one `[Knob]
+  the other skip inputs, read (Get) ...` line), so that a car whose track buttons are not `0x511` shows which they
+  are: the wheel's `0x512` (voice), `0x513`, `0xC30` and `0xC31` (its thumbwheel) among its other functions, and the
+  centre console's skip buttons (`centre console skip buttons 15.0c function 0xc07: status 2 (right), op 0xc`).
+- What `CARPLAY` tells iDrive while the music plays (CarPlay's source `0x24/0x70`), since iDrive sends its own skips
+  there and the service cannot read them (a copy of a block only gives what the block says, never what is asked of
+  it): one `[CarPlay]` line with its device record, which says how iDrive skips (`iAP2PlaybackControl 0xce0`, which
+  `CARPLAY` never answers, with an iPhone met since the car started; `TrackInformation 0x434 increment and decrement`
+  otherwise), then each `TrackInformation 24.70 0x434: status, ...` line with the time since the wheel's last
+  release, 20 lines at most: such a status right after each press shows iDrive's skip reached `CARPLAY`.
 - The vMOST link lost: nothing can be sent to the car any more. The outputs close, the phone is told it lost the sound,
   and the next sessions use Bluetooth; a route the car holds stays built until the driver picks a source in iDrive.
 - A prompt is played at once or not at all: what waited more than 1.5 s for its route (a slow `ProcessingAck`) is
@@ -277,6 +286,8 @@ and no BMW file is changed:
 |---|---|
 | Shadow registration of block `0x03` instance `0` (a copy of its messages) | When the service starts; removed when it stops |
 | `15.02.511` Get (SearchSwitch1, the wheel's track buttons, read only) | When the controller reader starts |
+| `15.02.512`, `15.02.513`, `15.02.C30`, `15.02.C31` and `15.0C.C07` Get (the other skip inputs, read only) | When the controller reader starts |
+| Shadow registration of block `0x24` instance `0x70` (CarPlay's source, a copy of its messages); `24.70.434` Get and `24.70.CC8` Get `[00 00]` (TrackInformation, DeviceInfo2, read only) | When the controller reader starts; the copy removed when it stops |
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
 | `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
@@ -303,7 +314,8 @@ To be checked in a car first, in this order, car parked:
    when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
    (`hmi.graphicalContext`).
 9. The steering wheel's track buttons with the phone's music: next and previous track, once each per press; with the
-   box unticked (Bluetooth audio), as before, one track per press.
+   box unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]` lines say what the
+   wheel and the centre console sent, and the `[CarPlay]` lines whether iDrive's skip reached `CARPLAY`.
 10. An iPhone on CarPlay in the same car: CarPlay unchanged.
 11. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
     empty screen and the cluster may show no source.

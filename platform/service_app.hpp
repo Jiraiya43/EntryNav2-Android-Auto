@@ -21,6 +21,7 @@
 #include "car_audio.hpp"
 #include "car_mic.hpp"
 #include "car_vehicle.hpp"
+#include "carplay_source.hpp"
 #include "evo_control.hpp"
 #include "evo_knob.hpp"
 #include "evo_mic.hpp"
@@ -113,6 +114,7 @@ public:
     EvoVideo video;
     CarAudio
         carAudio;  // sound through Android Auto (the box); declared first: destroyed after the session posting to it
+    CarPlaySource carPlaySource;  // CarPlay's source as iDrive sees it (the box), on the controller reader
     CarVehicle vehicle;  // the car's speed and readings (controller reader); destroyed after the session asking it
     aa::AASession session;
     CarMic carMic;                     // the Assistant's processed microphone (experimental): destroyed after mic
