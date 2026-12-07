@@ -16,7 +16,7 @@
 CXX       = arm-linux-gnueabihf-g++
 SYSROOT  ?= /sysroot
 ARCH      = -march=armv7-a -mfpu=neon -mfloat-abi=hard
-CXXFLAGS ?= -std=gnu++0x -O2 -Wall -Wextra -fstack-protector $(ARCH)
+CXXFLAGS ?= -std=gnu++0x -O2 -Wall -Wextra -fstack-protector $(ARCH) $(ARM_EXTRA_CXXFLAGS)
 CPPFLAGS += -D_FORTIFY_SOURCE=2 -Iplatform -Icore -Icore/include
 HDR_ROOT ?= /opt/hdr-armhf/usr
 CPPFLAGS += -I$(HDR_ROOT)/include -I$(HDR_ROOT)/include/arm-linux-gnueabihf
