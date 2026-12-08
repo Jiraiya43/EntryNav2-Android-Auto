@@ -471,16 +471,6 @@ bool CarAudio::musicOnRoute(void* self) {
     return held;
 }
 
-CarMic::Routes CarAudio::carPlayRoutes(void* self) {
-    CarAudio* a = static_cast<CarAudio*>(self);
-    pthread_mutex_lock(&a->mu_);
-    const CarMic::Routes routes = !a->routes_.tableRead()    ? CarMic::kRoutesUnknown
-                                  : a->routes_.carPlayHeld() ? CarMic::kRoutesCarPlay
-                                                             : CarMic::kRoutesFree;
-    pthread_mutex_unlock(&a->mu_);
-    return routes;
-}
-
 void CarAudio::audioButton() {
     pthread_mutex_lock(&mu_);
     routes_.audioButton(monoMs());

@@ -424,8 +424,7 @@ void ServiceApp::command(const ControlCommand& c, void* user) {
     }
     pthread_mutex_unlock(&a->mu);
     if (c.verb == "call") {
-        a->carMic.callChanged(c.arg != 0);    // outside mu: CarMic takes its own lock only
-        a->carAudio.callChanged(c.arg != 0);  // and CarAudio its own: no speech route during a call
+        a->carAudio.callChanged(c.arg != 0);  // outside mu: CarAudio takes its own lock only; no speech route in a call
     }
     if (c.verb == "daynight") {
         a->applyDayNight(c.arg, "iDrive app");

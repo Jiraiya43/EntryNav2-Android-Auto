@@ -44,7 +44,7 @@ USB_OBJ = $(USB_SRC:.cpp=.o)
 DAEMON_SRC = platform/alps_spp.cpp platform/alps_spp_codec.cpp platform/evo_ap.cpp \
              platform/evo_ap_config.cpp platform/evo_spp_snapshot.cpp platform/evo_touch.cpp platform/evo_knob.cpp \
              platform/vmost_client.cpp platform/evo_control.cpp platform/evo_sdr_sensors.cpp platform/evo_mic.cpp \
-             platform/car_audio.cpp platform/carplay_source.cpp platform/car_mic.cpp platform/evo_audio_out.cpp \
+             platform/car_audio.cpp platform/carplay_source.cpp platform/evo_audio_out.cpp \
              $(KOMBI_SRC) platform/evo_bmw_guidance.cpp platform/evo_pill.cpp platform/peek_timing.cpp platform/wireless_loop.cpp platform/service_app.cpp \
              platform/main.cpp platform/wifi_link.cpp platform/car_vehicle.cpp $(USB_SRC)
 DAEMON_OBJ = $(CORE_OBJ) $(DAEMON_SRC:.cpp=.o)
@@ -57,7 +57,7 @@ CAPTURE_OBJ = tools/evo_capture.o
 ARM_OBJ = $(sort $(DAEMON_OBJ) $(PLATFORM_OBJ) $(SUPERVISOR_OBJ) $(CHECK_OBJ) $(CAPTURE_OBJ))
 # The service's modules tests/test_wireless_lifecycle.cpp links around its fake Alps link and handshake.
 LIFECYCLE_OBJ = $(PLATFORM_OBJ) platform/evo_touch.o platform/evo_knob.o platform/vmost_client.o platform/evo_control.o \
-                platform/evo_mic.o platform/car_audio.o platform/carplay_source.o platform/car_mic.o \
+                platform/evo_mic.o platform/car_audio.o platform/carplay_source.o \
                 platform/evo_audio_out.o platform/evo_pill.o $(KOMBI_OBJ) platform/evo_bmw_guidance.o platform/peek_timing.o \
                 platform/wifi_link.o platform/car_vehicle.o $(USB_OBJ)
 
@@ -208,10 +208,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	./tests/test-evo-reboot $(CURDIR)/tests/fake-vmostclient.so
 	gcc -std=c99 -Wall -Wextra -Werror -shared -fPIC -Wl,-soname,libasound.so.2 tests/fake_libasound.c -pthread \
 	    -o tests/fake-libasound.so
-	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_mic.cpp platform/evo_mic.cpp platform/car_mic.cpp -ldl -o tests/test-evo-mic
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_mic.cpp platform/evo_mic.cpp -ldl -o tests/test-evo-mic
 	./tests/test-evo-mic $(CURDIR)/tests/fake-libasound.so
-	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_mic.cpp platform/car_mic.cpp -o tests/test-car-mic
-	./tests/test-car-mic
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_carplay_source.cpp platform/carplay_source.cpp platform/vmost_client.cpp -ldl \
 	    -o tests/test-carplay-source
 	./tests/test-carplay-source
@@ -503,8 +501,6 @@ test-audio-arm-build: tests/fake-libasound-arm.so
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_rate_converter.cpp -o tests/test-rate-converter-arm $(LDSHLIB)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_audio.cpp platform/car_audio.cpp platform/evo_audio_out.cpp \
 	    -o tests/test-car-audio-arm $(LDSHLIB) -lpthread -ldl -lrt
-	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_mic.cpp platform/car_mic.cpp -o tests/test-car-mic-arm $(LDSHLIB) \
-	    -lpthread -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_carplay_source.cpp platform/carplay_source.cpp platform/vmost_client.cpp \
 	    -o tests/test-carplay-source-arm $(LDSHLIB) -lpthread -ldl -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_media_metadata.cpp -o tests/test-media-metadata-arm $(LDSHLIB)

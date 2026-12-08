@@ -27,9 +27,6 @@ constexpr char kPhoneGps[] = "/var/local/data/AA/gps-telephone";      // present
 // Present: sound through Android Auto, the car plays the phone's media and guidance itself (experimental,
 // car_audio.hpp)
 constexpr char kPhoneAudio[] = "/var/local/data/AA/android-auto-sound";
-// Present: the Assistant hears the car's processed microphone (micin's echo cancellation and noise reduction) instead
-// of the raw one (experimental, car_mic.hpp)
-constexpr char kAssistantCarMic[] = "/var/local/data/AA/assistant-car-mic";
 // Present: the iDrive app hears iDrive's own skip decision (CHmiSkipEvent) and tells the service, which sends it to
 // the phone with sound through Android Auto (experimental, hmiapp/skip_hook.hpp; read when the app loads)
 constexpr char kSkipHook[] = "/var/local/data/AA/skip-hook-experimental";

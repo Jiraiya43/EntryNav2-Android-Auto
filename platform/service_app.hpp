@@ -19,7 +19,6 @@
 #include "aa_session.hpp"
 #include "alps_spp.hpp"
 #include "car_audio.hpp"
-#include "car_mic.hpp"
 #include "car_vehicle.hpp"
 #include "carplay_source.hpp"
 #include "evo_control.hpp"
@@ -118,7 +117,6 @@ public:
     CarPlaySource carPlaySource;  // CarPlay's source as iDrive sees it (the box), on the controller reader
     CarVehicle vehicle;  // the car's speed and readings (controller reader); destroyed after the session asking it
     aa::AASession session;
-    CarMic carMic;                     // the Assistant's processed microphone (experimental): destroyed after mic
     EvoMic mic;                        // car mic for the Assistant (stopped before the session it posts to)
     evo::kombi::MostHud kombiMost;     // F-series cluster over MOST, on the controller reader (destroyed after kombi)
     evo::kombi::OfferTap kombiOffers;  // the KOMBI's announced guidance port (destroyed after kombi)

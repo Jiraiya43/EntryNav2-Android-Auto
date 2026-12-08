@@ -379,12 +379,6 @@ int main(int argc, char** argv) {
     app.session.setCodecConfigCallback(evo::ServiceApp::codec, &app);
     app.session.setVideoFocusCallback(evo::ServiceApp::videoFocus, &app);
     app.session.setMicRequestCallback(evo::ServiceApp::micRequest, &app);
-    // The Assistant's microphone processed by the car (experimental, set by hand): asked of micin on the controller
-    // reader's connection, so only with that reader. Without the file, mic1 as always.
-    const bool carMic = input != evo::INPUT_OFF && access(evo::contract::kAssistantCarMic, F_OK) == 0;
-    if (carMic) {
-        app.mic.useCar(&app.carMic);
-    }
     app.mic.start(evo::ServiceApp::micData, &app);  // optional: without it the Assistant just hears nothing
     app.session.setNavStatusCallback(evo::ServiceApp::navStatus, &app);
     app.session.setMediaMetadataCallback(evo::ServiceApp::mediaMetadata, &app);
@@ -498,8 +492,6 @@ int main(int argc, char** argv) {
         if (phoneAudio && app.carAudio.start(evo::ServiceApp::audioLoss, &app)) {
             knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
             knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays
-            // CarPlay's routes for the processed microphone: the box's table, which knows its own routes.
-            app.carMic.useRoutesOf(evo::CarAudio::carPlayRoutes, &app.carAudio);
             // What CARPLAY tells iDrive while the music is on its route: which way iDrive skips, and its answers.
             app.carPlaySource.setMusicQuery(evo::CarAudio::musicOnRoute, &app.carAudio);
             app.carPlaySource.setRockerRelease(evo::EvoKnob::rockerRelease, &knob);
@@ -507,14 +499,10 @@ int main(int argc, char** argv) {
             app.carPlaySource.showTrackDetails(access(evo::contract::kHudTitle, F_OK) == 0);
             knob.addPeer(&app.carPlaySource);
         }
-        if (carMic) {
-            app.carMic.keepLogs(logsKept);  // the maintenance profile: the exchange with micin step by step
-            knob.addPeer(&app.carMic);      // micin's scenario, asked on the same connection
-        }
         // The car's engine type, gear, parking brake, odometer, outside temperature and tank for the phone, and its
         // wheel speed where the car's position goes to the phone.
-        static_assert(evo::EvoKnob::kMaxPeers >= 5,
-                      "the cluster's fields, the sound's routes, CarPlay's source, micin and the vehicle block");
+        static_assert(evo::EvoKnob::kMaxPeers >= 4,
+                      "the cluster's fields, the sound's routes, CarPlay's source and the vehicle block");
         app.vehicle.readWheelSpeed(evo::carGpsPresent());
         app.vehicle.keepLogs(logsKept);  // the maintenance profile: a line at each change of a reading
         knob.addPeer(&app.vehicle);

@@ -23,6 +23,10 @@ QEMU with the car's libraries).
 - Android Auto sound (experimental): the Assistant's voice, during a microphone session and its answer, plays on the car's speech output (`tts`, route `0x319`) as BMW's CarPlay plays Siri, instead of as a navigation prompt; never during a call, given back after the answer, and on the prompts' route as before when the car refuses it. Tested on PC only.
 - Android Auto sound (experimental): with the box ticked, the service log says what the steering wheel's track buttons send, a few lines each per start: their statuses, an error the car gives to the read, the wheel's other functions, and why a press was not sent to the phone. A car where they skip nothing then tells why ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). Tested on PC only.
 
+### Removed
+
+- The Assistant's microphone processed by the car (experimental, the `assistant-car-mic` file of 0.13.0-rc.23). Tried in a G20: the car's speech service started its scenario but gave only silence, and the service went back to the raw microphone after a second. The file is ignored until this works; the Assistant hears the car's raw microphone, as always.
+
 ## [0.13.0-rc.23] - 2026-12-07 · PC
 
 Release candidate: what BMW's CarPlay reads from the car, now for Android Auto too. The car's wheel speed

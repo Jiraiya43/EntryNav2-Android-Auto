@@ -19,7 +19,6 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `kombi-single-maneuver` | Present at start: graph limited to the next maneuver, for a cluster that refuses the full route (see below). Without this file: historical graph |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
-| `assistant-car-mic` | Present: experimental, set by hand (no menu box yet), the Assistant hears the car's processed microphone (its echo cancellation and noise reduction, as Siri on CarPlay) instead of the raw one, see [below](#assistant-microphone-processed-by-the-car-experimental). Absent: the raw microphone `mic1`, as always |
 | `skip-hook-experimental` | Present: set by hand (no menu box), experimental, read when iDrive loads the app (at the unit's start): the app hears iDrive's own skip decision (wheel, centre console, cluster) and tells the service, which sends it to the phone with the *Android Auto sound (experimental)* box ticked, see [below](#idrives-own-skip-decision-experimental). Absent: as before, only the wheel's track buttons read on vMOST |
 | `hud-title-experimental` | Present: set by hand (no menu box), experimental, read when the service starts: with the *Android Auto sound (experimental)* box ticked, the phone's title, artist and album shown on the cluster's list as CarPlay's while the car plays its music, see [below](#the-tracks-title-on-the-cluster-experimental). Absent: nothing sent there, as before |
 | `bmw-guidance-keep` | Present: set by hand (no menu box), the BMW guidance is never stopped when the phone starts guiding, as in 0.13.0-rc.23; read at each start of the phone's guidance, no restart needed, see [below](#one-guidance-at-a-time). Absent: the phone's guidance stops the BMW one, as iDrive stops it for CarPlay |
@@ -518,104 +517,6 @@ To be checked in a car first, in this order:
     `level` against the gauge (full, half, near empty): its unit, litres or a share of the tank, decides whether it can
     go to the phone as its fuel level.
 11. Low fuel: `reserve 1 (reserve)` when the cluster warns, and what Google Maps then proposes.
-
-## Assistant microphone processed by the car (experimental)
-
-Off by default, set by hand (no box in the menu yet), **tested on PC only**: never tried in a car yet. The Assistant
-normally hears `mic1`, the car's raw microphone. With this file, at each request of the phone's microphone, the service
-asks the car's own speech service for the processed microphone BMW's CarPlay gives Siri: echo cancellation (the music
-and the prompts the car plays, above all with *Android Auto sound*) and noise reduction. The service reads the file
-when it starts, and needs the controller reader (the default).
-
-What the copy of the car's system shows:
-
-- `micin` (`/usr/local/bin/micin`) serves `SUP_ENT_MICROPHONE`, MOST block `0xF9` instance `0x09`, function `0x200`
-  (`AUDIO_CTRL`): a StartResultAck `[handle][type][ctrl][rate][channels][resolution]`, `ctrl` 1 to start a processing
-  scenario, 0 to stop it. It answers whoever asked with a ResultAck `[handle][type][ctrl]`, `ctrl` `0xFF` when the
-  scenario did not open.
-- Its scenarios, by type: 0 `Handsfree_BT` and 1 `Handsfree_Siri` (a call and the voice control of a Bluetooth phone),
-  2 `Handsfree_VoIP`, 3 `AmxServerRecognition`, 4 to 6 CarPlay's call, Siri and FaceTime. The speech service (`natp`)
-  does the processing and, for type 2, writes the result at 16 kHz mono to the ALSA loopback whose other end,
-  `proxy_voip_in`, has Android Auto's microphone format. Type 2 is the one used: it fits that format (CarPlay's run at
-  44.1 kHz) and does not claim to be CarPlay.
-- `micin` holds one scenario at a time: a start while one is open changes nothing and still answers yes; a stop closes
-  only the type it names. A call on the car's Bluetooth opens its own from `btmtel`'s downlink (`0xF9.06.200`): while
-  ours is open, `micin` would skip it.
-
-So the service:
-
-- asks nothing during a call (iDrive's call status, or `btmtel`'s downlink on), while CarPlay's routes (`0x315`,
-  `0x317` to `0x31A`) are in the ConnectionMaster's table (an iPhone on CarPlay; with *Android Auto sound*, its own
-  routes aside), or while `proxy_voip_in` is busy (CarPlay or BMW's telematics using `micin`): `mic1` for that request;
-- otherwise starts type 2, reads `proxy_voip_in` once `micin` says yes, and stops it when the phone closes the
-  microphone;
-- keeps `mic1` until the next start of Android Auto when `micin` refuses, does not answer within 1 s (the stop is sent
-  all the same), or `proxy_voip_in` gives only silence for 1 s after the yes;
-- gives the rest of the request to `mic1` and stops the scenario at once when a call begins; a call's downlink seen
-  while ours may still be open is started again after our stop, as `micin` would have started it;
-- at its start, when the loopback is free, no call is in progress and `btmtel` says no downlink is on, stops a type 2
-  scenario that an earlier run, killed during a request, may have left.
-
-What it sends on the car's network, all over MOST through `vmostd`, on the controller reader's connection; nothing
-else, and no BMW file is changed:
-
-| Message | When |
-|---|---|
-| Shadow registration of `0xF9.09` (`micin`), `0xF9.06` (`btmtel`) and, without *Android Auto sound*, `0x03.00` | When the service starts; removed when it stops |
-| `F9.06.200` Get (`btmtel`'s downlink, read only) | When the service starts |
-| `03.00.C03` Get `[00 00]` (the ConnectionMaster's table, read only) | At each request, without *Android Auto sound* (with it, that box's last table is used) |
-| `F9.09.200` StartResultAck `[handle][02][01][10][01][02]` | Each request, once the checks pass |
-| `F9.09.200` StartResultAck `[handle][02][00][00][00][00]` | The microphone closed, a failure, a call, Android Auto stopping; once at the start for an earlier run's leftover |
-| `F9.09.200` StartResultAck `[handle][type][01][10][01][02]` | A call's downlink seen while ours may still have been open: its scenario, after our stop |
-
-The handles are `0xEB00` to `0xEBFF` (CarPlay's are `0xC3nn`, *Android Auto sound*'s `0xEAnn`). A request `vmostd`
-does not take is sent again 200 ms later.
-
-To turn it on, then stop and start Android Auto from its menu:
-
-```sh
-touch /var/local/data/AA/assistant-car-mic
-```
-
-To turn it off: `rm /var/local/data/AA/assistant-car-mic`, then stop and start Android Auto.
-
-With *Keep logs*, the service log says which microphone each request of the phone got, in one line:
-
-```text
-[Mic] request: proxy_voip_in, the car's processed microphone (micin answered in 80 ms, first sound after 40 ms; 4200 ms captured, 0 error(s))
-[Mic] request: mic1, not the car's processed microphone: a phone call is in progress
-[Mic] request: proxy_voip_in for 980 ms, then mic1: proxy_voip_in gave only silence for 1 s (off until Android Auto restarts)
-```
-
-A request on `mic1` also has the usual `open for the phone (mic1)` and `closed (…)` lines. At the start, the `[Mic]`
-ready line names `proxy_voip_in`, and `[CarMic]` lines follow the exchange step by step: `copies: micin on, btmtel on,
-…`, `start sent (0xEB00)`, `micin started the scenario in 80 ms`, `stop sent`, `btmtel's downlink 1 on`, `the
-downlink's scenario (type 0) asked again`, `refused: …`, `taken back: …`.
-
-To be checked in a car first, car parked, *Keep logs* ticked, in this order:
-
-1. Start: the `ready` line names `proxy_voip_in`; `[CarMic] copies: micin on, btmtel on`; a `stop of a scenario an
-   earlier run may have left sent` line.
-2. The Assistant, radio off: `[Mic] request: proxy_voip_in, …`, the question understood; the delay of `micin`'s answer
-   and of the first sound; the first words said right after the tone heard. `micin` rewrites `/tmp/imctrl` (5 bytes,
-   `00 10 01 02 …` for ours) each time it opens a scenario: `ls -l /tmp/imctrl` and `od -An -tx1 /tmp/imctrl` show it
-   followed the request.
-3. The same with loud music (radio, then with *Android Auto sound*), then with the windows open or the fan high:
-   recognition compared with the file removed.
-4. The car's sound during the Assistant: music volume, prompts and chimes as without the file.
-5. The Assistant during a call: `a phone call is in progress`, the call unchanged.
-6. A call coming in while speaking to the Assistant, then "call <a contact>" said to the Assistant: each call heard
-   both ways as usual; with the first, `taken back` and, if the call's downlink came while ours was open, `the
-   downlink's scenario (type 0) asked again`.
-7. The phone's voice control from the steering wheel, if it opens: as before.
-8. An iPhone on CarPlay in the same car: Siri and CarPlay's calls unchanged.
-
-What is not proven from the copy, and is checked by the steps above: that `micin`'s answers reach the service through
-`vmostd`'s copy, as the ConnectionMaster's do (otherwise each first request ends with `micin did not answer within 1 s`
-and `mic1`); that the speech service writes type 2's sound to the loopback and cancels the echo of what the speakers
-play (otherwise `gave only silence`, or no gain in step 3). If the service is killed during a request, the scenario
-stays open in `micin` until the next start of Android Auto, which stops it; a Bluetooth call in between could get no
-processing.
 
 ## Logs
 

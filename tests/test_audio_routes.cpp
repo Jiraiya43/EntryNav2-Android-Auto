@@ -940,7 +940,6 @@ void checkSpeech() {
     answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(asked[0]), 3150);
     CHECK(r.guidanceHeld() && r.promptOnSpeech());
     CHECK(routesDue(r, 3150, {kFm, A::kSpeechConnection}).empty());
-    CHECK(!r.carPlayHeld());  // ours: not an iPhone's Siri
     r.guidanceStopped(3300);
     r.microphone(false, 4000);
     r.guidanceStarted(4500);  // the answer, within the tail of the tone: kept on 0x319
@@ -1025,7 +1024,6 @@ void checkSpeechFallback() {
         AudioRoutes r;  // someone else holds 0x319 (an iPhone's Siri): this voice on 0x31A, not a refusal
         usable(r, 0);
         session(r, 50, {kFm, A::kSpeechConnection});
-        CHECK(r.carPlayHeld());
         r.microphone(true, 100);
         r.guidanceStarted(200);
         const std::vector<std::string> asked = due(r, 200);
