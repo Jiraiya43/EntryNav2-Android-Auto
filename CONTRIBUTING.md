@@ -84,7 +84,8 @@ One tag per module in the logs (`[Video]`, `[KombiNav]`…). Every source file s
 
 ## Commits, branches and the changelog
 
-- One branch per topic, from `main`: `fix/…`, `feat/…`, `docs/…`.
+- One short-lived branch per topic, from `main`: `fix/…`, `feat/…`, `docs/…`. `main` is the only long-lived branch
+  ([versions and releases](docs/VERSIONING.md)).
 - [Conventional Commits](https://www.conventionalcommits.org/) titles: `type(scope): description`, 72 characters at
   most (the CI checks pull request titles). Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`,
   `chore`. The body says why.
@@ -93,16 +94,13 @@ One tag per module in the logs (`[Video]`, `[KombiNav]`…). Every source file s
   No need to rebase or reword your commits.
 - **Don't edit `CHANGELOG.md`.** The maintainer writes the entry when merging or in the version commit. If your change
   is visible in the car, say in one sentence in the pull request what changes for the driver.
-- Versions follow [SemVer](https://semver.org/) and are tagged `vX.Y.Z`.
+- Versions follow [SemVer](https://semver.org/) and are tagged `vX.Y.Z` on `main`
+  ([docs/VERSIONING.md](docs/VERSIONING.md)).
 
 ## Releasing a version
 
-1. `make check`, the ARM build, `tests/run_qemu.py`, `make verify_binary verify_wireless`.
-2. Update `VERSION`, `CHANGELOG.md` (the version's section, date, "PC" or "car") and the version in the commands of
-   `docs/INSTALLATION.md`.
-3. `python3 tools/package_release.py`: `artifacts/entrynav2-android-auto-X.Y.Z-armhf.tar` and its `.sha256`, with its
-   `UPDATE` list signed by the project's key (`.secrets/update-signing-key.pem`, held by the maintainer only) for the
-   USB stick update. Without that key, `--unsigned` makes an archive that installs over SSH only.
-4. Pull request `chore: version X.Y.Z`, then the `vX.Y.Z` tag on `main` and a GitHub release titled "EntryNav2
-   (EntryEvo) Android Auto X.Y.Z" with the archive, its `.sha256` and the changelog's section. A version never tried in
-   a car is marked *pre-release*.
+The maintainer releases versions as [docs/VERSIONING.md](docs/VERSIONING.md) describes: the checks, a pull request
+`chore: version X.Y.Z`, an annotated tag `vX.Y.Z` on `main`, the archive built from that tag with
+`python3 tools/package_release.py` and its `UPDATE` list signed by the project's key
+(`.secrets/update-signing-key.pem`, held by the maintainer only; without it, `--unsigned` makes an archive that
+installs over SSH only), then the GitHub release, marked *pre-release* for a candidate.

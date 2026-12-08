@@ -26,8 +26,9 @@ The version number is written only twice: in the `scp` command of step 1 and on 
 of the archive you downloaded. `169.254.1.0` is the reference car's address on the ENET cable: replace it with your
 head unit's if it differs.
 
-This page describes the current version. Each archive holds its own `INSTALLATION.md`: for an older version, follow
-the one in its archive (in 0.10.0, the supervisor is called `evo-trial`, not `aa-supervisor`).
+This page follows `main`, which may be ahead of the latest release: for the latest release, 1.0.0, follow
+[its guide](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.0.0/docs/INSTALLATION.md). Each archive holds
+its own `INSTALLATION.md`: for an older version, follow the one in its archive (in 0.10.0, the supervisor is called `evo-trial`, not `aa-supervisor`).
 
 ## 1. Copy the archive to the car
 

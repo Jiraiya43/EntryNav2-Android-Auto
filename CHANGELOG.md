@@ -13,6 +13,11 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Added
+
+- [docs/VERSIONING.md](docs/VERSIONING.md): how versions are numbered, tested and released, on a single `main`
+  branch with tags; a `release/X.Y` branch only to fix a stable version.
+
 ### Changed
 
 - The documentation is in English only: the French README, installation guide and changelog are removed, with

@@ -95,6 +95,7 @@ switches the app off if iDrive crashes several times in a row after loading it.
 | | |
 |---|---|
 | Latest release | [1.0.0](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/latest), the first stable version, tried in a car |
+| This page | follows `main`, which may already describe the next version ([versions and releases](docs/VERSIONING.md)) |
 | Tried in a car | the reference car, a 2019 BMW G20 (iDrive software `202111011321`) |
 | Other cars | about twenty, reported by their owners ([below](#compatible-cars)); a compatibility check is built in |
 | Next | the [roadmap](ROADMAP.md) says what is left |
