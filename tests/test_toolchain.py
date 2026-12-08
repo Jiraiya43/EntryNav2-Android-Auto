@@ -51,6 +51,9 @@ class ToolchainWrapperTest(unittest.TestCase):
         docker = self.root / "docker"
         docker.write_text(f"#!{sys.executable}\n{DOCKER}")
         docker.chmod(0o755)
+        fake_id = self.root / "id"
+        fake_id.write_text('#!/bin/sh\ncase "$1" in\n  -u) echo 1234 ;;\n  -g) echo 2345 ;;\n  *) exit 1 ;;\nesac\n')
+        fake_id.chmod(0o755)
         self.env = {
             **os.environ,
             "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}",
@@ -81,7 +84,7 @@ class ToolchainWrapperTest(unittest.TestCase):
         result = self.run_wrapper("make", "all")
         self.assertEqual(result.returncode, 0, result.stderr)
         run = self.calls()[-1]
-        self.assertEqual(run[run.index("-u") + 1], f"{os.getuid()}:{os.getgid()}")
+        self.assertEqual(run[run.index("-u") + 1], "1234:2345")
         self.assertIn(f"{rootfs}:/sysroot:ro", run)
         self.assertEqual(run[-3:], ["entrynav2-tc:4.7", "make", "all"])
 
