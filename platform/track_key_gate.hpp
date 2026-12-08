@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // One gate for the phone's next and previous track keys, which may come from two sources: the wheel's track rocker
-// read on vMOST (evo_knob) and iDrive's own skip decision (the iDrive app's experimental hook). A skip never reaches
+// read on vMOST (evo_knob) and iDrive's own skip decision (the iDrive app's hook). A skip never reaches
 // the phone twice.
 
 // The rules, for the same press seen by both: the same key from the other source within kSameWithinMs of the one sent

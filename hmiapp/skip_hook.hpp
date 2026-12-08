@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// iDrive's own skip decision, heard by the app (experimental, contract::kSkipHook): a listener of HmiMain3D's
+// iDrive's own skip decision, heard by the app: a listener of HmiMain3D's
 // CHmiSkipEvent on iDrive's event dispatcher, registered and given back as iDrive's own listeners are.
 
 // What the car's files show (HmiMain3D and libhmicom of software 202111011321):

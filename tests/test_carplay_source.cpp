@@ -3,7 +3,7 @@
 // CarPlay's source as iDrive sees it (platform/carplay_source.cpp) on a fake vMOST port: one copy and two reads at the
 // first tick, nothing more; DeviceInfo2's record 0 read as iDrive reads it and logged once; TrackInformation's statuses
 // and errors logged only while the phone's music is on the route, with the rocker's last release, capped; the copy
-// given back at the end, not once the link is lost. The track's details (experimental, off by default): sent as
+// given back at the end, not once the link is lost. The track's details (off unless the service shows them): sent as
 // CARPLAY's CurrentAudioFileInfo status while the music is on the route, once per track, a second apart at most, again
 // after CARPLAY's own replaced them, CARPLAY's own asked back when the music leaves, the session ends or the service
 // stops; never a text in the log.
@@ -374,7 +374,7 @@ void trackDetails() {
     CHECK(port.sent.size() == n + 60 + 1 && isAskBack(port.sent.back()));
     CHECK(port.shadows.size() == 2 && port.shadows[1] == (0x24u << 16 | 0x70u << 8));
     CHECK(countOf(log,
-                  "[CarPlay] the track's details on iDrive's CarPlay source (experimental): on; read (Get) 0xc9d sent "
+                  "[CarPlay] the track's details on iDrive's CarPlay source: on; read (Get) 0xc9d sent "
                   "(0), shown while the phone's music is on the car's route") == 1);
     CHECK(
         countOf(log,

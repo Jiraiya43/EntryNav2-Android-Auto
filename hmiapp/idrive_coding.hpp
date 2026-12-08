@@ -52,7 +52,7 @@ struct IdriveTouchSwitch {
 };
 IdriveTouchSwitch findTouchSwitch();
 
-// iDrive's own skip decision (experimental, contract::kSkipHook; skip_hook.hpp): a listener of CHmiSkipEvent on this
+// iDrive's own skip decision (skip_hook.hpp): a listener of CHmiSkipEvent on this
 // thread's proc unit, getHmiProcUnit() (libhmicom, through iDrive's instance cache), added and taken off through its
 // vtable slots 9 and 10 only when they hold CHmiProcUnit::doRegisterEvent and doUnregisterEvent. The callback runs on
 // iDrive's thread with the event's reason. One line logged: registered, or not and why. Called from onInit (null
@@ -60,7 +60,7 @@ IdriveTouchSwitch findTouchSwitch();
 bool armSkipHook(SkipCallback callback);
 // Takes the listener off, if registered (onFinalize, destroy): one line logged when it did.
 void disarmSkipHook();
-// The steering wheel's voice key (experimental, contract::kVoiceKey; voice_key.hpp): a listener of
+// The steering wheel's voice key (voice_key.hpp): a listener of
 // CHmiMFLControllerEvent added and taken off the same way, the events taken only with that class's own vtable. The
 // callback runs on iDrive's thread with each event of the voice key (VoiceKeyEvent). iDrive's voice dialog listener
 // (Speech::CDevControllerInteraction's) is looked up then too: one line logged, found or not.

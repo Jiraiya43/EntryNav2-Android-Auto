@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The steering wheel's voice key, pressed while Android Auto is on screen: the phone's Assistant, as BMW's CarPlay
-// does with Siri (experimental, contract::kVoiceKey). Heard by the app the way it hears iDrive's skip decision
+// does with Siri. Heard by the app the way it hears iDrive's skip decision
 // (skip_hook.hpp). Pure; tests/test_voice_key.cpp.
 //
 // What the car's files show (HmiMain3D, libhmicom and libhmibase of software 202111011321):

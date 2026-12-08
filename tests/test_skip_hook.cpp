@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The experimental skip hook's own side (hmiapp/skip_hook.hpp) on a stand-in dispatcher, and the gate both track key
+// The skip hook's own side (hmiapp/skip_hook.hpp) on a stand-in dispatcher, and the gate both track key
 // sources go through (platform/track_key_gate.hpp): registered once with the arguments iDrive's own listeners use,
 // given back once with the same, the event read where iDrive writes it, next and previous only; a key never sent twice
 // for the same press, the rocker silent once iDrive's decision has sent one.

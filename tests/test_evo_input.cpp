@@ -1077,7 +1077,7 @@ int main(int argc, char** argv) {
                 "PASS steering wheel log with the track keys: rocker statuses, errors, other functions, keys held "
                 "back, capped");
         }
-        // The steering wheel's voice key ("voice" from the app's experimental hook): the phone's Assistant, a
+        // The steering wheel's voice key ("voice" from the app's hook): the phone's Assistant, a
         // press and a release of SEARCH, while the input goes to Android Auto and no call runs.
         {
             Rec vr;
@@ -1095,7 +1095,7 @@ int main(int argc, char** argv) {
             kv.voiceKey();
             CHECK(vr.n == 2);
         }
-        // iDrive's own skip decision ("skip next|prev" from the app's experimental hook): on the rocker's terms, and
+        // iDrive's own skip decision ("skip next|prev" from the app's hook): on the rocker's terms, and
         // through the gate both share: the same press never sent twice, the rocker silent once iDrive's has sent one.
         {
             Rec ir;

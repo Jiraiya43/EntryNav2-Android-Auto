@@ -24,13 +24,13 @@
 // TrackInformation status or error while the music is on the route, with how long after the rocker's last release (20
 // lines a run).
 //
-// The track's details on iDrive's CarPlay source (experimental, contract::kHudTitle, off by default): with the file,
-// one more read (Get) of CurrentAudioFileInfo 0xC9D at the start, then, while the phone's music is on the route, the
-// phone's title, artist and album sent as CARPLAY sends them (audio_file_info.hpp: a Status of 0x24/0x70 0xC9D to
-// 0xFFFF), at each new track and at most once a second; sent again 100 ms after CARPLAY's own status replaced it (a
-// second after the last at the soonest). Once the music leaves the route, the session ends or Android Auto stops, one
-// read of 0xC9D asks CARPLAY for its own again (CARPLAY answers a read with its status: iDrive gets it back). Logged
-// without the texts: one line per track (50 a run), CARPLAY's statuses by their header (5), each read asked back (10).
+// The track's details on iDrive's CarPlay source (showTrackDetails: the service always shows them): one more read (Get)
+// of CurrentAudioFileInfo 0xC9D at the start, then, while the phone's music is on the route, the phone's title, artist
+// and album sent as CARPLAY sends them (audio_file_info.hpp: a Status of 0x24/0x70 0xC9D to 0xFFFF), at each new track
+// and at most once a second; sent again 100 ms after CARPLAY's own status replaced it (a second after the last at the
+// soonest). Once the music leaves the route, the session ends or Android Auto stops, one read of 0xC9D asks CARPLAY for
+// its own again (CARPLAY answers a read with its status: iDrive gets it back). Logged without the texts: one line per
+// track (50 a run), CARPLAY's statuses by their header (5), each read asked back (10).
 #ifndef ENTRY_AAD_PLATFORM_CARPLAY_SOURCE_HPP
 #define ENTRY_AAD_PLATFORM_CARPLAY_SOURCE_HPP
 
@@ -90,7 +90,7 @@ public:
         release_ = q;
         releaseUser_ = user;
     }
-    // The track's details on iDrive's CarPlay source (contract::kHudTitle), before the reader starts. Off by default.
+    // The track's details on iDrive's CarPlay source, before the reader starts (the service: always). Off by default.
     void showTrackDetails(bool on) { titles_ = on; }
     // The phone's track details, when they change (the session thread): shown while the music is on the route.
     void setTrack(const aa::MediaMetadata& m);

@@ -19,9 +19,6 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `kombi-single-maneuver` | Present at start: graph limited to the next maneuver, for a cluster that refuses the full route (see below). Without this file: historical graph |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
-| `skip-hook-experimental` | Present: set by hand (no menu box), experimental, read when iDrive loads the app (at the unit's start): the app hears iDrive's own skip decision (wheel, centre console, cluster) and tells the service, which sends it to the phone with the *Android Auto sound (experimental)* box ticked, see [below](#idrives-own-skip-decision-experimental). Absent: as before, only the wheel's track buttons read on vMOST |
-| `voice-key-experimental` | Present: set by hand (no menu box), experimental, read when iDrive loads the app (at the unit's start): the steering wheel's voice key, pressed with Android Auto on screen, opens the phone's Assistant instead of iDrive's voice command, as BMW's CarPlay opens Siri; held down, or with Android Auto off screen, it stays iDrive's, see [below](#the-steering-wheels-voice-key-the-phones-assistant-experimental). Absent: the key is iDrive's only, as before |
-| `hud-title-experimental` | Present: set by hand (no menu box), experimental, read when the service starts: with the *Android Auto sound (experimental)* box ticked, the phone's title, artist and album shown on the cluster's list as CarPlay's while the car plays its music, see [below](#the-tracks-title-on-the-cluster-experimental). Absent: nothing sent there, as before |
 | `bmw-guidance-keep` | Present: set by hand (no menu box), the BMW guidance is never stopped when the phone starts guiding, as in 0.13.0-rc.23; read at each start of the phone's guidance, no restart needed, see [below](#one-guidance-at-a-time). Absent: the phone's guidance stops the BMW one, as iDrive stops it for CarPlay |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
@@ -299,8 +296,8 @@ and no BMW file is changed:
 | `15.02.511` Get (SearchSwitch1, the wheel's track buttons, read only) | When the controller reader starts |
 | `15.02.512`, `15.02.513`, `15.02.C30`, `15.02.C31` and `15.0C.C07` Get (the other skip inputs, read only) | When the controller reader starts |
 | Shadow registration of block `0x24` instance `0x70` (CarPlay's source, a copy of its messages); `24.70.434` Get and `24.70.CC8` Get `[00 00]` (TrackInformation, DeviceInfo2, read only) | When the controller reader starts; the copy removed when it stops |
-| `24.70.C9D` Get (CurrentAudioFileInfo, read only) | Only with `hud-title-experimental`: when the controller reader starts; once the music leaves the route, at the end of the session and when Android Auto stops, if ours was shown (`CARPLAY` then gives iDrive its own) |
-| `24.70.C9D` Status to `0xFFFF` `[00 01][01 2A]` then the title, artist and album (`[00]`, UTF-16BE, `[00 00]` each) | Only with `hud-title-experimental`, while the phone's music is on the route: each new track, a second apart at most; again after `CARPLAY`'s own |
+| `24.70.C9D` Get (CurrentAudioFileInfo, read only) | With the box ticked: when the controller reader starts; once the music leaves the route, at the end of the session and when Android Auto stops, if ours was shown (`CARPLAY` then gives iDrive its own) |
+| `24.70.C9D` Status to `0xFFFF` `[00 01][01 2A]` then the title, artist and album (`[00]`, UTF-16BE, `[00 00]` each) | With the box ticked, while the phone's music is on the route: each new track, a second apart at most; again after `CARPLAY`'s own |
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
 | `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
@@ -347,18 +344,12 @@ To be checked in a car first, in this order, car parked:
 
 To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` then stop and start Android Auto.
 
-### iDrive's own skip decision (experimental)
+### iDrive's own skip decision
 
-**Tested on PC only**, off unless set by hand, for a car where the track buttons skip nothing with the box ticked
-(a rocker that is not `0x511`, statuses that never reach the service):
-
-```sh
-touch /var/local/data/AA/skip-hook-experimental
-```
-
-then restart the unit: the app reads the file when iDrive loads it. iDrive decides each skip itself, whatever the input
-(the wheel's rocker, the centre console's buttons, the cluster's list), and posts it inside `HmiMain3D` as an event
-(`CHmiSkipEvent`). With the file, the app adds a listener of that event the way iDrive's own skip service does (through
+**Tried in a G20**, always on with the *Android Auto sound* box ticked. It is for a car where the track buttons skip
+nothing (a rocker that is not `0x511`, statuses that never reach the service). iDrive decides each skip itself,
+whatever the input (the wheel's rocker, the centre console's buttons, the cluster's list), and posts it inside
+`HmiMain3D` as an event (`CHmiSkipEvent`). When iDrive loads it, the app adds a listener of that event the way iDrive's own skip service does (through
 its thread's proc unit, whose two functions are checked in its vtable first; nothing else is touched), reads next or
 previous from it and tells the service (`skip next`, `skip prev` on the control channel). The service sends it to the
 phone on the rocker's terms: input forwarded, the box ticked, the phone's music on the car's route. The rocker and this
@@ -368,8 +359,7 @@ off when iDrive closes the app.
 
 What it logs:
 
-- `app.log`, once per load: `iDrive skip hook (experimental): registered, CHmiSkipEvent group 0x…`, or `not
-  registered, …` with why (`getHmiProcUnit not found`, `no proc unit on this thread`, `CHmiSkipEvent's group not
+- `app.log`, once per load: `iDrive skip hook: registered, CHmiSkipEvent group 0x…`, or `not registered, …` with why (`getHmiProcUnit not found`, `no proc unit on this thread`, `CHmiSkipEvent's group not
   found`, `the proc unit's vtable is another layout`). Then one line per skip, 50 at most: `iDrive skip decision: next
   (reason 1), told to the service` (`previous (reason 2)`; `no service to tell` without Android Auto; `reason 3`, `4`
   or `5`: a long push or its end, not sent).
@@ -379,27 +369,20 @@ What it logs:
   rocker sent it N ms before`); `track rocker: WHEEL_NEXT not sent, iDrive's own skip sent it N ms before`, and once
   `track rocker: … not sent, nor any rocker key from now on: iDrive's own skip decision reaches the phone (this run)`.
 
-To be checked in a car, the box ticked and the phone's music playing: the `registered` line; one track per press of the
-wheel's buttons, of the centre console's and of the cluster's list, each with its `IDRIVE_…` line; with Bluetooth audio
-(the box unticked), iDrive skipping by itself as before; CarPlay with an iPhone unchanged. To turn it off:
-`rm /var/local/data/AA/skip-hook-experimental`, then restart the unit.
+What to check in a car, the box ticked and the phone's music playing: the `registered` line; one track per press of
+the wheel's buttons, of the centre console's and of the cluster's list, each with its `IDRIVE_…` line; with Bluetooth
+audio (the box unticked), iDrive skipping by itself as before; CarPlay with an iPhone unchanged.
 
-### The steering wheel's voice key: the phone's Assistant (experimental)
+### The steering wheel's voice key: the phone's Assistant
 
-**Tested on PC only**, off unless set by hand:
-
-```sh
-touch /var/local/data/AA/voice-key-experimental
-```
-
-then restart the unit (the app reads the file when iDrive loads it). The steering wheel's voice key reaches iDrive as
+**Tried in a G20**, always on. The steering wheel's voice key reaches iDrive as
 `CHmiMFLControllerEvent` key `0x3a`: its press, the same press marked long after 750 ms if still held, then its
 release. iDrive's voice command listens to these events and starts at the release of a short press. It ignores a long
 press on purpose (its code says so): BMW uses that one for the phone's own voice recognition over Bluetooth. BMW's
 CarPlay takes the short press itself, its screen being in front, for Siri.
 
-With the file, the app listens to these events the way it listens to iDrive's skip decision, and does what CarPlay
-does while Android Auto is on screen:
+The app listens to these events the way it listens to iDrive's skip decision, and does what CarPlay does while
+Android Auto is on screen:
 
 - At the key's press, which iDrive's voice command ignores, the app takes that command's listener off iDrive's event
   dispatcher. The release never reaches it.
@@ -416,8 +399,8 @@ and nothing is sent on the car's network. The long press stays iDrive's.
 
 What it logs:
 
-- `app.log`, once per load: `steering wheel voice key (experimental): registered, CHmiMFLControllerEvent group 0x…`,
-  or `not registered` and why. Then `iDrive's voice dialog listener 0x…, its singleton 0x… (for now), …`, or `not
+- `app.log`, once per load: `steering wheel voice key: registered, CHmiMFLControllerEvent group 0x…`, or `not
+  registered` and why. Then `iDrive's voice dialog listener 0x…, its singleton 0x… (for now), …`, or `not
   found` and why (the key then stays iDrive's).
 - `app.log`, the first 30 events of the voice key: `steering wheel voice key: pressed`, `held`, `released after a long
   press` or `released`. A press says what became of iDrive's voice command: `Android Auto on screen: iDrive's voice
@@ -427,27 +410,19 @@ What it logs:
 - `service.log`, 30 lines at most: `-> AA VOICE code=84 (the steering wheel's voice key): the Assistant asked`, or
   `steering wheel voice key: the Assistant not asked, …` and why.
 
-To be checked in a car:
+What to check in a car:
 
 - Android Auto on screen, a short press: the Assistant (Gemini) opens on the phone and listens, and iDrive's voice
   command does not start.
-- Held down: whatever iDrive does with a long press, as without the file.
+- Held down: whatever iDrive does with a long press.
 - Back on an iDrive screen, a short press: iDrive's voice command, as before.
 - During a call: nothing for the phone.
 
-To turn it off: `rm /var/local/data/AA/voice-key-experimental`, then restart the unit.
+### The track's title on the cluster
 
-### The track's title on the cluster (experimental)
-
-**Tested on PC only**, off unless set by hand:
-
-```sh
-touch /var/local/data/AA/hud-title-experimental
-```
-
-then stop and start Android Auto (the service reads the file at its start). While the car plays the phone's music
-(the box ticked, `0x315` held), iDrive believes CarPlay plays, and shows on the cluster's list what `CARPLAY` gives it:
-CurrentAudioFileInfo (`0x24/0x70` function `0xC9D`). With the file, the service sends the phone's title, artist and
+**Tried in a G20**, always on with the *Android Auto sound* box ticked. While the car plays the phone's music
+(`0x315` held), iDrive believes CarPlay plays, and shows on the cluster's list what `CARPLAY` gives it:
+CurrentAudioFileInfo (`0x24/0x70` function `0xC9D`). The service sends the phone's title, artist and
 album there itself, as `CARPLAY` writes them (a status to `0xFFFF`: position 1, ResultData `2A`, then the three texts
 in UTF-16, 60 characters each at most): at each new track, at most once a second, and again 100 ms after `CARPLAY`'s
 own replaced them (a second after the last at the soonest). Once the music leaves the route, the session ends or
@@ -455,7 +430,7 @@ Android Auto stops, one read (`Get`) of `0xC9D` asks `CARPLAY` for its own again
 
 What it logs (`[CarPlay]` lines in the service's log):
 
-- At the start: `the track's details on iDrive's CarPlay source (experimental): on; read (Get) 0xc9d sent (0), …`.
+- At the start: `the track's details on iDrive's CarPlay source: on; read (Get) 0xc9d sent (0), …`.
 - Each track, 50 at most: `track details sent to iDrive as CarPlay's (24.70 0xc9d status, N bytes): title, artist
   and album of N, N and N characters`.
 - `CARPLAY`'s own, 5 lines at most, by their header only: `its track details (24.70 0xc9d status), N byte(s),
@@ -464,10 +439,9 @@ What it logs (`[CarPlay]` lines in the service's log):
   sends: other bytes than ours (`2a`: title, artist, album) are worth reporting.
 - `CarPlay's own track details asked back (Get 24.70 0xc9d) sent (0): …` with why, 10 at most.
 
-To be checked in a car, the phone's music playing through the car: the title on the cluster's list (and the head-up
-display, if it shows the source), a new title at each track; another source picked in iDrive, then CarPlay with an
-iPhone: their own titles, nothing left of the phone's. To turn it off: `rm /var/local/data/AA/hud-title-experimental`,
-then stop and start Android Auto.
+What to check in a car, the phone's music playing through the car: the title on the cluster's list and the head-up
+display, a new title at each track; another source picked in iDrive, then CarPlay with an iPhone: their own titles,
+nothing left of the phone's.
 
 ## The car's speed, engine type and navigation coding
 

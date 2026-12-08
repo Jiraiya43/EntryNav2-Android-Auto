@@ -191,12 +191,12 @@ public:
     // When the wheel's track rocker last came back from a push (TrackRocker::lastRelease), for a peer's log: false
     // before the first. The knob thread only, as the peers' calls are. self: the EvoKnob.
     static bool rockerRelease(void* self, uint32_t* atMs);
-    // iDrive's own skip decision ("skip next|prev" from the iDrive app's experimental hook), on the control thread:
+    // iDrive's own skip decision ("skip next|prev" from the iDrive app's hook), on the control thread:
     // the next or previous track for the phone on the rocker's terms (input forwarded, the track keys on, the music on
     // the car's route), through the gate both share (track_key_gate.hpp): the same press is never sent twice, and the
     // rocker sends nothing more once this has sent a key.
     void idriveSkip(bool next);
-    // The steering wheel's voice key pressed with Android Auto on screen (the app's experimental hook, "voice"), on the
+    // The steering wheel's voice key pressed with Android Auto on screen (the app's hook, "voice"), on the
     // control thread: the phone's Assistant, as a press and a release of its key SEARCH, while the input goes to
     // Android Auto and no call runs (the phone's keys are iDrive's then). One line each, capped.
     void voiceKey();

@@ -495,8 +495,8 @@ int main(int argc, char** argv) {
             // What CARPLAY tells iDrive while the music is on its route: which way iDrive skips, and its answers.
             app.carPlaySource.setMusicQuery(evo::CarAudio::musicOnRoute, &app.carAudio);
             app.carPlaySource.setRockerRelease(evo::EvoKnob::rockerRelease, &knob);
-            // The phone's track details on iDrive's CarPlay source, set by hand (experimental, off by default).
-            app.carPlaySource.showTrackDetails(access(evo::contract::kHudTitle, F_OK) == 0);
+            // The phone's track details on iDrive's CarPlay source: the cluster's list and the head-up display.
+            app.carPlaySource.showTrackDetails(true);
             knob.addPeer(&app.carPlaySource);
         }
         // The car's engine type, gear, parking brake, odometer, outside temperature and tank for the phone, and its

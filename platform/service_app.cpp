@@ -500,7 +500,7 @@ void ServiceApp::audioLoss(void* user) {
 }
 
 void ServiceApp::mediaMetadata(const aa::MediaMetadata& m, void* user) {
-    static_cast<ServiceApp*>(user)->carPlaySource.setTrack(m);  // kept only with contract::kHudTitle
+    static_cast<ServiceApp*>(user)->carPlaySource.setTrack(m);  // shown while the music is on the route
 }
 
 void ServiceApp::ended(void* user) {

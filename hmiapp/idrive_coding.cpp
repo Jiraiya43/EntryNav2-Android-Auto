@@ -367,11 +367,10 @@ bool armHook(SkipHook& hook, const char* what, const char* groupSymbol, const ch
         why = "already registered";
     }
     if (why) {
-        alog("%s (experimental): not registered, %s", what, why);
+        alog("%s: not registered, %s", what, why);
         return false;
     }
-    alog("%s (experimental): registered, %s group 0x%x on proc unit %p", what, eventName, static_cast<unsigned>(*group),
-         unit);
+    alog("%s: registered, %s group 0x%x on proc unit %p", what, eventName, static_cast<unsigned>(*group), unit);
     if (access) {
         access->unit = unit;
         access->reg = reinterpret_cast<EventListenerFn>(vtable[kDoRegisterSlot]);
@@ -392,7 +391,7 @@ bool armSkipHook(SkipCallback callback) {
 
 void disarmSkipHook() {
     if (g_skipHook.disarm()) {
-        alog("iDrive skip hook (experimental): taken off");
+        alog("iDrive skip hook: taken off");
     }
 }
 
@@ -403,7 +402,7 @@ bool armVoiceKeyHook(SkipCallback callback) {
     }
     const char* const vtable = static_cast<const char*>(dlsym(RTLD_DEFAULT, kMflEventVtable));
     if (!vtable) {
-        alog("steering wheel voice key (experimental): not registered, CHmiMFLControllerEvent's vtable not found");
+        alog("steering wheel voice key: not registered, CHmiMFLControllerEvent's vtable not found");
         return false;
     }
     mflEventVptr() = vtable + 2 * sizeof(void*);  // the offset to top, the type info, then the functions
@@ -419,13 +418,13 @@ bool armVoiceKeyHook(SkipCallback callback) {
                           static_cast<const char*>(access.unit) + kProcUnitDispatcherOffset, access.group, instance,
                           reinterpret_cast<uintptr_t>(listener))) {
         alog(
-            "steering wheel voice key (experimental): iDrive's voice dialog listener not found (%s, %s): the key "
+            "steering wheel voice key: iDrive's voice dialog listener not found (%s, %s): the key "
             "stays iDrive's",
             instance ? "singleton" : "no singleton", listener ? "function" : "no function");
         return true;
     }
     alog(
-        "steering wheel voice key (experimental): iDrive's voice dialog listener %p, its singleton %p (for now), set "
+        "steering wheel voice key: iDrive's voice dialog listener %p, its singleton %p (for now), set "
         "aside at a press with Android Auto on screen",
         listener, *instance);
     return true;
@@ -437,7 +436,7 @@ int voiceKeyDialogAtPress(bool aaOnScreen) {
 
 void disarmVoiceKeyHook() {
     if (g_voiceKeyHook.disarm()) {
-        alog("steering wheel voice key (experimental): taken off");
+        alog("steering wheel voice key: taken off");
     }
 }
 

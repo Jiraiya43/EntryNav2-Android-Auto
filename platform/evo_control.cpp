@@ -47,7 +47,7 @@ bool parseControlCommand(const char* data, size_t len, ControlCommand& out) {
             return false;
         }
     }
-    // iDrive's own skip decision (the app's experimental hook): "skip next" or "skip prev", nothing else.
+    // iDrive's own skip decision (the app's hook): "skip next" or "skip prev", nothing else.
     if (!strcmp(verb, "skip")) {
         if (!argStr || (strcmp(argStr, "next") != 0 && strcmp(argStr, "prev") != 0)) {
             return false;

@@ -217,7 +217,7 @@ void CarPlaySource::tick(uint32_t nowMs, VmostPort& port) {
             ar = port.send(m);
         }
         ELOG("CarPlay",
-             "the track's details on iDrive's CarPlay source (experimental): on; read (Get) 0xc9d %s (%d), shown while "
+             "the track's details on iDrive's CarPlay source: on; read (Get) 0xc9d %s (%d), shown while "
              "the phone's music is on the car's route",
              sendResult(ar), ar);
     }

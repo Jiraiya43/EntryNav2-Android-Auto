@@ -680,7 +680,7 @@ void subscribeRun(void*) {
     }
 }
 
-// ---- iDrive's own skip decision (experimental, contract::kSkipHook; skip_hook.hpp, idrive_coding.cpp) ---------------
+// ---- iDrive's own skip decision (skip_hook.hpp, idrive_coding.cpp) --------------------------------------------------
 // On iDrive's thread, inside its dispatcher: a datagram to the service, which never waits, and one line (50 at most).
 // The service decides whether the phone gets it (the phone's music on the car's sound route).
 unsigned g_skipLogs = 0;
@@ -703,7 +703,7 @@ void onIdriveSkip(int reason) {
     }
 }
 
-// ---- the steering wheel's voice key (experimental, contract::kVoiceKey; voice_key.hpp, idrive_coding.cpp) ----------
+// ---- the steering wheel's voice key (voice_key.hpp, idrive_coding.cpp) ----------------------------------------------
 // On iDrive's thread, inside its dispatcher: at a press, iDrive's voice dialog set aside while Android Auto is on
 // screen (given back otherwise); the release of a short press then told to the service, which asks the phone for its
 // Assistant. Each event of the voice key logged, 30 at most.
@@ -754,12 +754,8 @@ bool appOnInit(bmw::PluginApp* self) {
         writeIdriveCoding();   // the car's keys, brand and driver's side, for the service
         readDriveModePopup();  // only logged here: read again at each driving mode change
         g_touch.set(findTouchSwitch());
-        if (access(contract::kSkipHook, F_OK) == 0) {
-            armSkipHook(&onIdriveSkip);  // set by hand only (docs/MAINTENANCE.md)
-        }
-        if (access(contract::kVoiceKey, F_OK) == 0) {
-            armVoiceKeyHook(&onVoiceKey);  // set by hand only (docs/MAINTENANCE.md)
-        }
+        armSkipHook(&onIdriveSkip);
+        armVoiceKeyHook(&onVoiceKey);
         alog(
             "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
             "Android Auto sound %s",

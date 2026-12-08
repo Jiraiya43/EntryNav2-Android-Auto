@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The track's details as BMW's CARPLAY gives them to iDrive: AuxiliaryInput 0x24/0x70, CurrentAudioFileInfo 0xC9D,
-// Status. Pure, tested on the PC (tests/test_media_metadata.cpp); sent by carplay_source.cpp (experimental).
+// Status. Pure, tested on the PC (tests/test_media_metadata.cpp); sent by carplay_source.cpp.
 
 // What the car's files show (software 202111011321):
 //   - CARPLAY writes it (CStbAuxiliaryInput::CAuxIn_CurrentAudioFileInfo::status @0x2a0f44): RelativeObjectPosition
