@@ -42,8 +42,8 @@ ou le sans-fil, rien n'est deviné. [Activation et limites](docs/USB.md).
 
 **🎛️ Les commandes de la voiture**<br>
 Molette, touches, écran tactile et boutons du volant. NAV, MAP, MEDIA et COM ouvrent les applis d'Android Auto. Le
-micro de la voiture sert à l'Assistant, qui se lance par le bouton micro d'Android Auto ; le bouton vocal du volant
-reste à l'iDrive.
+micro de la voiture sert à l'Assistant, qui se lance par le bouton micro d'Android Auto ou, Android Auto à l'écran, par
+un appui court sur le bouton vocal du volant, comme Siri sur CarPlay.
 
 </td>
 </tr>
@@ -97,10 +97,10 @@ désactive l'appli si l'iDrive plante plusieurs fois de suite après l'avoir cha
 
 | | |
 |---|---|
-| Dernière version | [0.12.0](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/latest), essayée en voiture (avant 1.0 : des défauts restent) ; des [pré-versions](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases) plus récentes sont à l'essai |
+| Dernière version | [1.0.0](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/latest), la première version stable, essayée en voiture |
 | Essayé en voiture | la voiture de référence, une BMW G20 de 2019 (logiciel iDrive `202111011321`) |
 | Autres voitures | une vingtaine, signalées par leurs propriétaires ([plus bas](#voitures-compatibles)) ; contrôle de compatibilité intégré |
-| La suite | la 1.0 : la [feuille de route](ROADMAP.md) dit ce qui reste |
+| La suite | la [feuille de route](ROADMAP.md) dit ce qui reste |
 
 Chaque changement est testé sur PC, et les programmes ARM tournent sous QEMU avec les bibliothèques de la voiture. Seul
 un essai en voiture vaut preuve : le [journal des versions](CHANGELOG.md) (en anglais) dit pour chaque version si elle a
@@ -198,9 +198,9 @@ téléphone l'a aussi empêché sur une voiture ([#137](https://github.com/Jirai
 <summary><b>Par où passe le son ?</b></summary>
 
 Par l'audio Bluetooth de la voiture, comme pour tout téléphone appairé : choisir la source Bluetooth du téléphone dans
-l'iDrive si elle ne vient pas toute seule. Une case expérimentale du menu, décochée par défaut et pas encore essayée en
-voiture, le fait passer par le Wi-Fi, comme celui de CarPlay ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental),
-en anglais).
+l'iDrive si elle ne vient pas toute seule. Une case expérimentale du menu, décochée par défaut et essayée en voiture, le
+fait passer par le Wi-Fi, comme celui de CarPlay ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental),
+en anglais) : les boutons de piste et le titre au combiné suivent alors le téléphone.
 
 </details>
 

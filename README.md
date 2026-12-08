@@ -41,8 +41,8 @@ guessed. [Setup and limits](docs/USB.md).
 
 **🎛️ The car's own controls**<br>
 iDrive controller, hard keys, touch screen and steering wheel buttons. NAV, MAP, MEDIA and COM open Android Auto's
-apps. The car's microphone serves the Assistant, which starts from Android Auto's microphone button; the steering
-wheel voice button stays with iDrive.
+apps. The car's microphone serves the Assistant, which starts from Android Auto's microphone button or, with Android
+Auto on screen, from a short press of the steering wheel's voice button, as Siri does on CarPlay.
 
 </td>
 </tr>
@@ -96,10 +96,10 @@ switches the app off if iDrive crashes several times in a row after loading it.
 
 | | |
 |---|---|
-| Latest release | [0.12.0](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/latest), tried in a car (pre-1.0: expect rough edges); newer [pre-releases](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases) are being tried |
+| Latest release | [1.0.0](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/latest), the first stable version, tried in a car |
 | Tried in a car | the reference car, a 2019 BMW G20 (iDrive software `202111011321`) |
 | Other cars | about twenty, reported by their owners ([below](#compatible-cars)); a compatibility check is built in |
-| Next | 1.0: the [roadmap](ROADMAP.md) says what is left |
+| Next | the [roadmap](ROADMAP.md) says what is left |
 
 Every change is tested on a PC, and the ARM programs run under QEMU against the car's own libraries. Only a car test
 counts as proof: the [changelog](CHANGELOG.md) says for each version whether it was tried in a car or only tested on a
@@ -195,8 +195,9 @@ it on one car ([#137](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues
 <summary><b>Where does the sound go?</b></summary>
 
 Through the car's Bluetooth audio, like any paired phone: pick the phone's Bluetooth source in iDrive if it does not
-come by itself. An experimental box of the menu, off by default and not yet tried in a car, has the car play it over
-Wi-Fi instead, as CarPlay's ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)).
+come by itself. An experimental box of the menu, off by default and tried in a car, has the car play it over Wi-Fi
+instead, as CarPlay's ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)): the track buttons and the
+track's title on the cluster then follow the phone.
 
 </details>
 

@@ -12,17 +12,31 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-08 · car
+
+First stable version, tried in the reference G20 with a test build of 1.0.0; the files set by hand were taken out
+after that test, tested on PC. Since 0.12.0, the last stable version: installation and updates from a USB stick, sound
+through Android Auto (the menu's box), the car's speed, position and data for the phone, and the arrows on the
+F-series cluster (see the release candidates below). Since 0.13.0-rc.23: with *Android Auto sound*, the music
+converted to the car's 44.1 kHz, the Assistant's voice on the car's speech route, the track buttons through iDrive's
+own skip and the phone's track title on the cluster and the head-up display; the steering wheel's voice key opening
+the phone's Assistant as it opens Siri on CarPlay; the BMW guidance stopped when the phone starts guiding; more of the
+car's data for the phone. Nothing is set over SSH any more but `kombi-off`; the car-processed microphone of
+0.13.0-rc.23 is taken out until it works. Installs from a USB stick on a car that runs 0.13.0-rc.10 or later.
+
 ### Added
 
-- One guidance at a time, the phone's way too: when the phone starts guiding while the BMW navigation guides, the BMW guidance is stopped, as iDrive stops it when the iPhone starts guiding on CarPlay, and the phone keeps the navigation focus; iDrive's map key then opens Android Auto's navigation again. The stop is the D-Bus call `stopGuiding` the BMW navigation itself makes of iDrive's MOST `StopGuidance`: nothing is sent on the car's MOST network. Once per start of the phone's guidance, one more if the BMW navigation still guides 5 s later, then it is left guiding and the phone is told so ([maintenance](docs/MAINTENANCE.md#one-guidance-at-a-time)). Tested on PC only.
-- The phone gets more of the car's own data, read on the car's network as iDrive reads it (read only: a copy of each block and one read of each function): the gear (GEAR: park, reverse, neutral, drive), the parking brake (PARKING_BRAKE), the odometer (ODOMETER), the outside temperature (ENVIRONMENT, from the Climate block `0x71`) and, from the instrument cluster (block `0xE0`), the fuel range and the low-fuel warning (FUEL). Each is declared to the phone only once the car gave a value for it, goes again only when it changes, and is told unavailable rather than left stale while the car gives none. The tank's level is not sent: nothing in the car's files gives its unit or the tank's size, so it is only logged. The driving status stays unrestricted. What is read and the lines to check are in [maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding). Tested on PC only.
-- The steering wheel's voice key opens the phone's Assistant while Android Auto is on screen, as it opens Siri on BMW's CarPlay. A short press: iDrive's voice command is set aside, its listener taken off iDrive's event dispatcher with iDrive's own call at the key's press, and given back at the first press with Android Auto off screen, where the key starts iDrive's voice command again. Held down, the key stays iDrive's. The iDrive app hears the key the way it hears iDrive's skip decision, and the phone gets its Assistant key, not during a call ([maintenance](docs/MAINTENANCE.md#the-steering-wheels-voice-key-the-phones-assistant)). Tested on PC only.
+- One guidance at a time, the phone's way too: when the phone starts guiding while the BMW navigation guides, the BMW guidance is stopped, as iDrive stops it when the iPhone starts guiding on CarPlay, and the phone keeps the navigation focus; iDrive's map key then opens Android Auto's navigation again. The stop is the D-Bus call `stopGuiding` the BMW navigation itself makes of iDrive's MOST `StopGuidance`: nothing is sent on the car's MOST network. Once per start of the phone's guidance, one more if the BMW navigation still guides 5 s later, then it is left guiding and the phone is told so ([maintenance](docs/MAINTENANCE.md#one-guidance-at-a-time)). Tested on PC only: no BMW guidance ran during the car's tests.
+- The phone gets more of the car's own data, read on the car's network as iDrive reads it (read only: a copy of each block and one read of each function): the gear (GEAR: park, reverse, neutral, drive), the parking brake (PARKING_BRAKE), the odometer (ODOMETER), the outside temperature (ENVIRONMENT, from the Climate block `0x71`) and, from the instrument cluster (block `0xE0`), the fuel range and the low-fuel warning (FUEL). Each is declared to the phone only once the car gave a value for it, goes again only when it changes, and is told unavailable rather than left stale while the car gives none. The tank's level is not sent: nothing in the car's files gives its unit or the tank's size, so it is only logged. The driving status stays unrestricted. What is read and the lines to check are in [maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding). Tried in a G20: the gear, the odometer and the outside temperature read; the parking brake said nothing there and the cluster did not answer for the fuel.
+- With *Android Auto sound*, the track buttons through iDrive's own skip decision: the iDrive app hears it (steering wheel, centre console, the cluster's list) and the phone gets next and previous track from it. Before, iDrive sent its skips to its CarPlay source, which has no phone, so the track buttons changed nothing on some cars ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88), MINI) ([maintenance](docs/MAINTENANCE.md#idrives-own-skip-decision)). Tried in a G20.
+- With *Android Auto sound*, the phone's title, artist and album on the cluster's list and the head-up display, where iDrive shows CarPlay's, while the phone's music plays on the car's route; CarPlay's own come back when it stops. The source's name stays iDrive's own, *Apple CarPlay* ([maintenance](docs/MAINTENANCE.md#the-tracks-title-on-the-cluster)). Tried in a G20.
+- The steering wheel's voice key opens the phone's Assistant while Android Auto is on screen, as it opens Siri on BMW's CarPlay. A short press: iDrive's voice command is set aside, its listener taken off iDrive's event dispatcher with iDrive's own call at the key's press, and given back at the first press with Android Auto off screen, where the key starts iDrive's voice command again. Held down, the key stays iDrive's. The iDrive app hears the key the way it hears iDrive's skip decision, and the phone gets its Assistant key, not during a call ([maintenance](docs/MAINTENANCE.md#the-steering-wheels-voice-key-the-phones-assistant)). Tried in a G20.
 
 ### Changed
 
 - Android Auto sound (experimental): the phone's music, which it sends at 48 kHz only, is converted to the car's 44.1 kHz by the service, with a polyphase filter, instead of the car's own linear interpolation, and written at 44.1 kHz as BMW's CarPlay writes its music. Flat to 20 kHz, and what would fold back into the music 85 dB down: a 10 kHz tone comes out 90 dB clean instead of 22 dB ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). Tried in a G20.
-- Android Auto sound (experimental): the Assistant's voice, during a microphone session and its answer, plays on the car's speech output (`tts`, route `0x319`) as BMW's CarPlay plays Siri, instead of as a navigation prompt; never during a call, given back after the answer, and on the prompts' route as before when the car refuses it. Tested on PC only.
-- Android Auto sound (experimental): with the box ticked, the service log says what the steering wheel's track buttons send, a few lines each per start: their statuses, an error the car gives to the read, the wheel's other functions, and why a press was not sent to the phone. A car where they skip nothing then tells why ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). Tested on PC only.
+- Android Auto sound (experimental): the Assistant's voice, during a microphone session and its answer, plays on the car's speech output (`tts`, route `0x319`) as BMW's CarPlay plays Siri, instead of as a navigation prompt; never during a call, given back after the answer, and on the prompts' route as before when the car refuses it. Tried in a G20.
+- Android Auto sound (experimental): with the box ticked, the service log says what the steering wheel's track buttons send, a few lines each per start: their statuses, an error the car gives to the read, the wheel's other functions, and why a press was not sent to the phone. A car where they skip nothing then tells why ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). Tried in a G20.
 
 ### Removed
 
@@ -1004,7 +1018,20 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v0.13.0-rc.10...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.0.0
+[0.13.0-rc.23]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.23
+[0.13.0-rc.22]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.22
+[0.13.0-rc.20]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.20
+[0.13.0-rc.19]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.19
+[0.13.0-rc.18]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.18
+[0.13.0-rc.17]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.17
+[0.13.0-rc.16]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.16
+[0.13.0-rc.15]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.15
+[0.13.0-rc.14]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.14
+[0.13.0-rc.13]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.13
+[0.13.0-rc.12]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.12
+[0.13.0-rc.11]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.11
 [0.13.0-rc.10]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.10
 [0.13.0-rc.9]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.9
 [0.13.0-rc.8]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.8
