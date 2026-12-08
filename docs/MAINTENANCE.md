@@ -674,3 +674,14 @@ ls -la /opt/aa /opt/hmi/data/ro/Plugins/EntryAad /var/local/data/AA
 grep -c libEntryAad /proc/$(pidof HmiMain3D)/maps   # plus de 0 : l'iDrive a chargé l'appli
 pidof aa-supervisor entry-aad                           # Android Auto en marche
 ```
+
+## EntryNav2 Store release assets
+
+When publishing a signed release, attach `entrynav2-store.json` and `entrynav2-store.json.sig` from the same
+packaging run alongside the tar and its checksum. The signature covers the exact JSON bytes, using the same
+RSA/SHA-256 scheme and project keys as the signed update list. Unsigned local builds omit both assets.
+
+A store client must verify the metadata with an independently trusted project key, match the declared repository
+and version to the selected release, then check the size limits and SHA-256 of the named asset before handing
+the original archive to a compatible installer. The target identifies the head unit family and architecture.
+The project's compatibility checks and verification of the signed update list still apply.

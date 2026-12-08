@@ -93,6 +93,9 @@ désactive l'appli si l'iDrive plante plusieurs fois de suite après l'avoir cha
 4. **Démarrer** : sur l'iDrive, *Media*, *Android Auto*, *Démarrer*, puis accepter la voiture sur le téléphone.
 5. **Mettre à jour ensuite par clé USB** : y copier la nouvelle archive, puis *Mettre à jour par clé USB* dans le menu.
 
+**Intégration EntryNav2 Store (en développement).** La création d’une version signée produit aussi un manifeste
+pour le store. L’installation depuis le store nécessite un client compatible. En attendant, suivez les étapes ci-dessus.
+
 ## État du projet
 
 | | |

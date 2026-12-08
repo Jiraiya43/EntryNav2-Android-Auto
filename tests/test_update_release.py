@@ -10,9 +10,11 @@ platform/update_key.hpp reads as a DER key.
 Usage: test_update_release.py <tests/test-update-package>
 """
 
+import json
 import subprocess
 import sys
 import tempfile
+from hashlib import sha256
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +65,18 @@ def main() -> int:
         package_release.write_archive(archive, f"entrynav2-android-auto-{VERSION}", content, 1763856000)
         run = subprocess.run([str(reader), "--verify", str(archive), str(public)], capture_output=True, text=True)
         assert run.returncode == 0 and f"version {VERSION}, 7 files" in run.stdout, run.stdout + run.stderr
+
+        metadata = package_release.store_manifest(VERSION, archive, sha256(archive.read_bytes()).hexdigest())
+        record = json.loads(metadata)
+        assert record["version"] == VERSION and record["schema"] == 1
+        asset = work / record["package"]["asset"]
+        assert asset == archive and sha256(asset.read_bytes()).hexdigest() == record["package"]["sha256"]
+        signature = work / "entrynav2-store.json.sig"
+        signature.write_bytes(package_release.sign(metadata, key, trusted))
+        verify = ["openssl", "dgst", "-sha256", "-verify", str(work / "public.pem"), "-signature", str(signature)]
+        (work / "public.pem").write_bytes(package_release.pem(trusted[0]))
+        assert subprocess.run(verify, input=metadata, capture_output=True).returncode == 0
+        assert subprocess.run(verify, input=metadata + b" ", capture_output=True).returncode != 0
 
         # The same archive under a key the reader was not given: refused.
         other = work / "other.der"

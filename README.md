@@ -92,6 +92,9 @@ switches the app off if iDrive crashes several times in a row after loading it.
 4. **Start**: on iDrive, *Media*, *Android Auto*, *Start Android Auto*, then accept the car on the phone.
 5. **Update later from a USB stick**: copy the new archive onto it, then *Update from USB stick* in the menu.
 
+**EntryNav2 Store integration (in development).** Signed builds also produce a release manifest for the store.
+Installation from the store requires a compatible store client. For now, use the installation steps above.
+
 ## Status
 
 | | |

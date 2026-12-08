@@ -139,6 +139,20 @@ def write_archive(archive: Path, top: str, files: dict, epoch: int) -> str:
     return sha256(payload.getvalue()).hexdigest()
 
 
+def store_manifest(version: str, archive: Path, digest: str) -> bytes:
+    """Release discovery metadata. The archive still carries its own checked UPDATE list."""
+    record = {
+        "schema": 1,
+        "id": "entrynav2-android-auto",
+        "name": "Android Auto",
+        "repository": "Jiraiya43/EntryNav2-Android-Auto",
+        "version": version,
+        "target": {"head_unit": "EntryNav2", "architecture": "armhf"},
+        "package": {"format": "entrynav2-android-auto-update-v1", "asset": archive.name, "sha256": digest},
+    }
+    return (json.dumps(record, indent=2, sort_keys=True) + "\n").encode()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the release archive.")
     choice = parser.add_mutually_exclusive_group()
@@ -155,8 +169,18 @@ def main() -> None:
     )
     archive = ROOT / f"artifacts/{top}-armhf.tar"
     archive.parent.mkdir(exist_ok=True)
+    manifest = archive.parent / "entrynav2-store.json"
+    signature = archive.parent / "entrynav2-store.json.sig"
+    # A failed or unsigned rebuild must not leave metadata advertising an older build.
+    manifest.unlink(missing_ok=True)
+    signature.unlink(missing_ok=True)
     digest = write_archive(archive, top, release_files(version, key), epoch)
     (archive.parent / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+    if key is not None:
+        metadata = store_manifest(version, archive, digest)
+        signature.write_bytes(sign(metadata, key))
+        manifest.write_bytes(metadata)
+        print(f"Attach {manifest.name} and {signature.name} alongside {archive.name} in the GitHub release.")
     print(f"{archive}\nsha256 {digest}")
     print("signed by the project's key: installs from a USB stick" if key else "UNSIGNED: installs by SSH only")
 
