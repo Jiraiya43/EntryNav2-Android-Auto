@@ -84,6 +84,34 @@ struct Run {
     }
 };
 
+void temporaryVersionFailure(int reply) {
+    fake::Bus bus;
+    fake::Phone phone;
+    phone.probeFailures = 3;
+    phone.probeFailureResult = reply;
+    g_phones.assign(1, &phone);
+    phone.plug(bus, "1-1");
+    Run run(bus);
+    CHECK(run.handed(1));
+    CHECK(phone.count(&fake::Phone::protocolAsked) == 4 && phone.count(&fake::Phone::started) == 1);
+    run.end();
+}
+
+void versionRetriesAreBounded(int reply) {
+    fake::Bus bus;
+    fake::Phone phone;
+    phone.probeFailures = 100;
+    phone.probeFailureResult = reply;
+    g_phones.assign(1, &phone);
+    phone.plug(bus, "1-1");
+    Run run(bus);
+    CHECK(fake::within(2000, [&]() { return phone.count(&fake::Phone::protocolAsked) == 4; }));
+    run.waitTurns(2);
+    CHECK(phone.count(&fake::Phone::protocolAsked) == 4 && phone.count(&fake::Phone::started) == 0);
+    CHECK(phone.count(&fake::Phone::resets) == 0 && run.host.handed == 0);
+    run.end();
+}
+
 void phonePluggedIn() {
     fake::Bus bus;
     fake::Phone phone;
@@ -277,6 +305,11 @@ int main() {
     CHECK(sink >= 0 && console >= 0 && dup2(sink, 1) >= 0);
     phonePluggedIn();
     staleAccessory();
+    temporaryVersionFailure(-ETIMEDOUT);
+    temporaryVersionFailure(0);
+    temporaryVersionFailure(1);
+    versionRetriesAreBounded(-ETIMEDOUT);
+    versionRetriesAreBounded(1);
     otherDevices();
     onePortOnly();
     heldInterface();

@@ -38,7 +38,7 @@ The file is read at each start of Android Auto and holds until it stops.
    never receive anything.
 3. It asks it to switch to accessory mode, the mode Android Auto uses over a cable
    ([AOA protocol](https://source.android.com/docs/core/interaction/accessories/aoa): requests 51, 52 and 53). A
-   device that does not answer the first one is not asked again.
+   device that rejects the first request is left alone; a timeout or incomplete reply is retried up to three times.
 4. The phone comes back as an accessory on the same socket: the service takes its interface and runs the Android Auto
    session through it, the same as over wireless. A phone that accepts the request without ever coming back as an
    accessory is asked five times at most, then left alone until it is plugged in again.

@@ -153,6 +153,8 @@ struct Phone {
     bool unplugged;  // the device left: transfers never come back
     bool stuckOut;   // takes no data
     bool staysPut;   // takes the request to start as an accessory, and never becomes one
+    unsigned probeFailures, protocolVersion;
+    int probeFailureResult;
     unsigned opens, protocolAsked, started, resets, claims, releases;
     std::vector<std::string> strings;
     std::deque<std::vector<uint8_t>> toCar;     // what the phone sends, one transfer each
@@ -170,6 +172,9 @@ struct Phone {
           unplugged(false),
           stuckOut(false),
           staysPut(false),
+          probeFailures(0),
+          protocolVersion(2),
+          probeFailureResult(-ETIMEDOUT),
           opens(0),
           protocolAsked(0),
           started(0),
@@ -234,8 +239,12 @@ public:
             if (!phone_.android || type != 0xc0 || size != 2) {
                 return -EPIPE;
             }
-            data[0] = 2;
-            data[1] = 0;
+            if (phone_.probeFailures) {
+                --phone_.probeFailures;
+                return phone_.probeFailureResult;
+            }
+            data[0] = phone_.protocolVersion & 0xff;
+            data[1] = phone_.protocolVersion >> 8;
             return 2;
         }
         if (request == 52) {
