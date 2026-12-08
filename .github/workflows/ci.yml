@@ -38,6 +38,7 @@ jobs:
           git config --global --add safe.directory "$PWD"
           make verify_core verify_repo
           python3 -m unittest discover -s tests -p test_verify_repo.py
+          python3 -m unittest discover -s tests -p test_toolchain.py
       - name: Restore PC compiler cache
         id: host-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

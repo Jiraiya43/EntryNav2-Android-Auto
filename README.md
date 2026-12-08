@@ -247,6 +247,10 @@ You need Linux or WSL with Docker, and for the ARM build **a copy of the car's s
 (`HU_ROOTFS` to change it). That copy holds BMW files: it never goes into git. Without it, the PC tests still run, as
 in CI.
 
+The wrapper checks for the firmware's ARM loader before starting a firmware build. Rootful Docker uses your UID/GID;
+rootless Docker uses container root, which maps to the unprivileged user running the daemon. SDK builds do not need
+a firmware directory.
+
 ```sh
 make check                                              # style, content checks, PC tests: what CI runs
 docker build -t entrynav2-tc:4.7 toolchain              # once: GCC 4.7 for ARMv7 hard-float
