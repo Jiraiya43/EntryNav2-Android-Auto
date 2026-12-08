@@ -1,10 +1,7 @@
 # Installation
 
-English · [Français](INSTALLATION.fr.md)
-
 > [!NOTE]
-> The menu entries are given as iDrive shows them in English. A French translation is in
-> [INSTALLATION.fr.md](INSTALLATION.fr.md), with the same commands (a test checks it).
+> The menu entries are given as iDrive shows them in English.
 
 Installation is done by hand, over SSH, in a few commands. Nothing is replaced: two folders are added to the head
 unit's system, which is writable only while they are copied. Every step was rehearsed with the car's BusyBox.

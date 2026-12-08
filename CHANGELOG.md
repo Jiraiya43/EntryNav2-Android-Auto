@@ -2,7 +2,8 @@
 
 > [!NOTE]
 > Up to 0.13.0-rc.19 the project was documented in French, and this changelog was a translation. The French
-> changelog, no longer updated, is in [CHANGELOG.fr.md](CHANGELOG.fr.md).
+> changelog, no longer updated, is in the
+> [1.0.0 sources](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.0.0/CHANGELOG.fr.md).
 
 All notable changes to this project. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [SemVer](https://semver.org/).
@@ -11,6 +12,12 @@ Each version states whether it was **tried in a car** or only **tested on a PC**
 QEMU with the car's libraries).
 
 ## [Unreleased]
+
+### Changed
+
+- The documentation is in English only: the French README, installation guide and changelog are removed, with
+  the pages that only pointed to them (`CHANGELOG.en.md`, `docs/COMPATIBILITE.md`, `docs/INSTALLATION.en.md`).
+  They stay in the 1.0.0 sources.
 
 ## [1.0.0] - 2026-12-08 · car
 

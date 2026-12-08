@@ -671,6 +671,6 @@ LD_LIBRARY_PATH=/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib /opt/aa/aa-supervisor 
 
 ```sh
 ls -la /opt/aa /opt/hmi/data/ro/Plugins/EntryAad /var/local/data/AA
-grep -c libEntryAad /proc/$(pidof HmiMain3D)/maps   # plus de 0 : l'iDrive a chargé l'appli
-pidof aa-supervisor entry-aad                           # Android Auto en marche
+grep -c libEntryAad /proc/$(pidof HmiMain3D)/maps   # more than 0: iDrive loaded the app
+pidof aa-supervisor entry-aad                           # Android Auto running
 ```

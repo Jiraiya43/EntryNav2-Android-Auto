@@ -24,8 +24,8 @@ The box creates or removes the file `/var/local/data/AA/usb`. Over SSH on the un
 same as:
 
 ```sh
-touch /var/local/data/AA/usb   # câble USB
-rm /var/local/data/AA/usb      # sans-fil
+touch /var/local/data/AA/usb   # USB cable
+rm /var/local/data/AA/usb      # wireless
 ```
 
 The file is read at each start of Android Auto and holds until it stops.
@@ -55,8 +55,8 @@ If another device of the car were ever asked by mistake, write the name of the o
 name is read with the phone plugged in:
 
 ```sh
-grep -l . /sys/bus/usb/devices/*/product 2>/dev/null   # une ligne par appareil : .../3-1/product
-cat /sys/bus/usb/devices/3-1/product                    # le nom du téléphone
+grep -l . /sys/bus/usb/devices/*/product 2>/dev/null   # one line per device: .../3-1/product
+cat /sys/bus/usb/devices/3-1/product                    # the phone's name
 echo 3-1 > /var/local/data/AA/usb
 ```
 

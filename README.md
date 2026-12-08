@@ -12,8 +12,6 @@ No dongle, no BMW file replaced, and updates from a USB stick.
 [![Downloads](https://img.shields.io/github/downloads/Jiraiya43/EntryNav2-Android-Auto/total?color=success)](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
 
-English · [Français](README.fr.md)
-
 [Quick start](#quick-start) · [Compatible cars](#compatible-cars) · [Installation guide](docs/INSTALLATION.md) ·
 [FAQ](#faq) · [Changelog](CHANGELOG.md)
 
@@ -135,7 +133,7 @@ the most.
 ## Installing
 
 Installation is a short manual procedure over SSH, described step by step in
-[docs/INSTALLATION.md](docs/INSTALLATION.md) ([French](docs/INSTALLATION.fr.md)):
+[docs/INSTALLATION.md](docs/INSTALLATION.md):
 
 1. Download `entrynav2-android-auto-<version>-armhf.tar` from [Releases](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases) and check
    its SHA-256.

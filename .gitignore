@@ -7,15 +7,12 @@
 !/.githooks/
 !/.github/
 !/.gitignore
-!/CHANGELOG.en.md
-!/CHANGELOG.fr.md
 !/CHANGELOG.md
 !/CODE_OF_CONDUCT.md
 !/CONTRIBUTING.md
 !/LICENSE.md
 !/Makefile
 !/README.md
-!/README.fr.md
 !/ROADMAP.md
 !/SECURITY.md
 !/VERSION

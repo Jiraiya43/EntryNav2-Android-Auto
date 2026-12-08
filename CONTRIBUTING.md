@@ -10,9 +10,7 @@ Thanks for your interest! The most useful, in this order:
    easiest to review and to try in a car.
 
 The project is in English: code, comments, logs, documentation, commit messages and pull request titles. The iDrive
-menu texts exist in every language the app supports (`hmiapp/make_db.py`). [README.fr.md](README.fr.md) and
-[docs/INSTALLATION.fr.md](docs/INSTALLATION.fr.md) are French translations; [CHANGELOG.fr.md](CHANGELOG.fr.md) is the
-French changelog up to 0.13.0-rc.19, no longer updated.
+menu texts exist in every language the app supports (`hmiapp/make_db.py`).
 
 ## Never in git
 
@@ -101,8 +99,7 @@ One tag per module in the logs (`[Video]`, `[KombiNav]`…). Every source file s
 
 1. `make check`, the ARM build, `tests/run_qemu.py`, `make verify_binary verify_wireless`.
 2. Update `VERSION`, `CHANGELOG.md` (the version's section, date, "PC" or "car") and the version in the commands of
-   `docs/INSTALLATION.md` and `docs/INSTALLATION.fr.md`: `tests/test_docs.py` checks that both guides have the same
-   commands.
+   `docs/INSTALLATION.md`.
 3. `python3 tools/package_release.py`: `artifacts/entrynav2-android-auto-X.Y.Z-armhf.tar` and its `.sha256`, with its
    `UPDATE` list signed by the project's key (`.secrets/update-signing-key.pem`, held by the maintainer only) for the
    USB stick update. Without that key, `--unsigned` makes an archive that installs over SSH only.
