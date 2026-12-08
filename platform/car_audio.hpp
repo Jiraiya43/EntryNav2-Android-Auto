@@ -10,8 +10,8 @@
 // refusal). Those requests go through the iDrive controller reader's vMOST connection (VmostPeer, as the F-series
 // cluster's fields): with the box unticked, or without that reader, nothing of this runs.
 //
-// The media output plays at the rate the phone's start names among those the discovery offers (aa::kMediaRates: the
-// car's own 44.1 kHz first, then 48 kHz): a configuration not offered is not played.
+// The media output plays the phone's music at 48 kHz, the one configuration the discovery offers (aa::kMediaRate; the
+// plug converts it to the car's 44.1 kHz): a start that names another is not played.
 //
 // The phone's music is acked as the media output plays it (takenQuery, core/played_acks.hpp): the phone keeps a lead
 // and its window of messages ahead of the car's clock instead of running on its own, in bytes of the output's format,
@@ -49,8 +49,8 @@ namespace evo {
 const char kMediaPcm[] = "entertainment";   // plug on the DSP's channels 0 and 1
 const char kGuidancePcm[] = "carplay_alt";  // plug on its channel 6, mono
 const char kVoicePcm[] = "tts";             // plug on its channel 5, mono: Siri's, under 0x319
-// The phone's formats, as the discovery offers them: media aa::kMediaRates (configuration 0 44.1 kHz, 1 48 kHz)
-// stereo, guidance the template's configurations 0 (16 kHz) and 1 (48 kHz), mono. s16le.
+// The phone's formats, as the discovery template offers them: media aa::kMediaRate (48 kHz) stereo, guidance its
+// configurations 0 (16 kHz) and 1 (48 kHz), mono. s16le.
 const unsigned kMediaChannels = 2;
 const unsigned kGuidanceRates[] = {16000, 48000};
 // What may wait before its route is granted or the output plays: a second of music, 4 s of prompt (older sound is

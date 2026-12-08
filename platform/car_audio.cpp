@@ -61,9 +61,10 @@ unsigned guidanceRate(uint32_t config) {
     return kGuidanceRates[config < n ? config : 0];
 }
 
-// The music's rate, as the configuration the phone's start names; 0 for one the discovery did not offer.
+// The music's rate, as the configuration the phone's start names: the template's only one (0) is 48 kHz; 0 for one the
+// discovery did not offer.
 unsigned mediaRate(uint32_t config) {
-    return config < aa::kMediaRateCount ? aa::kMediaRates[config] : 0;
+    return config == 0 ? aa::kMediaRate : 0;
 }
 
 }  // namespace
@@ -84,7 +85,7 @@ CarAudio::CarAudio()
       refusalLogged_(false),
       sessionRefusalLogged_(false),
       details_(false),
-      mediaRate_(aa::kMediaRates[0]),
+      mediaRate_(aa::kMediaRate),
       guidanceRate_(kGuidanceRates[0]),
       mediaWasOpen_(false),
       guidanceWasOpen_(false),

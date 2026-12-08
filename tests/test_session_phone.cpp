@@ -1977,12 +1977,12 @@ std::string phoneSound() {
         audioTypeOf(channels, types, 8) != 1) {
         return "with the car's yes: channel 9 missing or the prompts not GUIDANCE: " + description[2];
     }
-    // The music offers the car's 44.1 kHz first (the configuration a phone's start names 0), then 48 kHz.
+    // The music offers one configuration, 48 kHz: a phone offered 44.1 kHz first closed every session before setting
+    // its sound up.
     std::vector<unsigned> rates;
     if (!declared(description[2], channels, types, nullptr, &rates) ||
-        rates != std::vector<unsigned>(aa::kMediaRates, aa::kMediaRates + aa::kMediaRateCount) || rates[0] != 44100 ||
-        rates[1] != 48000) {
-        return "with the car's yes: the music does not offer 44.1 kHz, then 48 kHz: " + description[2];
+        rates != std::vector<unsigned>(1, aa::kMediaRate) || aa::kMediaRate != 48000) {
+        return "with the car's yes: the music does not offer 48 kHz alone: " + description[2];
     }
     if (!declared(description[0], channels, types, nullptr, &rates) || !rates.empty()) {
         return "without the box: a music sink offered";

@@ -21,8 +21,6 @@ const uint32_t kChannelIdField = 1;      // in a service
 const uint32_t kMediaSinkField = 3;      // in a service
 const uint32_t kInputSourceField = 4;    // in a service
 const uint32_t kAudioTypeField = 2;      // in a media sink
-const uint32_t kAudioConfigField = 3;    // in a media sink: one per configuration offered, in order
-const uint32_t kSampleRateField = 1;     // in an audio config, then its bits and its channels
 const uint32_t kVideoConfigField = 4;    // in a media sink
 const uint32_t kResolutionField = 1;     // in a video config: the canvas, 1 800x480, 2 1280x720, 3 1920x1080
 const uint32_t kWidthMarginField = 3;    // in a video config, with kHeightMarginField
@@ -345,44 +343,6 @@ int removeMediaChannel(std::vector<uint8_t>& sdr) {
     return removed;
 }
 
-bool offerMediaRates(std::vector<uint8_t>& sdr) {
-    bool changed = false;
-    const bool ok = rewriteChannel(
-        sdr, channel::kMediaAudio,
-        [&](const pb::Field& part, Bytes& to) -> bool {
-            if (!pb::isMessage(part, kMediaSinkField)) {
-                return false;
-            }
-            // The template's configurations dropped, its first kept as the model of those written after the rest.
-            Bytes sink, model;
-            if (!pb::rewriteMessage(part.data, part.size, sink,
-                                    [&](const pb::Field& field, Bytes&) -> bool {
-                                        if (!pb::isMessage(field, kAudioConfigField)) {
-                                            return false;
-                                        }
-                                        if (model.empty()) {
-                                            model.assign(field.data, field.data + field.size);
-                                        }
-                                        return true;
-                                    }) ||
-                model.empty()) {
-                return false;
-            }
-            for (size_t i = 0; i < kMediaRateCount; ++i) {
-                Bytes config;
-                pb::appendUint(config, kSampleRateField, kMediaRates[i]);
-                pb::rewriteMessage(model.data(), model.size(), config, [](const pb::Field& field, Bytes&) -> bool {
-                    return field.number == kSampleRateField;
-                });
-                pb::appendMessage(sink, kAudioConfigField, config);
-            }
-            pb::appendMessage(to, part.number, sink);
-            return true;
-        },
-        changed);
-    return ok && changed;
-}
-
 // In place: GUIDANCE (1) and SYSTEM_AUDIO (2) are both one-byte values.
 int retypeGuidanceSink(std::vector<uint8_t>& sdr) {
     int changed = 0;
@@ -451,14 +411,8 @@ std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLe
     tuneMainDisplay(sdr, display);
     declareTouchscreen(sdr, display);
     if (audioOverAa) {
-        // Where the media goes, as removeMediaChannel says it for Bluetooth, and the rates offered.
-        static_assert(kMediaRateCount == 2, "the line names both rates");
-        if (offerMediaRates(sdr)) {
-            printf("[SDR] kept channel %u (media over Android Auto, %u Hz offered, then %u Hz)\n", channel::kMediaAudio,
-                   kMediaRates[0], kMediaRates[1]);
-        } else {
-            printf("[SDR] kept channel %u (media over Android Auto, the template's rate)\n", channel::kMediaAudio);
-        }
+        // The line that says where the media goes, as removeMediaChannel prints it for Bluetooth.
+        printf("[SDR] kept channel %u (media over Android Auto)\n", channel::kMediaAudio);
     } else {
         removeMediaChannel(sdr);
     }

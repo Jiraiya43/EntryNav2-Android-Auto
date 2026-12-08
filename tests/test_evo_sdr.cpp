@@ -537,28 +537,22 @@ int main() {
           sub(guidanceService, 3, sink) && value(sink, 2) == 2);
     CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, nullptr, false) == unversioned);
-    // Its music offers 44.1 kHz first (configuration 0: the car's DSP rate), then the template's own 48 kHz
-    // configuration (1), byte for byte; codec and type as the template's. The prompts keep the template's two, and
-    // every other channel is the one described without the box.
+    // Its music is the template's own media service, byte for byte: one configuration, 48 kHz 16-bit stereo
+    // (aa::kMediaRate). A phone offered 44.1 kHz first closed every session before setting its sound up. The prompts
+    // keep the template's two, and every other channel is the one described without the box.
     std::vector<uint8_t> templateService, templateSink;
     CHECK(service(orig, 9, templateService) && sub(templateService, 3, templateSink));
     CHECK(service(overAa, 9, mediaService) && sub(mediaService, 3, sink));
-    std::vector<std::vector<uint8_t>> offered, templateOffered;
+    CHECK(mediaService == templateService);
+    std::vector<std::vector<uint8_t>> offered;
     for (const F& f : fields(sink)) {
         if (f.num == 3 && f.wt == 2) {
             offered.push_back(f.raw);
         }
     }
-    for (const F& f : fields(templateSink)) {
-        if (f.num == 3 && f.wt == 2) {
-            templateOffered.push_back(f.raw);
-        }
-    }
-    CHECK(aa::kMediaRateCount == 2 && offered.size() == 2 && templateOffered.size() == 1);
-    CHECK(value(fields(offered[0])[0].body, 1) == 44100 && value(fields(offered[0])[0].body, 2) == 16 &&
-          value(fields(offered[0])[0].body, 3) == 2);
-    CHECK(offered[1] == templateOffered[0] && value(fields(offered[1])[0].body, 1) == 48000);
-    CHECK(value(sink, 1) == value(templateSink, 1) && value(sink, 2) == 3);
+    CHECK(offered.size() == 1 && value(fields(offered[0])[0].body, 1) == aa::kMediaRate && aa::kMediaRate == 48000 &&
+          value(fields(offered[0])[0].body, 2) == 16 && value(fields(offered[0])[0].body, 3) == 2);
+    CHECK(value(sink, 1) == 1 && value(sink, 2) == 3);
     std::vector<uint8_t> templateGuidance;
     CHECK(service(orig, 8, templateGuidance) && service(overAa, 8, guidanceService) &&
           guidanceService == templateGuidance);
@@ -569,10 +563,8 @@ int main() {
     for (std::map<uint64_t, std::vector<uint8_t>>::const_iterator it = without.begin(); it != without.end(); ++it) {
         CHECK(it->first == 8 || with[it->first] == it->second);
     }
-    std::vector<uint8_t> noMedia = unversioned;
-    CHECK(!aa::offerMediaRates(noMedia) && noMedia == unversioned);  // without channel 9: nothing to offer
     puts("PASS sound through Android Auto: channel 9 kept and the prompts as GUIDANCE only when the car takes them");
-    puts("PASS sound through Android Auto: the music offers 44.1 kHz first, then the template's 48 kHz byte for byte");
+    puts("PASS sound through Android Auto: the music is the template's one 48 kHz configuration, byte for byte");
     // The fuel the car says it runs on (its engine type, platform/car_vehicle.hpp): told to the phone, one fuel and no
     // connector, unless the vehicle file says "fuel="; not known, the very bytes of before.
     CHECK(static_cast<int>(aa::FuelType::kElectric) == 10);  // the template's FUEL_TYPE_ELECTRIC

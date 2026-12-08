@@ -161,11 +161,10 @@ const uint32_t kInactive = 2;
 // with s16le PCM (its timestamp removed), kStop with nothing.
 enum class AudioEvent { kStart, kData, kStop };
 
-// Sound through Android Auto: the rates the media sink (channel 9) offers, s16le stereo, by the index a start names
-// (core/sdr_builder.cpp, offerMediaRates): 44.1 kHz first, the car's DSP rate and BMW's CarPlay's, then the
-// template's 48 kHz for a phone that does not take it.
-const uint32_t kMediaRates[] = {44100, 48000};
-const size_t kMediaRateCount = sizeof(kMediaRates) / sizeof(kMediaRates[0]);
+// Sound through Android Auto: the music's rate, the one configuration (index 0) of the template's media sink (channel
+// 9), s16le stereo. The phone takes no other: offered 44.1 kHz first, a phone closed every session before setting its
+// sound up.
+const uint32_t kMediaRate = 48000;
 
 // Video message bodies: the codec configuration follows the id; data follows the id and an 8-byte timestamp.
 const size_t kMessageIdSize = 2;
