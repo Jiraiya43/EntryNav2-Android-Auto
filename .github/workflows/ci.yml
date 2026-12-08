@@ -102,7 +102,7 @@ jobs:
           /usr/bin/python3 -m unittest discover -s tests -p 'test_sdk*.py'
 
   cpp-analysis:
-    name: Advisory C++ analysis
+    name: C++ static analysis
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -117,6 +117,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang clang-tidy clang-tools cppcheck g++-arm-linux-gnueabihf jq
       - name: Prepare ARM compilation database
+        id: arm-inputs
         run: |
           docker build -t entrynav2-tc:4.7 toolchain
           docker run --rm --network none entrynav2-tc:4.7 tar -C /opt -cf - hdr-armhf | tar -xf - -C "$RUNNER_TEMP"
@@ -125,14 +126,22 @@ jobs:
             jq -Ren --arg directory "$PWD" \
               '[inputs | capture("^(?<command>clang\\+\\+ .* -c (?<file>[^ ]+) -o [^ ]+)$") |
                 .directory = $directory] | select(length > 0)' > "$RUNNER_TEMP/compile_commands.json"
+          git ls-files 'core/*.cpp' 'platform/*.cpp' 'hmiapp/*.cpp' 'tools/*.cpp' | sort > "$RUNNER_TEMP/arm-sources"
+          jq -r '.[].file' "$RUNNER_TEMP/compile_commands.json" | sort | diff -u "$RUNNER_TEMP/arm-sources" -
       - name: cppcheck
+        if: ${{ !cancelled() && steps.arm-inputs.outcome == 'success' }}
         run: |
-          cppcheck --project="$RUNNER_TEMP/compile_commands.json" --platform=unix32 --library=posix \
+          check_cppcheck() {
+            cppcheck --template='{severity}: {file}:{line}:{column}: {message} [{id}]' "$@" 2>&1 |
+              awk '{ print } /^(error|internal): / { failed = 1 } END { exit failed }'
+          }
+          check_cppcheck --project="$RUNNER_TEMP/compile_commands.json" --platform=unix32 --library=posix \
             --enable=warning,portability -j"$(nproc)"
       - name: clang-tidy
+        if: ${{ !cancelled() && steps.arm-inputs.outcome == 'success' }}
         run: |
           checks='-*,clang-analyzer-*,bugprone-sizeof-expression,bugprone-suspicious-memset-usage'
           checks+=',bugprone-too-small-loop-variable,bugprone-use-after-move,bugprone-misplaced-widening-cast'
           run-clang-tidy -p "$RUNNER_TEMP" -j "$(nproc)" -checks="$checks" \
-            -header-filter='/(core|platform|hmiapp|tools)/'
+            -warnings-as-errors='clang-analyzer-*' -header-filter='/(core|platform|hmiapp|tools)/'
 
