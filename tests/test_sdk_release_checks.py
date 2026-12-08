@@ -13,8 +13,8 @@ from pathlib import Path
 from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import verify_wireless  # noqa: E402
 import package_release  # noqa: E402
+import verify_wireless  # noqa: E402
 
 
 class ReleasePluginCheckTest(unittest.TestCase):
@@ -70,18 +70,22 @@ class ReleasePluginCheckTest(unittest.TestCase):
     def test_rebuilt_plugin_is_rejected_by_packaging(self):
         self.validate()
         self.plugin.write_bytes(b"rebuilt plugin")
-        with patch.object(package_release, "ROOT", self.root):
-            with self.assertRaisesRegex(SystemExit, "hmiapp/libEntryAad.so differs"):
-                package_release.validated_binaries()
+        with (
+            patch.object(package_release, "ROOT", self.root),
+            self.assertRaisesRegex(SystemExit, "hmiapp/libEntryAad.so differs"),
+        ):
+            package_release.validated_binaries()
 
     def test_report_without_plugin_fingerprint_is_rejected(self):
         self.validate()
         report = json.loads(self.report.read_text())
         del report["binaries"]["hmiapp/libEntryAad.so"]
         self.report.write_text(json.dumps(report))
-        with patch.object(package_release, "ROOT", self.root):
-            with self.assertRaisesRegex(SystemExit, "hmiapp/libEntryAad.so differs"):
-                package_release.validated_binaries()
+        with (
+            patch.object(package_release, "ROOT", self.root),
+            self.assertRaisesRegex(SystemExit, "hmiapp/libEntryAad.so differs"),
+        ):
+            package_release.validated_binaries()
 
 
 if __name__ == "__main__":
