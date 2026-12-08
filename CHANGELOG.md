@@ -19,6 +19,7 @@ QEMU with the car's libraries).
 
 ### Changed
 
+- Android Auto sound (experimental): the phone's music, which it sends at 48 kHz only, is converted to the car's 44.1 kHz by the service, with a polyphase filter, instead of the car's own linear interpolation, and written at 44.1 kHz as BMW's CarPlay writes its music. Flat to 20 kHz, and what would fold back into the music 85 dB down: a 10 kHz tone comes out 90 dB clean instead of 22 dB ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). Tried in a G20.
 - Android Auto sound (experimental): the Assistant's voice, during a microphone session and its answer, plays on the car's speech output (`tts`, route `0x319`) as BMW's CarPlay plays Siri, instead of as a navigation prompt; never during a call, given back after the answer, and on the prompts' route as before when the car refuses it. Tested on PC only.
 - Android Auto sound (experimental): with the box ticked, the service log says what the steering wheel's track buttons send, a few lines each per start: their statuses, an error the car gives to the read, the wheel's other functions, and why a press was not sent to the phone. A car where they skip nothing then tells why ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). Tested on PC only.
 

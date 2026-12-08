@@ -222,6 +222,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_audio.cpp platform/car_audio.cpp platform/evo_audio_out.cpp -ldl \
 	    -o tests/test-car-audio
 	./tests/test-car-audio $(CURDIR)/tests/fake-libasound.so
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_rate_converter.cpp -o tests/test-rate-converter
+	./tests/test-rate-converter
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_spawn_attr.cpp -o tests/test-spawn-attr
 	./tests/test-spawn-attr
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_popup_peek.cpp -o tests/test-popup-peek
@@ -498,6 +500,7 @@ tests/fake-libasound-arm.so: tests/fake_libasound.c
 test-audio-arm-build: tests/fake-libasound-arm.so
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_audio_routes.cpp -o tests/test-audio-routes-arm $(LDSHLIB)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_played_acks.cpp -o tests/test-played-acks-arm $(LDSHLIB)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_rate_converter.cpp -o tests/test-rate-converter-arm $(LDSHLIB)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_audio.cpp platform/car_audio.cpp platform/evo_audio_out.cpp \
 	    -o tests/test-car-audio-arm $(LDSHLIB) -lpthread -ldl -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_mic.cpp platform/car_mic.cpp -o tests/test-car-mic-arm $(LDSHLIB) \

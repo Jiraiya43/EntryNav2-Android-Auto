@@ -10,8 +10,10 @@
 // refusal). Those requests go through the iDrive controller reader's vMOST connection (VmostPeer, as the F-series
 // cluster's fields): with the box unticked, or without that reader, nothing of this runs.
 //
-// The media output plays the phone's music at 48 kHz, the one configuration the discovery offers (aa::kMediaRate; the
-// plug converts it to the car's 44.1 kHz): a start that names another is not played.
+// The phone sends its music at 48 kHz, the one configuration the discovery offers (aa::kMediaRate): a start that names
+// another is not played. The car's DSP runs at 44.1 kHz: the service converts the music itself
+// (core/rate_converter.hpp) and the output opens at 44.1 kHz, as BMW's CarPlay writes its own, instead of leaving it
+// to the plug's linear interpolation.
 //
 // The phone's music is acked as the media output plays it (takenQuery, core/played_acks.hpp): the phone keeps a lead
 // and its window of messages ahead of the car's clock instead of running on its own, in bytes of the output's format,
@@ -36,11 +38,13 @@
 #include <stdint.h>
 
 #include <atomic>
+#include <vector>
 
 #include "aa_protocol.hpp"
 #include "audio_routes.hpp"
 #include "car_mic.hpp"
 #include "evo_audio_out.hpp"
+#include "rate_converter.hpp"
 #include "vmost_client.hpp"
 
 namespace evo {
@@ -53,6 +57,8 @@ const char kVoicePcm[] = "tts";             // plug on its channel 5, mono: Siri
 // configurations 0 (16 kHz) and 1 (48 kHz), mono. s16le.
 const unsigned kMediaChannels = 2;
 const unsigned kGuidanceRates[] = {16000, 48000};
+// The car's DSP rate: the media output's.
+const unsigned kCarRate = 44100;
 // What may wait before its route is granted or the output plays: a second of music, 4 s of prompt (older sound is
 // dropped rather than played late).
 const unsigned kMediaWaitMs = 1000, kGuidanceWaitMs = 4000;
@@ -137,7 +143,7 @@ private:
     const char* startRefusal_;
     std::atomic<bool> refusalLogged_, sessionRefusalLogged_;
     bool details_;                        // the maintenance profile
-    std::atomic<unsigned> mediaRate_;     // the music's rate, for the log
+    std::atomic<unsigned> mediaRate_;     // the music output's rate, for the log
     std::atomic<unsigned> guidanceRate_;  // the prompts' rate, for the log
     // The reader's thread only.
     bool mediaWasOpen_, guidanceWasOpen_;
@@ -145,9 +151,12 @@ private:
     bool shadowAsked_;            // the copy of the ConnectionMaster's messages was asked for
     bool shadowed_;               // and vmostd took it
     // The session's thread only.
-    bool mediaStream_;   // the phone's media stream is started
-    bool mediaAsked_;    // its route was asked for since, at its first sound
-    bool mediaUnknown_;  // its start named a configuration the discovery did not offer: not played
+    bool mediaStream_;                // the phone's media stream is started
+    bool mediaAsked_;                 // its route was asked for since, at its first sound
+    bool mediaUnknown_;               // its start named a configuration the discovery did not offer: not played
+    aa::RateConverter converter_;     // the music to the car's 44.1 kHz
+    std::vector<uint8_t> converted_;  // what it gave for the message of the moment
+    std::atomic<unsigned> clipped_;   // samples it clipped, for the log
 };
 
 }  // namespace evo

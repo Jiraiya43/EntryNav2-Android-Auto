@@ -22,6 +22,7 @@
 #include "evo_audio_out.hpp"
 #include "evo_log.hpp"
 #include "played_acks.hpp"
+#include "rate_converter.hpp"
 
 #define CHECK(c)                                                 \
     do {                                                         \
@@ -241,9 +242,11 @@ void checkPlayedCounts() {
         CHECK(taken == message.size());
     }
     {
-        // The service's music output keeps the lead, the phone's window and the message one more ack lets in.
+        // The service's music output keeps the lead, the phone's window and the message one more ack lets in, in
+        // bytes of the car's 44.1 kHz: 200 ms of the phone's 48 kHz are 8820 frames once converted.
         evo::CarAudio car;
         CHECK(!evo::CarAudio::takenQuery(aa::channel::kGuidanceAudio, &given, &taken, &perSecond, &car));  // at once
+        evo::CarAudio::onAudio(aa::channel::kMediaAudio, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
         const std::vector<uint8_t> message = pcm(200, 48000, 2);
         const unsigned whole = aa::PlayedAcks::kWindow + 1 + aa::PlayedAcks::kLeadMs / 200;
         for (unsigned i = 0; i < whole; ++i) {
@@ -251,30 +254,43 @@ void checkPlayedCounts() {
                                    &car);
         }
         CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
-        CHECK(given == whole * message.size() && taken == 0 && perSecond == kSecond);
+        CHECK(given == whole * 8820 * 4 && taken == 0 && perSecond == 44100 * 4);
     }
-    {
-        // A phone that sends a 10 ms message whenever its window allows, acked as AASession acks them, on an output
-        // that plays on the clock, for 2 s.
-        realtime("test-window");
-        evo::EvoAudioOut out("test-window", 1000);
+    // A phone that sends a 10 ms message whenever its window allows, acked as AASession acks them, on an output that
+    // plays on the clock, for 2 s; then the same music converted to 44.1 kHz before the output, as the service does,
+    // the counts and the acks in bytes of 44.1 kHz.
+    for (int converted = 0; converted < 2; ++converted) {
+        const char* const name = converted ? "test-window-44k" : "test-window";
+        const uint32_t second = converted ? 44100 * 4 : kSecond;
+        realtime(name);
+        evo::EvoAudioOut out(name, 1000);
         out.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
+        if (converted) {
+            out.format(44100, 2);
+        }
         CHECK(out.start());
         out.allow(true);
         aa::PlayedAcks acks;
+        aa::RateConverter converter(48000, 44100, 2);
         const std::vector<uint8_t> message = pcm(10, 48000, 2);
-        const size_t ahead = aa::PlayedAcks::leadBytes(kSecond) + aa::PlayedAcks::kWindow * message.size();
+        std::vector<uint8_t> piece;
+        const size_t ahead = aa::PlayedAcks::leadBytes(second) + aa::PlayedAcks::kWindow * message.size();
         size_t sent = 0, mostWaiting = 0;
         const uint32_t start = evo::monoMs();
         while (evo::monoMs() - start < 2000) {
             out.counts(given, taken, perSecond);
             acks.due(taken, aa::PlayedAcks::leadBytes(perSecond), evo::monoMs());
             while (acks.size() < aa::PlayedAcks::kWindow) {
-                out.push(message.data(), message.size());
+                piece = message;
+                if (converted) {
+                    piece.clear();
+                    converter.convert(message.data(), message.size(), piece);
+                }
+                out.push(piece.data(), piece.size());
                 out.counts(given, taken, perSecond);
                 acks.add(given, evo::monoMs());
                 acks.due(taken, aa::PlayedAcks::leadBytes(perSecond), evo::monoMs());
-                sent += message.size();
+                sent += piece.size();
             }
             mostWaiting = std::max(mostWaiting, static_cast<size_t>(given - taken));
             usleep(2000);
@@ -282,15 +298,17 @@ void checkPlayedCounts() {
         out.counts(given, taken, perSecond);
         const unsigned long long played = out.played();
         out.stop();
-        CHECK(count("test-window", kUnderruns) == 0);
+        CHECK(perSecond == second);
+        CHECK(count(name, kUnderruns) == 0);
         CHECK(taken - played <= 3840);  // nothing dropped: what left the queue was written, but the chunk in hand
         CHECK(mostWaiting <= ahead + message.size() && acks.forced() == 0);
-        CHECK(played >= kSecond * 3 / 2);                    // it played all along, after its start
-        CHECK(sent <= played + ahead + kSecond / 5 + 3840);  // held: what played, the lead, the window, ALSA's 200 ms
+        CHECK(played >= second * 3 / 2);                    // it played all along, after its start
+        CHECK(sent <= played + ahead + second / 5 + 3840);  // held: what played, the lead, the window, ALSA's 200 ms
     }
     puts(
         "PASS car audio, music acked as played: the output's counts and format, its room for the lead and the "
-        "phone's window, a phone held to them plays on the car's clock without a drop or an underrun");
+        "phone's window, a phone held to them plays on the car's clock without a drop or an underrun, at 48 kHz and "
+        "converted to 44.1 kHz");
 }
 
 // The car's ConnectionMaster, as far as the requests go: what is sent is recorded with the outputs open at that
@@ -510,8 +528,8 @@ void sessionReady(evo::CarAudio& car, FakePort& port) {
 }
 
 // The music at the rate of the configuration the phone's start names: the discovery offers one, 48 kHz
-// (aa::kMediaRate); one not offered is not played. The lead and the room the music's acks rest on, in bytes of the rate
-// it plays at.
+// (aa::kMediaRate), converted to the car's 44.1 kHz (300 ms: 14400 frames in, 13230 out); one not offered is not
+// played. The lead and the room the music's acks rest on, in bytes of the 44.1 kHz it plays at.
 void checkMediaRate() {
     CHECK(aa::kMediaRate == 48000);
     for (uint32_t config = 0; config <= 1; ++config) {
@@ -535,7 +553,7 @@ void checkMediaRate() {
             CHECK(port.requests(before, A::kBuildFkt, A::kMediaConnection) == 0);
             CHECK(count(evo::kMediaPcm, kOpens) == opens && count(evo::kMediaPcm, kWritten) == written);
         } else {
-            CHECK(given == music.size() && taken == 0 && perSecond == rate * 4);
+            CHECK(given == 13230 * 4 && taken == 0 && perSecond == evo::kCarRate * 4);
             tick(car, port);
             CHECK(port.lastIsGet());
             port.table({0x001});
@@ -543,10 +561,8 @@ void checkMediaRate() {
             CHECK(port.lastConnection() == A::kMediaConnection);
             port.grantLast();
             tick(car, port);
-            CHECK(within(2000, [&] {
-                return count(evo::kMediaPcm, kWritten) == written + static_cast<long long>(music.size());
-            }));
-            CHECK(count(evo::kMediaPcm, kRate) == rate && count(evo::kMediaPcm, kChannels) == 2);
+            CHECK(within(2000, [&] { return count(evo::kMediaPcm, kWritten) == written + 13230 * 4; }));
+            CHECK(count(evo::kMediaPcm, kRate) == evo::kCarRate && count(evo::kMediaPcm, kChannels) == 2);
             port.table({A::kMediaConnection});
         }
         port.answerInPump();
@@ -554,27 +570,28 @@ void checkMediaRate() {
         car.stop();
     }
     {
-        // 48 kHz, in the phone's 8192-byte messages: 400 ms of lead is 76800 bytes, and the queue keeps that lead, the
-        // phone's window and the message one more ack lets in, and no more, while the route is not the car's yes.
+        // 40 ms messages of the phone (7680 bytes at 48 kHz) are 7056 bytes at 44.1 kHz: 400 ms of lead is 70560
+        // bytes, ten of them, and the queue keeps that lead, the phone's window and the message one more ack lets in,
+        // and no more, while the route is not the car's yes.
         evo::CarAudio car;
         evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
-        const std::vector<uint8_t> message(8192, 0x11);
-        const uint32_t second = 48000 * 2 * 2;
-        CHECK(aa::PlayedAcks::leadBytes(second) == 76800);
-        const unsigned whole = aa::PlayedAcks::kWindow + 1 + aa::PlayedAcks::leadBytes(second) / 8192;
+        const std::vector<uint8_t> message = pcm(40, 48000, 2);
+        const uint32_t second = 44100 * 2 * 2, converted = 7056;
+        CHECK(message.size() == 7680 && aa::PlayedAcks::leadBytes(second) == 70560);
+        const unsigned whole = aa::PlayedAcks::kWindow + 1 + aa::PlayedAcks::leadBytes(second) / converted;
         for (unsigned i = 0; i < whole; ++i) {
             evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, message.data(), message.size(), &car);
         }
         uint32_t given = 0, taken = 0, perSecond = 0;
         CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
-        CHECK(perSecond == second && given == whole * message.size() && taken == 0);
+        CHECK(perSecond == second && given == whole * converted && taken == 0);
         evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, message.data(), message.size(), &car);
         CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
-        CHECK(taken > 0 && taken < message.size());  // the oldest frames beyond that room, dropped
+        CHECK(taken > 0 && taken <= converted);  // the oldest frames beyond that room, dropped
     }
     puts(
-        "PASS car audio, music rate: played at the 48 kHz of the one configuration offered, a configuration not "
-        "offered not played; lead and room in bytes of 48 kHz");
+        "PASS car audio, music rate: the phone's 48 kHz, the one configuration offered, played converted to the "
+        "car's 44.1 kHz, a configuration not offered not played; lead and room in bytes of 44.1 kHz");
 }
 
 // The Assistant's voice (the prompts' channel while the phone's microphone is open, and its answer): on tts under
@@ -820,8 +837,8 @@ void checkCarAudio() {
     CHECK(count(evo::kMediaPcm, kOpens) == 0);
     port.grantLast();
     tick(car, port);
-    CHECK(within(2000, [] { return count(evo::kMediaPcm, kWritten) == 57600; }));
-    CHECK(count(evo::kMediaPcm, kRate) == 48000 && count(evo::kMediaPcm, kChannels) == 2);
+    CHECK(within(2000, [] { return count(evo::kMediaPcm, kWritten) == 52920; }));  // 300 ms at 44.1 kHz
+    CHECK(count(evo::kMediaPcm, kRate) == 44100 && count(evo::kMediaPcm, kChannels) == 2);
     port.table({0x315});  // the radio left: it is the one to build again
     tick(car, port);
     // A prompt (configuration 0: 16 kHz mono) over it: its own route and output.
@@ -1097,7 +1114,7 @@ void checkDetails() {
             "asks 0x315 (handle 0x",
             "build of 0x315 granted after ",
             "0x315 took the place of 0x001",
-            "music output entertainment opened (48000 Hz, 2 ch)",  // the rate of configuration 0, the only one
+            "music output entertainment opened (44100 Hz, 2 ch, the phone's 48000 Hz converted)",
             "music output entertainment closed",
             "gives back 0x315: builds 0x001 again",
             "rebuild of 0x001 granted after ",
@@ -1146,7 +1163,8 @@ int main(int argc, char** argv) {
         "stopped and the phone told when another source takes over, outputs closed before the routes go back, all "
         "given back and checked at the end, a lost or refusing link");
     puts(
-        "PASS car audio: music at the 48 kHz the discovery offers, the Assistant's voice on tts under 0x319, "
+        "PASS car audio: the music at 48 kHz from the phone and 44.1 kHz to the car, the Assistant's voice on tts "
+        "under 0x319, "
         "0x31A instead during a call or once 0x319 or tts failed");
     checkLines(logPath);
     unlink(logPath);

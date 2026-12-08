@@ -166,9 +166,18 @@ other rate it resamples with ALSA's linear converter (the car has no other). Car
 table of streams, `?samplerate=44100&channels=2`). The phone, though, sends its music at 48 kHz only: offered 44.1 kHz
 first, then 48 kHz, an Android phone closed every session before setting its sound up, with an error on its screen (a
 G20, December 2026). So the box's description offers the music the template's one configuration, 48 kHz stereo, byte
-for byte, and the output opens at 48 kHz: with *Keep logs*, the `music output entertainment opened (48000 Hz, 2 ch)`
-line. A start that names another configuration is not played. The music's acks count in bytes of 48 kHz. Without the
-box, the description is the one of before, byte for byte.
+for byte, and a start that names another configuration is not played. Without the box, the description is the one of
+before, byte for byte.
+
+The service then converts the music to 44.1 kHz itself and opens the output at 44.1 kHz, as BMW's CarPlay writes its
+own, so that the `plug` converts nothing. ALSA's linear interpolation, which the `plug` would use on 48 kHz, dulls the
+high notes and folds what lies above them back into the music: a 10 kHz tone comes out with a 6.1 kHz one only 22 dB
+below it. The service's converter (`core/rate_converter.hpp`) is a polyphase filter of 64 input frames per output
+frame: flat to 20 kHz within 0.05 dB, and what would fold below 20 kHz at least 85 dB down (measured on the PC by
+`tests/test_rate_converter.cpp`: 90 dB clean at 10 kHz, 92 dB at 15 kHz). The music is half a millisecond later, for
+about 5.6 million multiply-adds a second. With *Keep logs*, the `music output entertainment opened (44100 Hz, 2 ch, the
+phone's 48000 Hz converted)` line, and at the output's closing how many samples the conversion clipped so far, if any
+(a loud recording's peaks between its samples, beyond 16 bits). The music's acks count in bytes of 44.1 kHz.
 
 The Assistant's voice. The phone sends it on the same channel as the navigation prompts (channel 8: the description
 has no other sink for speech). A prompt that starts while the phone's microphone is open (the Assistant listens), or
@@ -210,7 +219,7 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 | `build of 0x315 given up (handle 0xea00): granted all the same, removed again` | A build answered after it was given up |
 | `vmostd did not take the request (build): again in 500 ms` | A request `vmostd` refused to send |
 | `vMOST link lost: nothing more can be asked` | The link gone |
-| `music output entertainment opened (48000 Hz, 2 ch)`, `music output entertainment closed`, `prompt output carplay_alt opened (16000 Hz, 1 ch)`, `prompt output tts opened (16000 Hz, 1 ch)`, `prompt output tts closed` | An output opened or closed, at the phone's rate; `tts` for the Assistant's voice |
+| `music output entertainment opened (44100 Hz, 2 ch, the phone's 48000 Hz converted)`, `music output entertainment closed` (or `closed (12 samples clipped by the conversion so far)`), `prompt output carplay_alt opened (16000 Hz, 1 ch)`, `prompt output tts opened (16000 Hz, 1 ch)`, `prompt output tts closed` | An output opened or closed: the music at the car's 44.1 kHz, with the samples a loud recording's peaks took beyond 16 bits if any, a prompt at the phone's rate; `tts` for the Assistant's voice |
 | `0x319 not asked again: the car refused its speech route; the Assistant's voice on 0x31a` (`the car did not answer for its speech route`, `the car's speech output did not open`) | `0x319` given up until Android Auto restarts |
 | `music: the phone named configuration 2, not offered: not played` | The phone's music started at a configuration the description did not offer |
 
@@ -324,8 +333,8 @@ To be checked in a car first, in this order, car parked:
 11. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
     empty screen and the cluster may show no source.
 12. The music's rate, with *Keep logs*: `kept channel 9 (media over Android Auto)`, then `music output entertainment
-    opened (48000 Hz, 2 ch)`; Android Auto starts as with 0.13.0-rc.23, and the music plays at its right speed and
-    pitch. A phone that names a configuration not offered: `music: the phone named configuration …, not offered: not
+    opened (44100 Hz, 2 ch, the phone's 48000 Hz converted)`; Android Auto starts as with 0.13.0-rc.23, and the music
+    plays at its right speed and pitch, without crackles or gaps. A phone that names a configuration not offered: `music: the phone named configuration …, not offered: not
     played`.
 13. The Assistant, radio playing, with *Keep logs*: a question, then its answer heard; the lines `asks 0x319`, `build of
     0x319 granted after … ms`, `prompt output tts opened (16000 Hz, 1 ch)`, then `gives back 0x319: removes it` and

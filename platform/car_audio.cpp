@@ -94,7 +94,9 @@ CarAudio::CarAudio()
       shadowed_(false),
       mediaStream_(false),
       mediaAsked_(false),
-      mediaUnknown_(false) {
+      mediaUnknown_(false),
+      converter_(aa::kMediaRate, kCarRate, kMediaChannels),
+      clipped_(0) {
     pthread_mutex_init(&mu_, nullptr);
     // The lead the music's acks give the phone, its whole window, and the message the last ack lets in.
     media_.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
@@ -199,8 +201,9 @@ void CarAudio::onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, c
             const unsigned rate = mediaRate(config);
             a->mediaUnknown_ = !rate;
             if (rate) {
-                a->mediaRate_ = rate;
-                a->media_.format(rate, kMediaChannels);
+                a->converter_.reset();  // a new stream: nothing of the last one in the filter
+                a->mediaRate_ = kCarRate;
+                a->media_.format(kCarRate, kMediaChannels);
             } else if (a->details_) {
                 ELOG("CarAudio", "music: the phone named configuration %u, not offered: not played", config);
             }
@@ -216,7 +219,11 @@ void CarAudio::onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, c
                 a->routes_.mediaStarted(now);
                 pthread_mutex_unlock(&a->mu_);
             }
-            a->media_.push(pcm, len);
+            // To the car's 44.1 kHz, as BMW's CarPlay writes its music: the plug then converts nothing.
+            a->converted_.clear();
+            a->converter_.convert(pcm, len, a->converted_);
+            a->clipped_ = static_cast<unsigned>(a->converter_.clipped());
+            a->media_.push(a->converted_.data(), a->converted_.size());
         }
     } else if (channel == aa::channel::kGuidanceAudio) {
         if (event == aa::AudioEvent::kData) {
@@ -250,6 +257,7 @@ void CarAudio::sessionEnded() {
     mediaStream_ = false;
     mediaAsked_ = false;
     mediaUnknown_ = false;
+    converter_.reset();
     pthread_mutex_lock(&mu_);
     routes_.sessionEnded(monoMs());
     pthread_mutex_unlock(&mu_);
@@ -378,7 +386,11 @@ void CarAudio::logDetails() {
     if (mediaOpen != mediaWasOpen_) {
         mediaWasOpen_ = mediaOpen;
         if (mediaOpen) {
-            ELOG("CarAudio", "music output %s opened (%u Hz, %u ch)", kMediaPcm, mediaRate_.load(), kMediaChannels);
+            ELOG("CarAudio", "music output %s opened (%u Hz, %u ch, the phone's %u Hz converted)", kMediaPcm,
+                 mediaRate_.load(), kMediaChannels, aa::kMediaRate);
+        } else if (clipped_.load()) {
+            ELOG("CarAudio", "music output %s closed (%u samples clipped by the conversion so far)", kMediaPcm,
+                 clipped_.load());
         } else {
             ELOG("CarAudio", "music output %s closed", kMediaPcm);
         }
