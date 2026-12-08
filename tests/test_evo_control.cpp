@@ -70,6 +70,10 @@ int main() {
     CHECK(!evo::parseControlCommand("skip", 4, c) && !evo::parseControlCommand("skip 1", 6, c));
     CHECK(!evo::parseControlCommand("skip nextt", 10, c) && !evo::parseControlCommand("skip next prev", 14, c));
     CHECK(!evo::parseControlCommand("skip Next", 9, c) && !evo::parseControlCommand("skip ", 5, c));
+    // The steering wheel's voice key (the app's experimental hook): no argument.
+    CHECK(evo::parseControlCommand("voice", 5, c) && c.verb == "voice" && !c.hasArg);
+    CHECK(evo::parseControlCommand("voice\n", 6, c) && c.verb == "voice");
+    CHECK(!evo::parseControlCommand("voice 1", 7, c) && !evo::parseControlCommand("voices", 6, c));
     char name[48];
     snprintf(name, sizeof(name), "entry-aad-control-test-%d", (int)getpid());
     char state[] = "/tmp/entry-aad-state-test-XXXXXX";

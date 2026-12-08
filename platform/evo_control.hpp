@@ -6,7 +6,8 @@
 // no port another program could be given by chance), one text command per datagram:
 //   ping (answered "pong"), show, hide, await, quit, gear <n>, daynight <n>, call <0|1>, popup <0|1>,
 //   drivemode [<n>], pdc 0|1 (park assist owns the screen), skip next|prev (iDrive's own skip decision, heard by the
-//   app's experimental hook: hmiapp/skip_hook.hpp; arg kSkipNext or kSkipPrevious, iDrive's reasons).
+//   app's experimental hook: hmiapp/skip_hook.hpp; arg kSkipNext or kSkipPrevious, iDrive's reasons), voice (the
+//   steering wheel's voice key pressed with Android Auto on screen, the app's experimental hook: hmiapp/voice_key.hpp).
 // await: from then on a phone that connects is served with its picture aside, until "show" (the app brings iDrive to
 // its blank page first) or "hide" (the app gave up).
 // State file (evo::contract::kStateFile), read every second by the app: "<connecting|connected> <pid> <overlay>",

@@ -156,6 +156,7 @@ EvoKnob::EvoKnob()
       rockerMuteLogged_(false),
       idriveSent_(0),
       idriveUnsent_(0),
+      voiceLogs_(0),
       volumeSteps_(0),
       otherProtocolLogged_(false),
       messages_(0),
@@ -311,6 +312,33 @@ void EvoKnob::idriveSkip(bool next) {
         } else {
             ELOG("Knob", "iDrive's skip: %s not sent, the track rocker sent it %u ms before", what,
                  static_cast<unsigned>(since));
+        }
+    }
+}
+
+void EvoKnob::voiceKey() {
+    pthread_mutex_lock(&gateMu_);
+    const char* why = mode_ != INPUT_FORWARD ? "input not forwarded to Android Auto"
+                      : !cb_                 ? "no key callback"
+                      : phoneToIdrive_       ? "call in progress: left to iDrive"
+                                             : nullptr;
+    if (!why) {  // a press and its release
+        aa::CcsEvent e;
+        e.kind = 1;
+        e.keycode = aa::AAK_SEARCH;
+        e.delta = 0;
+        e.what = "VOICE";
+        e.down = 1;
+        cb_(e, user_);
+        e.down = 0;
+        cb_(e, user_);
+    }
+    pthread_mutex_unlock(&gateMu_);
+    if (++voiceLogs_ <= 30) {
+        if (why) {
+            ELOG("Knob", "steering wheel voice key: the Assistant not asked, %s", why);
+        } else {
+            ELOG("Knob", "-> AA VOICE code=%u (the steering wheel's voice key): the Assistant asked", aa::AAK_SEARCH);
         }
     }
 }

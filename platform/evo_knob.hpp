@@ -196,6 +196,10 @@ public:
     // the car's route), through the gate both share (track_key_gate.hpp): the same press is never sent twice, and the
     // rocker sends nothing more once this has sent a key.
     void idriveSkip(bool next);
+    // The steering wheel's voice key pressed with Android Auto on screen (the app's experimental hook, "voice"), on the
+    // control thread: the phone's Assistant, as a press and a release of its key SEARCH, while the input goes to
+    // Android Auto and no call runs (the phone's keys are iDrive's then). One line each, capped.
+    void voiceKey();
     // Raw MEDIA state even while Android Auto is hidden; 7 cancels a gesture after another input.
     using MediaCallback = void (*)(unsigned, void*);
     void setMediaCallback(MediaCallback cb, void* user) {
@@ -295,6 +299,7 @@ private:
     pthread_mutex_t gateMu_;
     TrackKeyGate gate_;
     unsigned idriveSent_, idriveUnsent_;  // the control thread's lines, capped per run
+    unsigned voiceLogs_;                  // likewise, for the voice key
     void logWheel(const VmostMsgView& m);
     // The other skip inputs' reads (kMflOtherFkts, kSkipButtonFkt), with the track keys only: one line.
     void readOtherSkipInputs();

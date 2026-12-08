@@ -33,6 +33,10 @@ constexpr char kSkipHook[] = "/var/local/data/AA/skip-hook-experimental";
 // Present: with sound through Android Auto, the phone's title, artist and album on iDrive's CarPlay source (the
 // cluster's list) while its music plays (experimental, carplay_source.hpp; read when the service starts)
 constexpr char kHudTitle[] = "/var/local/data/AA/hud-title-experimental";
+// Present: the steering wheel's voice key, pressed with Android Auto on screen, asks the phone for its Assistant
+// instead of iDrive's voice dialog; held, it stays iDrive's (experimental, hmiapp/voice_key.hpp; read when the app
+// loads)
+constexpr char kVoiceKey[] = "/var/local/data/AA/voice-key-experimental";
 constexpr char kVehicle[] = "/var/local/data/AA/vehicle";  // model= year= side= fuel=, told to the phone
 // Present: the BMW guidance is never stopped when the phone starts guiding, the phone's navigation focus is NATIVE
 // meanwhile, as in 0.13.0-rc.23 (kombi_nav.hpp; set by hand, read at each start of the phone's guidance)

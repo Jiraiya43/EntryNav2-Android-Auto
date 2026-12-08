@@ -65,25 +65,38 @@ inline const char* skipMessage(int reason) {
 typedef void (*EventListenerFn)(void* procUnit, void* target, uintptr_t function, intptr_t adjustment, unsigned group,
                                 unsigned id);
 typedef void (*SkipCallback)(int reason);
+// What an event says, for the callback: > 0 is handed over, anything else ignored (skipReason, or voice_key.hpp's
+// voiceKeyEvent for the steering wheel's voice key).
+typedef int (*EventDecode)(const void* event, uint32_t key);
 
-// One listener at most, registered once and given back once. Any thread; the handler on iDrive's.
+// One listener at most, registered once and given back once. Any thread; the handler on iDrive's. The same class hears
+// another group of events with its own decode (voice_key.hpp).
 class SkipHook {
 public:
-    SkipHook() : unit_(nullptr), unregister_(nullptr), group_(0), key_(0), callback_(nullptr), armed_(false) {
+    SkipHook()
+        : unit_(nullptr),
+          unregister_(nullptr),
+          group_(0),
+          key_(0),
+          callback_(nullptr),
+          decode_(nullptr),
+          armed_(false) {
         pthread_mutex_init(&mu_, nullptr);
     }
     ~SkipHook() { pthread_mutex_destroy(&mu_); }
 
     // Registers the listener on that proc unit; false when one is already there or an argument is missing.
-    bool arm(void* unit, EventListenerFn reg, EventListenerFn unreg, uint16_t group, SkipCallback callback) {
+    bool arm(void* unit, EventListenerFn reg, EventListenerFn unreg, uint16_t group, SkipCallback callback,
+             EventDecode decode = &skipReason) {
         pthread_mutex_lock(&mu_);
-        const bool ok = !armed_ && unit && reg && unreg && group && callback;
+        const bool ok = !armed_ && unit && reg && unreg && group && callback && decode;
         if (ok) {
             unit_ = unit;
             unregister_ = unreg;
             group_ = group;
             key_ = skipEventKey(group);
             callback_ = callback;
+            decode_ = decode;
             reg(unit, this, method(), 0, group, kAnyEventId);
             armed_ = true;
         }
@@ -110,7 +123,7 @@ public:
     // What the dispatcher calls: the target in r0 (this hook), the event in r1.
     static void handler(void* target, const void* event) {
         SkipHook* hook = static_cast<SkipHook*>(target);
-        const int reason = hook ? skipReason(event, hook->key_) : -1;
+        const int reason = hook && hook->decode_ ? hook->decode_(event, hook->key_) : -1;
         if (reason > 0 && hook->callback_) {
             hook->callback_(reason);
         }
@@ -126,6 +139,7 @@ private:
     uint16_t group_;
     uint32_t key_;           // set before the registration: read by the handler only while registered
     SkipCallback callback_;  // likewise
+    EventDecode decode_;     // likewise
     bool armed_;
 };
 

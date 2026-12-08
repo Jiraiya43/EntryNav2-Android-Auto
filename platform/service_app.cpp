@@ -432,6 +432,9 @@ void ServiceApp::command(const ControlCommand& c, void* user) {
     if (c.verb == "skip" && a->knob) {  // outside mu: the knob's gate has its own lock
         a->knob->idriveSkip(c.arg == kSkipNext);
     }
+    if (c.verb == "voice" && a->knob) {  // likewise
+        a->knob->voiceKey();
+    }
     if (c.verb == "quit") {
         *a->quit_ = 1;
     }

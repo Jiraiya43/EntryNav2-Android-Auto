@@ -1077,6 +1077,24 @@ int main(int argc, char** argv) {
                 "PASS steering wheel log with the track keys: rocker statuses, errors, other functions, keys held "
                 "back, capped");
         }
+        // The steering wheel's voice key ("voice" from the app's experimental hook): the phone's Assistant, a
+        // press and a release of SEARCH, while the input goes to Android Auto and no call runs.
+        {
+            Rec vr;
+            memset(&vr, 0, sizeof(vr));
+            evo::EvoKnob kv;
+            kv.attachForTest(evo::INPUT_FORWARD, &Rec::ev, &vr);
+            kv.voiceKey();
+            CHECK(vr.n == 2 && vr.e[0].keycode == aa::AAK_SEARCH && vr.e[0].down == 1 &&
+                  vr.e[1].keycode == aa::AAK_SEARCH && vr.e[1].down == 0);
+            kv.setPhoneToIdrive(true);  // a call: the phone's keys are iDrive's
+            kv.voiceKey();
+            CHECK(vr.n == 2);
+            kv.setPhoneToIdrive(false);
+            kv.attachForTest(evo::INPUT_OBSERVE, &Rec::ev, &vr);  // input not forwarded
+            kv.voiceKey();
+            CHECK(vr.n == 2);
+        }
         // iDrive's own skip decision ("skip next|prev" from the app's experimental hook): on the rocker's terms, and
         // through the gate both share: the same press never sent twice, the rocker silent once iDrive's has sent one.
         {

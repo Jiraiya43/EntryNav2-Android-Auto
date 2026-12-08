@@ -20,6 +20,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
 | `skip-hook-experimental` | Present: set by hand (no menu box), experimental, read when iDrive loads the app (at the unit's start): the app hears iDrive's own skip decision (wheel, centre console, cluster) and tells the service, which sends it to the phone with the *Android Auto sound (experimental)* box ticked, see [below](#idrives-own-skip-decision-experimental). Absent: as before, only the wheel's track buttons read on vMOST |
+| `voice-key-experimental` | Present: set by hand (no menu box), experimental, read when iDrive loads the app (at the unit's start): the steering wheel's voice key, pressed with Android Auto on screen, opens the phone's Assistant instead of iDrive's voice command, as BMW's CarPlay opens Siri; held down, or with Android Auto off screen, it stays iDrive's, see [below](#the-steering-wheels-voice-key-the-phones-assistant-experimental). Absent: the key is iDrive's only, as before |
 | `hud-title-experimental` | Present: set by hand (no menu box), experimental, read when the service starts: with the *Android Auto sound (experimental)* box ticked, the phone's title, artist and album shown on the cluster's list as CarPlay's while the car plays its music, see [below](#the-tracks-title-on-the-cluster-experimental). Absent: nothing sent there, as before |
 | `bmw-guidance-keep` | Present: set by hand (no menu box), the BMW guidance is never stopped when the phone starts guiding, as in 0.13.0-rc.23; read at each start of the phone's guidance, no restart needed, see [below](#one-guidance-at-a-time). Absent: the phone's guidance stops the BMW one, as iDrive stops it for CarPlay |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
@@ -382,6 +383,59 @@ To be checked in a car, the box ticked and the phone's music playing: the `regis
 wheel's buttons, of the centre console's and of the cluster's list, each with its `IDRIVE_…` line; with Bluetooth audio
 (the box unticked), iDrive skipping by itself as before; CarPlay with an iPhone unchanged. To turn it off:
 `rm /var/local/data/AA/skip-hook-experimental`, then restart the unit.
+
+### The steering wheel's voice key: the phone's Assistant (experimental)
+
+**Tested on PC only**, off unless set by hand:
+
+```sh
+touch /var/local/data/AA/voice-key-experimental
+```
+
+then restart the unit (the app reads the file when iDrive loads it). The steering wheel's voice key reaches iDrive as
+`CHmiMFLControllerEvent` key `0x3a`: its press, the same press marked long after 750 ms if still held, then its
+release. iDrive's voice command listens to these events and starts at the release of a short press. It ignores a long
+press on purpose (its code says so): BMW uses that one for the phone's own voice recognition over Bluetooth. BMW's
+CarPlay takes the short press itself, its screen being in front, for Siri.
+
+With the file, the app listens to these events the way it listens to iDrive's skip decision, and does what CarPlay
+does while Android Auto is on screen:
+
+- At the key's press, which iDrive's voice command ignores, the app takes that command's listener off iDrive's event
+  dispatcher. The release never reaches it.
+- The release of a short press asks the service for the Assistant: the phone gets its key `SEARCH` (84), which the
+  description already declares, pressed and released. Not while the input is not forwarded to Android Auto, nor during
+  a call (the phone's keys are iDrive's then).
+- The listener is given back at the first press with Android Auto off screen, before the release it acts on: the key
+  starts iDrive's voice command again.
+
+Taking it off and giving it back are iDrive's own calls (`doUnregisterEvent`, `doRegisterEvent`), made from inside the
+app's listener: iDrive's dispatcher holds its lock there, and defers a removal to the end of the event. The app first
+checks that the dispatcher lists that listener, and leaves the key to iDrive when it does not. No iDrive code is changed
+and nothing is sent on the car's network. The long press stays iDrive's.
+
+What it logs:
+
+- `app.log`, once per load: `steering wheel voice key (experimental): registered, CHmiMFLControllerEvent group 0x…`,
+  or `not registered` and why. Then `iDrive's voice dialog listener 0x…, its singleton 0x… (for now), …`, or `not
+  found` and why (the key then stays iDrive's).
+- `app.log`, the first 30 events of the voice key: `steering wheel voice key: pressed`, `held`, `released after a long
+  press` or `released`. A press says what became of iDrive's voice command: `Android Auto on screen: iDrive's voice
+  dialog set aside, …`, `Android Auto on screen: a short press asks for the Assistant`, `Android Auto off screen:
+  iDrive's voice dialog given back`, `Android Auto off screen: left to iDrive's voice dialog`, or `… not listed on this
+  proc unit: left to it`. A release that asks ends with `, the Assistant asked of the service`.
+- `service.log`, 30 lines at most: `-> AA VOICE code=84 (the steering wheel's voice key): the Assistant asked`, or
+  `steering wheel voice key: the Assistant not asked, …` and why.
+
+To be checked in a car:
+
+- Android Auto on screen, a short press: the Assistant (Gemini) opens on the phone and listens, and iDrive's voice
+  command does not start.
+- Held down: whatever iDrive does with a long press, as without the file.
+- Back on an iDrive screen, a short press: iDrive's voice command, as before.
+- During a call: nothing for the phone.
+
+To turn it off: `rm /var/local/data/AA/voice-key-experimental`, then restart the unit.
 
 ### The track's title on the cluster (experimental)
 

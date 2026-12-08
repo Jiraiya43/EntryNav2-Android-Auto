@@ -703,6 +703,34 @@ void onIdriveSkip(int reason) {
     }
 }
 
+// ---- the steering wheel's voice key (experimental, contract::kVoiceKey; voice_key.hpp, idrive_coding.cpp) ----------
+// On iDrive's thread, inside its dispatcher: at a press, iDrive's voice dialog set aside while Android Auto is on
+// screen (given back otherwise); the release of a short press then told to the service, which asks the phone for its
+// Assistant. Each event of the voice key logged, 30 at most.
+unsigned g_voiceLogs = 0;
+VoiceKeyPress g_voicePress;
+void onVoiceKey(int event) {
+    try {
+        int atPress = -1;
+        if (event == kVoiceDown) {
+            atPress = voiceKeyDialogAtPress(readServiceState().onScreen());
+        }
+        const bool ask = g_voicePress.onEvent(event, dialogReleaseIsOurs(atPress));
+        const bool told = ask && sendToService("voice");
+        if (++g_voiceLogs <= 30) {
+            alog("steering wheel voice key: %s%s%s%s", voiceKeyEventName(event), atPress >= 0 ? ", " : "",
+                 atPress >= 0 ? dialogAtPressName(atPress) : "",
+                 !ask   ? ""
+                 : told ? ", the Assistant asked of the service"
+                        : ", no service to tell");
+        }
+    } catch (abi::__forced_unwind&) {
+        throw;  // a thread being cancelled
+    } catch (...) {
+        alog("exception in onVoiceKey");
+    }
+}
+
 // ---- the app object -------------------------------------------------------------------------------------------------
 bool appOnInit(bmw::PluginApp* self) {
     try {
@@ -728,6 +756,9 @@ bool appOnInit(bmw::PluginApp* self) {
         g_touch.set(findTouchSwitch());
         if (access(contract::kSkipHook, F_OK) == 0) {
             armSkipHook(&onIdriveSkip);  // set by hand only (docs/MAINTENANCE.md)
+        }
+        if (access(contract::kVoiceKey, F_OK) == 0) {
+            armVoiceKeyHook(&onVoiceKey);  // set by hand only (docs/MAINTENANCE.md)
         }
         alog(
             "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
@@ -769,6 +800,7 @@ void appOnFinalize(bmw::PluginApp* self) {
         }
         detachCarSignals();
         disarmSkipHook();
+        disarmVoiceKeyHook();
         self->onFinalize();
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
@@ -831,6 +863,7 @@ void destroyApp(void* app) {
             detachCarSignals();
         }
         disarmSkipHook();  // before HmiMain3D unloads the library (CAppManager::shutdown: destroy, then free)
+        disarmVoiceKeyHook();
         deletePluginApp(app);
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
