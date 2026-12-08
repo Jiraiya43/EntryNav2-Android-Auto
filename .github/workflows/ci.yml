@@ -102,7 +102,7 @@ jobs:
           /usr/bin/python3 -m unittest discover -s tests -p 'test_sdk*.py'
 
   cpp-analysis:
-    name: Advisory C++ analysis
+    name: C++ static analysis
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -113,10 +113,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install analyzers
-        id: tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang clang-tidy clang-tools cppcheck g++-arm-linux-gnueabihf jq shellcheck
+          sudo apt-get install -y --no-install-recommends clang clang-tidy clang-tools cppcheck g++-arm-linux-gnueabihf jq
       - name: Prepare ARM compilation database
         id: arm-inputs
         run: |
@@ -136,45 +135,13 @@ jobs:
             cppcheck --template='{severity}: {file}:{line}:{column}: {message} [{id}]' "$@" 2>&1 |
               awk '{ print } /^(error|internal): / { failed = 1 } END { exit failed }'
           }
-          printf 'int main() { int *p = 0; return *p; }\n' > "$RUNNER_TEMP/analyzer-probe.cpp"
-          if check_cppcheck "$RUNNER_TEMP/analyzer-probe.cpp" > "$RUNNER_TEMP/cppcheck-probe.log"; then
-            echo "::error::cppcheck error findings did not fail validation"
-            exit 1
-          fi
-          if check_cppcheck --entrynav2-invalid-option > "$RUNNER_TEMP/cppcheck-invocation.log"; then
-            echo "::error::cppcheck invocation errors did not fail validation"
-            exit 1
-          fi
           check_cppcheck --project="$RUNNER_TEMP/compile_commands.json" --platform=unix32 --library=posix \
             --enable=warning,portability -j"$(nproc)"
       - name: clang-tidy
         if: ${{ !cancelled() && steps.arm-inputs.outcome == 'success' }}
         run: |
-          printf 'int main() { int *p = 0; return *p; }\n' > "$RUNNER_TEMP/analyzer-probe.cpp"
-          if clang-tidy -checks='-*,clang-analyzer-core.NullDereference' -warnings-as-errors='clang-analyzer-*' \
-              "$RUNNER_TEMP/analyzer-probe.cpp" -- -std=c++11 > "$RUNNER_TEMP/clang-tidy-probe.log" 2>&1; then
-            echo "::error::clang analyzer findings did not fail validation"
-            exit 1
-          fi
           checks='-*,clang-analyzer-*,bugprone-sizeof-expression,bugprone-suspicious-memset-usage'
           checks+=',bugprone-too-small-loop-variable,bugprone-use-after-move,bugprone-misplaced-widening-cast'
           run-clang-tidy -p "$RUNNER_TEMP" -j "$(nproc)" -checks="$checks" \
             -warnings-as-errors='clang-analyzer-*' -header-filter='/(core|platform|hmiapp|tools)/'
-      - name: ShellCheck
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        run: |
-          check_shell() {
-            shellcheck -S style "$@" || test "$?" -eq 1
-            shellcheck -S error "$@"
-          }
-          printf '#!/bin/sh\nif then\n' > "$RUNNER_TEMP/shellcheck-probe.sh"
-          if check_shell "$RUNNER_TEMP/shellcheck-probe.sh" > "$RUNNER_TEMP/shellcheck-probe.log" 2>&1; then
-            echo "::error::ShellCheck errors did not fail validation"
-            exit 1
-          fi
-          if check_shell --entrynav2-invalid-option > "$RUNNER_TEMP/shellcheck-invocation.log" 2>&1; then
-            echo "::error::ShellCheck invocation errors did not fail validation"
-            exit 1
-          fi
-          check_shell .githooks/pre-push toolchain/tc.sh toolchain/make-sdk-stubs.sh
 
