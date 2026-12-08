@@ -188,8 +188,7 @@ bool writeDriverSide(const VariantServer& server) {
     const bool right = server.isSet(aa::kVariantRightHandDrive);
     if (left == right) {
         unlink(contract::kDriverSideFile);
-        alog("driver side: coding unclear (left %d, right %d): the vehicle file's side, or left", left ? 1 : 0,
-             right ? 1 : 0);
+        alog("driver side: coding unclear (left %d, right %d): left", left ? 1 : 0, right ? 1 : 0);
         return false;
     }
     const bool written = writeLine(contract::kDriverSideFile, aa::driverSideName(right));
@@ -210,8 +209,7 @@ bool writeSeries(const VariantServer& server) {
     const bool unknown = server.isSet(aa::kVariantSeriesUnknown);
     if (set != 1 || unknown) {
         unlink(contract::kSeriesFile);
-        alog("series: coding unclear (%u series set%s): the vehicle file's model, or iDrive", set,
-             unknown ? ", unknown set" : "");
+        alog("series: coding unclear (%u series set%s): iDrive", set, unknown ? ", unknown set" : "");
         return false;
     }
     const bool written = writeLine(contract::kSeriesFile, series);

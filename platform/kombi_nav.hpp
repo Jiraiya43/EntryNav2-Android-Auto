@@ -17,7 +17,7 @@
 //   - The BMW navigation wins: while it guides (the probe given to start(), a read-only D-Bus getter), the arrows stop
 //     writing without a cancel, and come back when it ends.
 //   - Except over the phone's own guidance: when the phone starts guiding, the watch stops the BMW guidance (the stop
-//     given to start(), bmw_guidance_stop.hpp), as iDrive stops it for CarPlay, unless the keep file is there.
+//     given to start(), bmw_guidance_stop.hpp), as iDrive stops it for CarPlay.
 //   - The marker file says an arrow may be up; it survives a SIGKILL, and the next start sends the cancel again.
 //   - The F-series cluster over MOST (kombi_most.hpp), once attached, is told when the Ethernet KOMBI took an arrow
 //     (it then stays alone) and whether the BMW navigation guides. Once its guidance fields answered, with nothing
@@ -50,8 +50,6 @@ struct ArrowsConfig {
     uint32_t handle;             // the guidance instance, 0xC8 on every boot seen
     std::string offFile;         // present: the arrows are off
     std::string markerFile;      // present: an arrow may be up
-    std::string singleFile;      // present at construction: only the next maneuver's graph
-    std::string bmwKeepFile;     // present: the BMW guidance is never stopped for the phone's
     double bmwStopCheckS;        // after a stop, how long the BMW navigation may still guide before the next one
     GuideSettings guide;
     ArrowsConfig();
@@ -93,7 +91,7 @@ public:
     bool bmwGuiding();
     // The phone starts guiding while the BMW navigation guides: the watch stops the BMW guidance, as iDrive stops it
     // for CarPlay (bmw_guidance_stop.hpp: once, a second time if it still guides, never without a BMW guidance). Any
-    // thread, never blocks. False when it stays: the keep file is there, no stop or no watch was given, or the
+    // thread, never blocks. False when it stays: no stop or no watch was given, or the
     // navigation kept its guidance through the last stops.
     bool stopBmwGuidance();
     // True once after the BMW navigation kept its guidance through the stops: the phone is told so. Any thread.
@@ -123,7 +121,6 @@ private:
     void usePort(uint16_t port);
 
     const ArrowsConfig config_;
-    const bool singleManeuver_;
     RouteGraph graph_;
     ClusterLink link_;
     Output output_;

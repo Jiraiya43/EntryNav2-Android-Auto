@@ -383,11 +383,9 @@ void CarVehicle::onMessage(const VmostMsgView& m) {
         if (engine_.exchange(engine) != engine) {
             aa::FuelType fuel;
             if (engineFuel(engine, fuel)) {
-                ELOG("Vehicle", "engine type %d: %s, told to the phone unless the vehicle file says fuel=", engine,
-                     fuelName(fuel));
+                ELOG("Vehicle", "engine type %d: %s, told to the phone", engine, fuelName(fuel));
             } else {
-                ELOG("Vehicle",
-                     "engine type %d: no fuel CarPlay names, petrol unless the vehicle file says fuel=", engine);
+                ELOG("Vehicle", "engine type %d: no fuel CarPlay names, petrol for the phone", engine);
             }
         }
         return;

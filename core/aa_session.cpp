@@ -79,7 +79,6 @@ AASession::AASession()
       running_(false),
       thread_(0),
       lookMs_(kLookMs),
-      vehicleFile_(nullptr),
       softwareVersion_(nullptr),
       carMake_(nullptr),
       codedSide_(DriverPosition::kLeft),

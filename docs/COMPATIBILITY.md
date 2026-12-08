@@ -20,7 +20,7 @@ reports: they say what the owners saw, with the version they had then.
 | G20, 2019 | `202207190806` | 1280x480 | wireless | 0.12.0-rc.6 | works; lag after a minute with a Galaxy Z Fold7, gone by blocking My BMW ([#44](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/44)) |
 | G21 320d, 2020 | `202402191339` | 1280x480 | wireless | 0.12.0 | works, guidance on the cluster with Waze; wireless lag with a Galaxy S26 Ultra, gone with an Android Auto update then back; camera and panorama view opened by their button stayed under Android Auto, being studied ([#26](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/26)) |
 | G30 | not given (HMI `ID5_2403`, software name `W2408C1R`) | not recorded | not given | not given | works; no sound over the USB cable: the sound goes through the car's Bluetooth, as always with this project |
-| X3 G01, 2020 | `202003311616` | 1280x480 | wireless, USB | 0.13.0-rc.1 | works, double MEDIA; arrows on the cluster with `kombi-single-maneuver`; wireless lag with a Galaxy S24+ ([#17](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/17)); the Bluetooth audio favorite button leaves Android Auto ([#87](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/87)) |
+| X3 G01, 2020 | `202003311616` | 1280x480 | wireless, USB | 0.13.0-rc.1 | works, double MEDIA; arrows on the cluster with the next-maneuver graph of 0.13.0, removed in 1.0.0 ([below](#arrows-on-the-g01-cluster--software-146)); wireless lag with a Galaxy S24+ ([#17](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/17)); the Bluetooth audio favorite button leaves Android Auto ([#87](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/87)) |
 | F20 118i LCI, 2017 | `201708081739` | not recorded (8.8-inch screen fitted afterwards) | USB (unit without Wi-Fi) | 0.13.0-rc.4 | works: touch, controller, Bluetooth audio; check blocked on `alps` (Bluetooth library of another build), no effect over USB; iDrive froze then restarted once at the first start with the app ([#106](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/106)) |
 | F20 118i LCI, 2018 | `202402191339` | 800x480 | USB; also wireless, without CarPlay enabled or a Wi-Fi antenna, phone near the console | 0.12.1-rc.4 | works, older controller; volume overlay seen after a restart; MEDIA, COM and double MEDIA ([#45](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/45), [#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)) |
 | F20 120i LCI, 2019 | `201811150004` | 1280x480 (8.8-inch screen fitted afterwards) | USB (unit without Wi-Fi) | 0.12.1-rc.4 | works; voice button has no effect ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)) |
@@ -177,20 +177,12 @@ Trial of 12 November 2026: the cluster accepts the first route template of the c
 but refuses the second (method `0x000E`, template `0x27000001`, answer `0x26`). The seventeen
 previous requests succeed; it is not a systematic refusal of the client or of the language.
 
-The file `/var/local/data/AA/kombi-single-maneuver`, read when the service starts, selects
-a closed graph for the next change of direction: one text, one route, the templates of
-maneuver 0, its list and the guidance state. It does not create the extra routes and texts
-of the recorded trip. The start has 14 requests without lanes; the next maneuver and
-its distance reuse the same templates and positions. Without this file, the historical graph
-stays selected.
-
-The user confirmed the arrows with Google Maps **and Yandex Maps** on their EntryNav2 G01
-002.146.002. The 14 requests and the removal of the guidance were acknowledged by the cluster.
-A long trip, successive maneuver changes and the lanes have not been validated yet
-while driving. The exact OEM meaning of `0x26` remains unknown. The car trial was on
-the 0.12.0-rc.2 base; the port to the current branch is checked separately on PC.
-
-To turn this mode on or go back to the historical graph: [maintenance](MAINTENANCE.md#graph-limited-to-the-next-maneuver).
+Up to 0.13.0-rc.23, a file set by hand selected a closed graph for the next change of direction (one text, one
+route, the templates of maneuver 0, its list and the guidance state, 14 requests without lanes), which this cluster
+accepted: the user confirmed the arrows with Google Maps and Yandex Maps on their EntryNav2 G01 002.146.002, on the
+0.12.0-rc.2 base. Since 1.0.0 the service reads no setting file but `kombi-off`, and that graph is gone with its file:
+this cluster gets the whole route again, and refuses it. The exact OEM meaning of `0x26` remains unknown. If its
+refusals bother, `kombi-off` sends nothing to the cluster ([maintenance](MAINTENANCE.md)).
 
 ## Arrows on the F-series cluster
 

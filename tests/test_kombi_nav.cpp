@@ -73,25 +73,21 @@ void touch(const std::string& path) {
 // A temporary folder for the setting and marker files, and the arrows' settings for the fake KOMBI.
 struct Place {
     char dir[64];
-    std::string off, marker, single, mostMarker, mostLayout, keep;
+    std::string off, marker, mostMarker, mostLayout;
     Place() {
         snprintf(dir, sizeof(dir), "/tmp/kombi-navXXXXXX");
         CHECK(mkdtemp(dir));
         off = std::string(dir) + "/kombi-off";
         marker = std::string(dir) + "/kombi-nav.shown";
-        single = std::string(dir) + "/kombi-single-maneuver";
         mostMarker = std::string(dir) + "/kombi-most.shown";
         mostLayout = std::string(dir) + "/kombi-most-layout";
-        keep = std::string(dir) + "/bmw-guidance-keep";
     }
     ~Place() {
         unlink(off.c_str());
         unlink(marker.c_str());
-        unlink(single.c_str());
         unlink(mostMarker.c_str());
         unlink(mostLayout.c_str());
         unlink((mostLayout + ".new").c_str());
-        unlink(keep.c_str());
         rmdir(dir);
     }
     ArrowsConfig config(uint16_t port) const {
@@ -100,8 +96,6 @@ struct Place {
         c.clusterPort = port;
         c.offFile = off;
         c.markerFile = marker;
-        c.singleFile = single;
-        c.bmwKeepFile = keep;
         c.guide.approachMiles = 0;
         return c;
     }
@@ -185,35 +179,17 @@ void tell(Arrows& arrows, const Step& step, int64_t metres, const char* text, in
     Arrows::onNavStatus(kNavPosition, &position[0], position.size(), &arrows);
 }
 
-// The configured file selects both the graph and its log once, before start(), even if the file changes meanwhile.
-void routeModeSelectedOnce() {
-    for (int single = 0; single < 2; ++single) {
-        FakeKombi k;
-        Place p;
-        if (single) {
-            touch(p.single);
-        }
-        Arrows arrows(p.config(k.port()));
-        if (single) {
-            CHECK(unlink(p.single.c_str()) == 0);
-        } else {
-            touch(p.single);
-        }
-
-        LogCapture log;
-        arrows.start();
-        const std::string lines = log.stop();
-        CHECK(lines.find(single ? "route graph: next maneuver only (14 requests)"
-                                : "route graph: whole captured route") != std::string::npos);
-        CHECK(lines.find(single ? "route graph: whole captured route" : "route graph: next maneuver only") ==
-              std::string::npos);
-
-        const size_t count = single ? 14 : 97;
-        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
-        CHECK(k.waitFor(count) && k.count() == count);
-        arrows.stop();
-        CHECK(k.count() == count + 6 && !exists(p.marker));
-    }
+// The whole captured route, as on the car: 97 requests for a route start, the cancel's 6 at the stop.
+void wholeRoute() {
+    FakeKombi k;
+    Place p;
+    Arrows arrows(p.config(k.port()));
+    arrows.start();
+    const size_t count = 97;
+    tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+    CHECK(k.waitFor(count) && k.count() == count);
+    arrows.stop();
+    CHECK(k.count() == count + 6 && !exists(p.marker));
 }
 
 void endToEnd() {
@@ -355,8 +331,8 @@ bool keptWithin(Arrows& arrows, double seconds) {
 
 // The phone's guidance stops the BMW one through the watch (Arrows::stopBmwGuidance): sent on a fresh read that it
 // guides, at once rather than at the next 2 s read; one more stop if it still guides the check delay later, then the
-// phone is told, once, and no stop while that guidance lasts. Never without a BMW guidance, with the keep file, or
-// without a stop or a probe given to start().
+// phone is told, once, and no stop while that guidance lasts. Never without a BMW guidance, or without a stop or a
+// probe given to start().
 void bmwGuidanceStopped() {
     FakeKombi k;
     Place p;
@@ -381,10 +357,7 @@ void bmwGuidanceStopped() {
         CHECK(!arrows.stopBmwGuidance() && stopsStay(3, 0.5));  // not stopped again while that guidance lasts
         g_bmw = 0;
         usleep(2500000);  // the watch reads its end (every 2 s)
-        g_bmw = 1;
-        touch(p.keep);
-        CHECK(!arrows.stopBmwGuidance() && stopsStay(3, 0.5));  // the keep file: never stopped
-        unlink(p.keep.c_str());
+        g_bmw = 1;        // a new BMW guidance: stopped again
         g_stopEnds = true;
         CHECK(arrows.stopBmwGuidance() && stopsReach(4, 1.5));
         arrows.stop();
@@ -641,7 +614,7 @@ void configuredPort() {
 }  // namespace
 
 int main() {
-    routeModeSelectedOnce();
+    wholeRoute();
     endToEnd();
     bmwNavigationWins();
     bmwStopSchedule();
@@ -653,8 +626,8 @@ int main() {
     portFollowsOffers();
     configuredPort();
     puts(
-        "PASS kombi nav: route mode and log, menu setting, session end, exit, marker of a killed run, BMW navigation, "
-        "its guidance stopped for the phone's (once, one more at most, never without it, keep file), refusal, MOST "
+        "PASS kombi nav: whole route, menu setting, session end, exit, marker of a killed run, BMW navigation, "
+        "its guidance stopped for the phone's (once, one more at most, never without it), refusal, MOST "
         "cluster left alone by an Ethernet KOMBI, Ethernet KOMBI left once the MOST fields answered, port announced by "
         "the cluster, followed, configured without announcement");
     return 0;

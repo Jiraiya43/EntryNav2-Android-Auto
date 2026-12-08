@@ -39,7 +39,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `media_metadata.hpp` | The phone's track details on the media status channel (title, artist, album), read and cut before a character, handed over when they change; never logged (pure, tested on PC) |
 | `tcp_server` | Waiting for the phone's connection on the car's Wi-Fi |
 | `wireless_setup` | Bluetooth exchange that gives the Wi-Fi to the phone |
-| `sdr_builder` | Description of the car sent to the phone (driver's side and fuel included); the platform gives it the `vehicle` file and the car's fuel, and removes the missing sensors from it, declaring those of the car's readings it gave a value for; with Android Auto sound, the music keeps the template's one 48 kHz configuration |
+| `sdr_builder` | Description of the car sent to the phone (driver's side and fuel included); the platform gives it the car's coding and fuel, and removes the missing sensors from it, declaring those of the car's readings it gave a value for; with Android Auto sound, the music keeps the template's one 48 kHz configuration |
 | `car_location.hpp` | The car's position to the Android Auto sensor |
 | `car_sensors.hpp` | The car's gear, parking brake, outside temperature, odometer and fuel range and reserve to the Android Auto sensors GEAR, PARKING_BRAKE, ENVIRONMENT, ODOMETER and FUEL: their messages, each sent on a change only once the phone started it, a transient error while the car gives none (pure, tested on PC) |
 | `crash_handler` | Trace of a crash, then the cleanup registered by the platform |
@@ -71,8 +71,8 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `evo_ccs.hpp`, `evo_touch_frame.hpp` | Messages of the BMW controller (two controller generations) and touchscreen frames |
 | `controller_layout.hpp` | Which key each button is, according to the car's coding, as iDrive does (G- or F-type controller) |
 | `car_brand.hpp` | Brand coded in iDrive (BMW or MINI): brand announced to the phone, edges of the screen hidden by the MINIs' round frame |
-| `driver_side.hpp` | Driver's side coded in the car (left- or right-hand drive), announced to the phone unless the `vehicle` file has a `side=` line |
-| `car_series.hpp` | Series coded in the car (G20, F56…), announced to the phone as the model unless the `vehicle` file has a `model=` line |
+| `driver_side.hpp` | Driver's side coded in the car (left- or right-hand drive), announced to the phone |
+| `car_series.hpp` | Series coded in the car (G20, F56…), announced to the phone as the model |
 | `evo_gps` | Passive reading of the car's GPS; the car's wheel speed on each fix, as CarPlay sends it: the speed sent while it is fresh, the position held where the car stopped while it says 0 (tested on PC) |
 | `car_vehicle`, `wheel_speed.hpp` | The car's wheel speed (CarSpeed2, 1/64 km/h) and engine type (VehiclePartType) read from the Vehicle block `0x05` through the controller reader's vMOST connection, as CarPlay reads them; its gear, parking brake and odometer (same block), outside temperature (Climate `0x71`) and fuel range and reserve (cluster, KombiInterface `0xE0`), as iDrive reads them, for the phone's sensors: a copy of each block and one read of each function, nothing else sent; the engine type as the fuel told to the phone (tested on PC) |
 | `evo_sdr_sensors` | The sensors declared to the phone: day/night and driving status, the position with the car's GNSS ring, and each of the car's readings once it gave a value (ENVIRONMENT added to the template) (tested on PC) |
@@ -96,7 +96,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `phone_audio_recall.hpp` | The phone's Bluetooth calls and audio asked again of the stack during a wireless session when they dropped on their own (15 s after, every 30 s, every 2 minutes after 5 minutes), or when the phone whose Bluetooth was turned off comes back; nothing outside a session, nor for only one of the two closed by the phone or a drop the car wanted (tested on PC) |
 | `evo_elf.hpp` | Symbols exported by a library of the car, read from its file |
 | `evo_control`, `control_address.hpp` | Commands from the app to the service, through a Unix socket with an abstract name (neither a file nor a network port); `skip next` and `skip prev` from the skip hook, `voice` from the voice key |
-| `kombi_nav` | Guidance service towards the cluster and the head-up display: threads, `kombi-off` setting, emergency cancel; the BMW navigation's watch, which also stops its guidance for the phone's (`bmw-guidance-keep` setting) |
+| `kombi_nav` | Guidance service towards the cluster and the head-up display: threads, `kombi-off` setting, emergency cancel; the BMW navigation's watch, which also stops its guidance for the phone's |
 | `bmw_guidance_stop.hpp` | When the BMW guidance is stopped for the phone's, as iDrive stops it for CarPlay: on a reading just before that it guides, once per start of the phone's guidance, one more 5 s later if it still guides, then left guiding until it ends (pure, tested on PC) |
 | `kombi_phone` | Reading Android Auto's navigation messages |
 | `kombi_guide` | Guidance machine: maneuver, distance, lanes, street, approach |

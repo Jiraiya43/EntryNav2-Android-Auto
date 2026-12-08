@@ -52,8 +52,6 @@ ArrowsConfig::ArrowsConfig()
       handle(0xC8),
       offFile(evo::contract::kKombiOff),
       markerFile(evo::contract::kKombiShown),
-      singleFile(evo::contract::kKombiSingle),
-      bmwKeepFile(evo::contract::kBmwGuidanceKeep),
       bmwStopCheckS(kBmwStopCheckS) {}
 
 SendOutcome Arrows::Output::send(const std::vector<Request>& requests, std::string* why) {
@@ -67,8 +65,7 @@ bool Arrows::Output::cancel(std::string* why) {
 
 Arrows::Arrows(const ArrowsConfig& config)
     : config_(config),
-      singleManeuver_(access(config_.singleFile.c_str(), F_OK) == 0),
-      graph_(config_.handle, config_.guide.hideBar ? 255 : RouteGraph::kTemplateBar, singleManeuver_),
+      graph_(config_.handle, config_.guide.hideBar ? 255 : RouteGraph::kTemplateBar),
       link_(config_.clusterAddress, config_.clusterPort),
       output_(*this),
       guide_(graph_, output_, config_.guide),
@@ -116,9 +113,6 @@ bool Arrows::bmwGuiding() {
 }
 
 bool Arrows::stopBmwGuidance() {
-    if (access(config_.bmwKeepFile.c_str(), F_OK) == 0) {
-        return false;
-    }
     pthread_mutex_lock(&watchMu_);
     const bool stops = stop_ && bmwStop_.want();
     pthread_mutex_unlock(&watchMu_);
@@ -155,7 +149,6 @@ void Arrows::start(BmwProbe probe, BmwStop stop) {
     }
     probe_ = probe;
     link_.armEmergencyCancel(graph_);
-    ELOG(kTag, "route graph: %s", singleManeuver_ ? "next maneuver only (14 requests)" : "whole captured route");
     if (pthread_create(&worker_, nullptr, &Arrows::workerMain, this) != 0) {
         ELOG(kTag, "cannot start the worker thread: arrows disabled");
         return;

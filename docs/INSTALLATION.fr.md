@@ -106,24 +106,10 @@ cd / && md5sum -c /tmp/entrynav2-android-auto-$V/MD5SUMS
 - Le dernier `md5sum -c` relit les fichiers installés : chacun doit répondre `OK`.
 - Si `mount -o remount,ro /` échoue, le redémarrage qui suit remet le système en lecture seule.
 
-Facultatif, la voiture annoncée au téléphone : le modèle et l'année qu'il affiche, et le carburant. Sans ce fichier,
-il affiche la série codée dans la voiture (par exemple « G20 » ou « F56 », « iDrive » si le codage ne la dit pas), 2019
-et le carburant du type de moteur de la voiture (essence, diesel ou électrique ; essence si la voiture n'en dit aucun) :
-l'unité ne connaît pas le nom du modèle. La marque, BMW ou MINI, vient du codage de l'iDrive et ne se
-règle pas ici. Le côté du conducteur, pour lequel Android Auto dispose son écran, vient
-aussi du codage de la voiture (voir plus bas pour l'imposer).
-
-Remplacer `MODELE` et `ANNEE` par ceux de la voiture (par exemple `320d` et `2020`, ou `Cooper S` et `2019`) ;
-24 caractères au plus pour le modèle : lettres sans accent, chiffres, espaces, `-`, `.` et `_`. Remplacer `CARBURANT`
-par `petrol` (essence) ou `diesel`, qui l'emportent sur le type de moteur de la voiture ; une autre valeur laisse celui
-de la voiture.
-
-```sh
-mkdir -p /var/local/data/AA && printf 'model=MODELE\nyear=ANNEE\nfuel=CARBURANT\n' > /var/local/data/AA/vehicle
-```
-
-Si le journal du service dit `driver side not read` (codage illisible) ou annonce le mauvais côté, une ligne
-`side=left` (volant à gauche) ou `side=right` (volant à droite) ajoutée à ce fichier l'emporte sur le codage.
+La voiture annoncée au téléphone vient de la voiture elle-même : la série codée dans l'iDrive comme modèle (par
+exemple « G20 » ou « F56 », « iDrive » si le codage ne la dit pas), le carburant de son type de moteur (essence si la
+voiture n'en dit aucun), le côté du conducteur codé dans la voiture (Android Auto dispose son écran pour ce côté) et la
+marque, BMW ou MINI. Rien à régler.
 
 Puis redémarrer l'unité :
 

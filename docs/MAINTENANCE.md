@@ -10,16 +10,12 @@ The service reads no setting from its environment: its values are fixed, in the 
 
 | File | Effect |
 |---|---|
-| `vehicle` | The car announced to the phone, one line per setting: `model=…`, `year=…`, `side=left` or `side=right` (driver's side: Android Auto lays out its screen for that side), `fuel=petrol` or `fuel=diesel`. Without this file or without a line: the series coded in the car ("G20", "F56"; "iDrive" if the coding does not say), 2019, the fuel of the car's engine type (petrol, diesel or electric, [below](#the-cars-speed-engine-type-and-navigation-coding); petrol if the car says none), and the side coded in the car (left-hand drive if it is unreadable); a `side=` or `fuel=` line wins over the car. The brand (BMW or MINI) comes from iDrive's coding |
 | `usb` | Present: Android Auto over a USB cable instead of wireless (the menu's *USB cable instead of wireless* box). Empty, or the name of the only socket to watch: see [USB](USB.md) |
 | `autostart` | Present: Android Auto starts with iDrive (the menu's *Start automatically* box) |
-| `entry-direct` | Present: iDrive's *Android Auto* row opens Android Auto directly, instead of its menu |
 | `kombi-off` | Present: nothing is sent to the cluster or the head-up display (Ethernet on the G series or MOST on the F series) |
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's address and the fields the BMW navigation uses on it, learned during guidance ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is learned again at the next BMW guidance; damaged, it is ignored then written again |
-| `kombi-single-maneuver` | Present at start: graph limited to the next maneuver, for a cluster that refuses the full route (see below). Without this file: historical graph |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
-| `bmw-guidance-keep` | Present: set by hand (no menu box), the BMW guidance is never stopped when the phone starts guiding, as in 0.13.0-rc.23; read at each start of the phone's guidance, no restart needed, see [below](#one-guidance-at-a-time). Absent: the phone's guidance stops the BMW one, as iDrive stops it for CarPlay |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `update-report.txt` | Written by the update from a USB stick ([installation](INSTALLATION.md#from-a-usb-stick-without-a-pc)): what its last check or installation found and did. Copied with the logs |
 | `update-pending` | Present during the few seconds when an update from a USB stick puts its files in place, or after a power cut at that moment: the next update reads it to finish. Do not touch it, except after a reinstallation over SSH, which makes it useless |
@@ -30,25 +26,6 @@ Example, turn the guidance on the cluster off, then back on:
 touch /var/local/data/AA/kombi-off
 rm /var/local/data/AA/kombi-off
 ```
-
-### Graph limited to the next maneuver
-
-If the cluster refuses the graph with several routes with `0x26`, stop Android Auto in its menu,
-then select the graph limited to the next maneuver:
-
-```sh
-mkdir -p /var/local/data/AA && touch /var/local/data/AA/kombi-single-maneuver
-```
-
-Start Android Auto again from its menu to apply this choice. To go back to the historical graph,
-stop Android Auto, remove the file, then start Android Auto again:
-
-```sh
-rm -f /var/local/data/AA/kombi-single-maneuver
-```
-
-No restart of iDrive and no coding change is needed. Result and limits:
-[compatibility](COMPATIBILITY.md#arrows-on-the-g01-cluster--software-146).
 
 ## Back to Android Auto with MEDIA
 
@@ -91,15 +68,7 @@ guidance state turns active), the service stops the BMW guidance and the phone k
 - A BMW route started while the phone guides is the user's: it wins as before (the phone is told *native*), until the
   phone's next start of guidance.
 
-The `bmw-guidance-keep` file, set by hand and read at each start of the phone's guidance, keeps the BMW guidance:
-nothing is ever stopped, everything is as in 0.13.0-rc.23. To try one way and then the other, no restart needed:
-
-```sh
-touch /var/local/data/AA/bmw-guidance-keep
-rm /var/local/data/AA/bmw-guidance-keep
-```
-
-While the BMW navigation guides and is not stopped (the keep file, or a guidance kept through the stops):
+While the BMW navigation guides and is not stopped (a guidance kept through the stops):
 
 - The phone's navigation focus requests are answered *native*: the car's navigation guides. A phone given the focus
   during this session is told so once, unrequested, when the BMW guidance starts.
@@ -136,12 +105,9 @@ To be checked in a car, with *Keep logs* ticked:
 3. Then the map key: Android Auto's navigation. Then a BMW route started again in iDrive while Maps guides: the
    `navigation focus NATIVE, told to the phone unrequested` line, no stop; the map key stays with iDrive.
 4. Any `stop 2 of 2` or `still guides` line: please send the logs (and what iDrive showed).
-5. With `touch /var/local/data/AA/bmw-guidance-keep`: a BMW route, then Maps: the
-   `NATIVE, the car's navigation guides` line and no `BMW guidance stop` line, as in 0.13.0-rc.23; does the phone
-   refuse to guide, or guide anyway (two voices)? Then `rm /var/local/data/AA/bmw-guidance-keep`.
-6. A Google Maps guidance, then a BMW route started in iDrive: the `told to the phone unrequested` line within a few
+5. A Google Maps guidance, then a BMW route started in iDrive: the `told to the phone unrequested` line within a few
    seconds; nothing stopped. Does Maps end its guidance and its voice prompts, or carry on?
-7. No BMW route during the whole drive: only `PROJECTED` answers, no stop line, the map key as before.
+6. No BMW route during the whole drive: only `PROJECTED` answers, no stop line, the map key as before.
 
 ## Android Auto sound (experimental)
 
@@ -457,8 +423,7 @@ for the phone, and what iDrive reads of it for its own screens, given to the pho
   there, the *Use the phone's GPS* box unticked).
 - **The engine type** (same block, function `0x701` VehiclePartType, its fourth byte), told to the phone as its fuel
   the way CarPlay tells the iPhone: `0`, `4`, `5` petrol, `6`, `7` diesel, `8`, `9` electric (no charging connector:
-  the car does not say which); any other value says nothing, and petrol stays. A `fuel=` line in the `vehicle` file
-  wins.
+  the car does not say which); any other value says nothing, and petrol stays.
 - **The gear, the parking brake, the odometer, the outside temperature and the fuel**, each to the phone's sensor of
   that name (GEAR, PARKING_BRAKE, ODOMETER, ENVIRONMENT, FUEL), read as iDrive reads them:
   - the gear from `GearBox` (same block, `0x228`: `1` neutral, `2` reverse, `3` park; `4` to `14`, which the car's
@@ -503,7 +468,7 @@ Service log, always (one line each at most per start, a summary at the end):
 | `[Vehicle] 05.00: shadow OK (0); read (Get) of 0x621 wheel speed sent (0), 0x701 engine type sent (0)` | The copy and the reads at the start |
 | `[Vehicle] car data: 05.00 read (Get) of 0x228 0x22c 0xcb5 0xd01 0xca0 sent (0); 71.00 shadow OK (0), read of 0x256 sent (0); e0.00 shadow OK (0), read of 0x512 sent (0)` | The other reads and copies at the start |
 | `[Vehicle] first wheel speed: 0x0000 = 0.0 km/h, sent with the car's position` | The first speed came: `vmostd` lets the copy through |
-| `[Vehicle] engine type 6: diesel, told to the phone unless the vehicle file says fuel=` | The engine type, and the fuel it gives |
+| `[Vehicle] engine type 6: diesel, told to the phone` | The engine type, and the fuel it gives |
 | `[Vehicle] first gear: GearBox 3, ReverseGear none = park (101), for the phone's sensor` | The first status of each kind of value (`gear`, `parking brake`, `outside temperature`, `odometer`, `tank`), and what it gives the phone (`no information, nothing sent`) |
 | `[Vehicle] first tank: reserve 0 (no), range 523 km, level 42 (no unit known: not sent), for the phone's sensor` | The cluster's tank: its reserve, its range and its level as they come |
 | `[Vehicle] 05.00 function 0x621 (wheel speed) answered an error: …` | A block refused a read (one line per function) |

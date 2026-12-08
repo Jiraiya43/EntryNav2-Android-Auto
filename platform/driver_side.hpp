@@ -5,7 +5,7 @@
 // iDrive's coding feature TYP_LENKUNG (libhmicoding.so, its table of coding features, like HMI_BRAND in
 // car_brand.hpp): va_TYP_LENKUNG_linkslenker 0x954, va_TYP_LENKUNG_rechtslenker 0x955. The iDrive app asks its variant
 // server for both (hmiapp/idrive_coding.cpp) and writes contract::kDriverSideFile when exactly one is set; the
-// service reads it at start. The vehicle file's "side=" still wins; without either, left-hand drive. Pure: no I/O.
+// service reads it at start; without it, left-hand drive. Pure: no I/O.
 // tests/test_evo_sdr.cpp.
 #ifndef ENTRY_AAD_PLATFORM_DRIVER_SIDE_HPP
 #define ENTRY_AAD_PLATFORM_DRIVER_SIDE_HPP

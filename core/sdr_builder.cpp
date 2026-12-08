@@ -150,8 +150,8 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const DisplayPlan& dis
 
 SdrIdentity::SdrIdentity()
     : carMake("BMW"),
-      // No model name is stored on the head unit, only its series (car_series.hpp): "iDrive" until the coding or the
-      // vehicle file gives one.
+      // No model name is stored on the head unit, only its series (car_series.hpp): "iDrive" until the coding gives
+      // one.
       carModel("iDrive"),
       carYear("2019"),
       // The phone keeps its per-car settings under this id: never change it.
@@ -161,8 +161,7 @@ SdrIdentity::SdrIdentity()
       swBuild("entry-aad"),
       swVersion("0.0.0"),
       driverPosition(DriverPosition::kLeft),
-      fuel(FuelType::kUnleaded),
-      fuelFromFile(false) {}
+      fuel(FuelType::kUnleaded) {}
 
 bool validCarModel(const std::string& s) {
     if (s.empty() || s.size() > 24) {
@@ -176,51 +175,6 @@ bool validCarModel(const std::string& s) {
             return false;
         }
     }
-    return true;
-}
-
-bool validCarYear(const std::string& s) {
-    bool ok = s.size() == 4 && (s[0] == '1' || s[0] == '2');
-    for (size_t i = 1; ok && i < 4; ++i) {
-        ok = s[i] >= '0' && s[i] <= '9';
-    }
-    return ok;
-}
-
-bool SdrIdentity::loadVehicleFile(const char* path) {
-    FILE* file = fopen(path, "r");
-    if (!file) {
-        return false;
-    }
-    char text[64];
-    while (fgets(text, sizeof(text), file)) {
-        std::string line(text);
-        while (!line.empty() && (line[line.size() - 1] == '\n' || line[line.size() - 1] == '\r')) {
-            line.erase(line.size() - 1);
-        }
-        if (line.compare(0, 6, "model=") == 0 && validCarModel(line.substr(6))) {
-            carModel = line.substr(6);
-        } else if (line.compare(0, 5, "year=") == 0 && validCarYear(line.substr(5))) {
-            carYear = line.substr(5);
-        } else if (line.compare(0, 5, "side=") == 0) {
-            const std::string side = line.substr(5);
-            if (side == "right") {
-                driverPosition = DriverPosition::kRight;
-            } else if (side == "left") {
-                driverPosition = DriverPosition::kLeft;
-            }
-        } else if (line.compare(0, 5, "fuel=") == 0) {
-            const std::string kind = line.substr(5);
-            if (kind == "diesel") {
-                fuel = FuelType::kDiesel;
-                fuelFromFile = true;
-            } else if (kind == "petrol") {
-                fuel = FuelType::kUnleaded;
-                fuelFromFile = true;
-            }
-        }
-    }
-    fclose(file);
     return true;
 }
 
@@ -381,19 +335,16 @@ void setDiscoveryTrim(DiscoveryTrim trim) {
     g_trim = trim;
 }
 
-std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,
-                                              const char* softwareVersion, const DisplayPlan& display, const char* make,
-                                              DriverPosition codedSide, const char* codedModel, bool audioOverAa,
-                                              const FuelType* carFuel, uint32_t carSensors) {
+std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* softwareVersion,
+                                              const DisplayPlan& display, const char* make, DriverPosition codedSide,
+                                              const char* codedModel, bool audioOverAa, const FuelType* carFuel,
+                                              uint32_t carSensors) {
     SdrIdentity identity;
-    identity.driverPosition = codedSide;  // before the file, whose "side=" and "model=" win
+    identity.driverPosition = codedSide;
     if (codedModel && validCarModel(codedModel)) {
         identity.carModel = codedModel;
     }
-    if (vehicleFile) {
-        identity.loadVehicleFile(vehicleFile);
-    }
-    const bool fuelFromCar = carFuel && !identity.fuelFromFile;  // the file's "fuel=" wins
+    const bool fuelFromCar = carFuel != nullptr;
     if (fuelFromCar) {
         identity.fuel = *carFuel;
     }

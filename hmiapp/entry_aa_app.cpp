@@ -266,8 +266,7 @@ bool onStartRow(void*, const bmw::Parcel&) {
             return true;
         }
         forgetBootGuard();
-        // Connected: the row reads "Open Android Auto". Same path as the direct entry button (entry-direct), validated
-        // on the car.
+        // Connected: the row reads "Open Android Auto" (the same path as the old direct entry, validated on the car).
         if (readyToShow(readServiceState())) {
             g_hold.showAndHold("Open row", monoSeconds());
             return true;
@@ -303,7 +302,6 @@ bool onStopRow(void*, const bmw::Parcel&) {
 
 // Entry button "Android Auto" (iDrive Media menu): the app's menu, so Stop never requires Android Auto on screen;
 // its first row opens Android Auto. Android Auto starts if it is not running (it comes up by itself once connected).
-// With the entry-direct file: as CarPlay's, connected -> Android Auto on screen at once.
 bool onEntry(void* self, const bmw::Parcel&) {
     try {
         if (!g_runApp || !self) {
@@ -312,10 +310,6 @@ bool onEntry(void* self, const bmw::Parcel&) {
         bmw::PluginApp* app = static_cast<bmw::PluginApp*>(self);
         ServiceState d = readServiceState();
         alog("entry: Android Auto selected (service %s, pid %d)", d.state, d.pid);
-        if (access(contract::kEntryDirect, F_OK) == 0 && readyToShow(d)) {
-            g_hold.showAndHold("entry button", monoSeconds());
-            return true;
-        }
         app->triggerEvent(kEvOpenMenu);
         if (d.pid == 0 && !stopInProgress()) {
             forgetBootGuard();

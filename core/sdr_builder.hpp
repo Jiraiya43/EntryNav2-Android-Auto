@@ -27,18 +27,12 @@ struct SdrIdentity {
     std::string huMake, huModel, swBuild, swVersion;
     DriverPosition driverPosition;
     FuelType fuel;
-    bool fuelFromFile;  // the vehicle file said "fuel=": the car's own reading does not replace it
     // A left-hand drive petrol BMW "iDrive" of 2019 on an EntryNav2, swVersion "0.0.0": what is announced until the
-    // vehicle file and the program give their own.
+    // car's coding, its own readings and the program give their own.
     SdrIdentity();
-    // The car as written at installation, one setting per line: "model=320d xDrive", "year=2021", "side=left" or
-    // "side=right", "fuel=petrol" or "fuel=diesel". A missing file or an invalid line keeps the default values. False
-    // if unreadable.
-    bool loadVehicleFile(const char* path);
 };
-// Accepted model and year: 1 to 24 of A-Z a-z 0-9 space . _ -, and 1xxx or 2xxx.
+// Accepted model: 1 to 24 of A-Z a-z 0-9 space . _ -.
 bool validCarModel(const std::string& s);
-bool validCarYear(const std::string& s);
 
 // The steps of buildCarServiceDiscovery, in its order; each prints what it changed.
 // The identity strings replaced, at the top level and in the head unit info (field 17), and the driver's side
@@ -67,22 +61,18 @@ int retypeGuidanceSink(std::vector<uint8_t>& sdr);
 using DiscoveryTrim = int (*)(std::vector<uint8_t>& sdr, uint32_t carSensors);
 void setDiscoveryTrim(DiscoveryTrim trim);
 
-// What the phone is told about this car: the template adapted by every step above. vehicleFile: the model, year,
-// side and fuel (SdrIdentity::loadVehicleFile), given by the platform; null keeps the default ones. softwareVersion:
-// the version of the program, announced as the head unit's software version; null keeps "0.0.0". display: the panel
-// and the canvas chosen for it; the reference car's when not given. make: the car's and the head unit's maker as
-// iDrive is coded ("MINI"); null keeps "BMW". codedSide: the driver's side as the car is coded, used unless the
-// vehicle file says "side=". codedModel: the car's series as iDrive is coded ("G20"), used unless the vehicle file
-// says "model="; null or invalid keeps "iDrive". audioOverAa: sound through Android Auto, the car plays the phone's
+// What the phone is told about this car: the template adapted by every step above. softwareVersion: the version of
+// the program, announced as the head unit's software version; null keeps "0.0.0". display: the panel and the canvas
+// chosen for it; the reference car's when not given. make: the car's and the head unit's maker as iDrive is coded
+// ("MINI"); null keeps "BMW". codedSide: the driver's side as the car is coded. codedModel: the car's series as iDrive
+// is coded ("G20"); null or invalid keeps "iDrive". audioOverAa: sound through Android Auto, the car plays the phone's
 // media and guidance itself: the template's media sink (channel 9, the music at 48 kHz, aa::kMediaRate) and its
 // guidance sink (channel 8) stay as they are, instead of removeMediaChannel and retypeGuidanceSink; false, the default,
 // is the description of every car so far, byte for byte.
-// carFuel: the fuel the car says it runs on, used unless the vehicle file says "fuel="; null keeps the file's, or
-// petrol. carSensors: the sensors the car's readings gave a value for (DiscoveryTrim), handed to the platform's trim;
-// 0, the default, declares none of them.
-std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,
-                                              const char* softwareVersion, const DisplayPlan& display = DisplayPlan(),
-                                              const char* make = nullptr,
+// carFuel: the fuel the car says it runs on; null keeps petrol. carSensors: the sensors the car's readings gave a value
+// for (DiscoveryTrim), handed to the platform's trim; 0, the default, declares none of them.
+std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* softwareVersion,
+                                              const DisplayPlan& display = DisplayPlan(), const char* make = nullptr,
                                               DriverPosition codedSide = DriverPosition::kLeft,
                                               const char* codedModel = nullptr, bool audioOverAa = false,
                                               const FuelType* carFuel = nullptr, uint32_t carSensors = 0);

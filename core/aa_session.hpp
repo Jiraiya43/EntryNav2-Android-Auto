@@ -101,9 +101,6 @@ public:
     void setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data = nullptr,
                       AudioTakenQuery taken = nullptr);
     void setTouchForwarding(bool on) { inbox_.setTouchForwarding(on); }  // on by default; keys go either way
-    // The file holding the car's model, year, side and fuel (SdrIdentity::loadVehicleFile), read at each service
-    // discovery; kept as given, so it must outlive the session. None by default: the default car.
-    void setVehicleFile(const char* path) { vehicleFile_ = path; }
     // The program's version, announced to the phone as the head unit's software version; kept as given. None by
     // default: "0.0.0".
     void setSoftwareVersion(const char* version) { softwareVersion_ = version; }
@@ -111,13 +108,11 @@ public:
     void setDisplay(const DisplayPlan& display) { display_ = display; }
     // The maker announced to the phone, as iDrive is coded ("MINI"); kept by the caller. Null: "BMW".
     void setCarMake(const char* make) { carMake_ = make; }
-    // The driver's side as the car is coded; the vehicle file's "side=" still wins. Left by default.
+    // The driver's side as the car is coded. Left by default.
     void setCodedDriverSide(DriverPosition side) { codedSide_ = side; }
-    // The model as the car is coded (its series, "G20"); kept by the caller. The vehicle file's "model=" still wins.
-    // Null: "iDrive".
+    // The model as the car is coded (its series, "G20"); kept by the caller. Null: "iDrive".
     void setCodedModel(const char* model) { codedModel_ = model; }
-    // The fuel as the car says it; the vehicle file's "fuel=" still wins. Without a query, or when it says nothing:
-    // petrol.
+    // The fuel as the car says it. Without a query, or when it says nothing: petrol.
     void setCarFuel(CarFuelQuery query, void* user_data) {
         carFuel_.fn = query;
         carFuel_.user = user_data;
@@ -251,7 +246,6 @@ private:
     Callback<MonotonicClock> clock_;
     int lookMs_;  // the longest wait on the phone's socket before the clock is read again
     Callback<AudioCallback> audio_;
-    const char* vehicleFile_;
     const char* softwareVersion_;
     const char* carMake_;
     DriverPosition codedSide_;

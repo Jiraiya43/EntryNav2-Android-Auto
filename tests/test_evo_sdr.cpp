@@ -4,7 +4,7 @@
 
 // Linked with platform/evo_sdr_sensors.cpp: channel 9 is still dropped by the core, the sensor channel is
 // reduced to NIGHT_MODE (10) + DRIVING_STATUS (13) (plus LOCATION with the car's GNSS ring), and every other channel
-// stays byte-identical. Also checks the vehicle file read by SdrIdentity, and the side and fuel told to the phone.
+// stays byte-identical. Also checks the default car, and the side and fuel told to the phone.
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -272,55 +272,30 @@ int main() {
     CHECK(evo::addSdrSensors(cut, std::vector<int>({11})) == 0 && cut == cutBefore);
     // Through the core: the description built with the car's readings gets them from the trim; without, as before.
     std::vector<uint64_t> built;
-    channels(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, aa::DisplayPlan(),
-                                          nullptr, aa::DriverPosition::kLeft, nullptr, false, nullptr, car),
+    channels(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, aa::DisplayPlan(), nullptr,
+                                          aa::DriverPosition::kLeft, nullptr, false, nullptr, car),
              built);
     CHECK(built == std::vector<uint64_t>({5, 6, 7, 8, 10, 11, 13}));
-    channels(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr), built);
+    channels(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr), built);
     CHECK(built == std::vector<uint64_t>({10, 13}));
-    // Vehicle file (written at installation for another car): model, year, side and fuel, invalid lines ignored.
-    char vehicle[96];
-    snprintf(vehicle, sizeof(vehicle), "/tmp/entry-sdr-vehicle-%d", int(getpid()));
-    f = fopen(vehicle, "w");
-    CHECK(f);
-    fputs(
-        "model=320d xDrive\r\nyear=2021\nside=right\r\nfuel=diesel\nmodel=bad;model\nyear=3021\nother=1\n"
-        "side=centre\nside=Left\nfuel=electric\nfuel=petrol \n",
-        f);
-    fclose(f);
-    aa::SdrIdentity id;
-    CHECK(id.carModel == "iDrive" && id.carYear == "2019");
-    CHECK(id.driverPosition == aa::DriverPosition::kLeft && id.fuel == aa::FuelType::kUnleaded);
-    CHECK(id.loadVehicleFile(vehicle) && id.carModel == "320d xDrive" && id.carYear == "2021");
-    CHECK(id.driverPosition == aa::DriverPosition::kRight && id.fuel == aa::FuelType::kDiesel);
-    f = fopen(vehicle, "w");  // written again for a left-hand drive petrol car: the last valid line wins
-    CHECK(f);
-    fputs("side=left\nfuel=petrol\n", f);
-    fclose(f);
-    CHECK(id.loadVehicleFile(vehicle) && id.driverPosition == aa::DriverPosition::kLeft &&
-          id.fuel == aa::FuelType::kUnleaded && id.carModel == "320d xDrive");
-    unlink(vehicle);
+    // The default car: a left-hand drive petrol "iDrive" of 2019.
     aa::SdrIdentity none;
-    CHECK(!none.loadVehicleFile(vehicle) && none.carModel == "iDrive");
+    CHECK(none.carModel == "iDrive" && none.carYear == "2019");
     CHECK(none.driverPosition == aa::DriverPosition::kLeft && none.fuel == aa::FuelType::kUnleaded);
     // What the phone is told: the template says left-hand drive (field 6 = 0), unleaded plus electric (fuel types 1
     // and 10) and a Tesla Supercharger connector (8). A car gets its own side and exactly one fuel, no connector.
     std::vector<uint8_t> sensorService, source;
     CHECK(value(orig, 6) == 0 && service(orig, 1, sensorService) && sub(sensorService, 2, source));
     CHECK(values(source, 3) == std::vector<uint64_t>({1, 10}) && values(source, 4) == std::vector<uint64_t>({8}));
-    const std::vector<uint8_t> leftPetrol =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr);
+    const std::vector<uint8_t> leftPetrol = aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr);
     CHECK(values(leftPetrol, 6) == std::vector<uint64_t>({0}));
     CHECK(service(leftPetrol, 1, sensorService) && sub(sensorService, 2, source));
     CHECK(values(source, 3) == std::vector<uint64_t>({1}) && values(source, 4).empty());
     CHECK(value(source, 2) == 256);  // the rest of the sensor source stays
-    f = fopen(vehicle, "w");
-    CHECK(f);
-    fputs("side=right\nfuel=diesel\n", f);
-    fclose(f);
+    const aa::FuelType dieselCar = aa::FuelType::kDiesel;
     const std::vector<uint8_t> rightDiesel =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr);
-    unlink(vehicle);
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, aa::DisplayPlan(), nullptr,
+                                     aa::DriverPosition::kRight, nullptr, false, &dieselCar);
     CHECK(values(rightDiesel, 6) == std::vector<uint64_t>({1}));
     CHECK(service(rightDiesel, 1, sensorService) && sub(sensorService, 2, source));
     CHECK(values(source, 3) == std::vector<uint64_t>({4}) && values(source, 4).empty());
@@ -331,25 +306,10 @@ int main() {
         differing += leftPetrol[i] != rightDiesel[i] ? 1 : 0;
     }
     CHECK(differing == 2);
-    // The side coded in the car (driver_side.hpp): told to the phone, unless the vehicle file says "side=".
+    // The side coded in the car (driver_side.hpp): told to the phone.
     const std::vector<uint8_t> codedRight = aa::buildCarServiceDiscovery(
-        kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, aa::DisplayPlan(), nullptr, aa::DriverPosition::kRight);
+        kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, aa::DisplayPlan(), nullptr, aa::DriverPosition::kRight);
     CHECK(values(codedRight, 6) == std::vector<uint64_t>({1}) && codedRight.size() == leftPetrol.size());
-    f = fopen(vehicle, "w");
-    CHECK(f);
-    fputs("model=118i\nside=left\n", f);
-    fclose(f);
-    const std::vector<uint8_t> fileLeft = aa::buildCarServiceDiscovery(
-        kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, aa::DisplayPlan(), nullptr, aa::DriverPosition::kRight);
-    f = fopen(vehicle, "w");
-    CHECK(f);
-    fputs("model=118i\n", f);
-    fclose(f);
-    const std::vector<uint8_t> fileWithoutSide = aa::buildCarServiceDiscovery(
-        kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, aa::DisplayPlan(), nullptr, aa::DriverPosition::kRight);
-    unlink(vehicle);
-    CHECK(values(fileLeft, 6) == std::vector<uint64_t>({0}) &&
-          values(fileWithoutSide, 6) == std::vector<uint64_t>({1}));
     bool right = false;
     CHECK(aa::parseDriverSide("right\n", right) && right && !strcmp(aa::driverSideName(right), "right"));
     CHECK(aa::parseDriverSide("left", right) && !right && !strcmp(aa::driverSideName(right), "left"));
@@ -365,13 +325,11 @@ int main() {
     std::vector<uint8_t> noSensors = sided;
     CHECK(!aa::declareFuel(noSensors, aa::FuelType::kDiesel) && noSensors == sided);
     CHECK(aa::validCarModel("X3 M40i") && !aa::validCarModel("") && !aa::validCarModel(std::string(25, 'a')) &&
-          !aa::validCarModel("a'b") && aa::validCarYear("1999") && !aa::validCarYear("999") &&
-          !aa::validCarYear("3000"));
+          !aa::validCarModel("a'b"));
     // The software version announced: the program's own when it gives one, "0.0.0" otherwise; nothing else moves.
-    const std::vector<uint8_t> unversioned =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr);
+    const std::vector<uint8_t> unversioned = aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr);
     const std::vector<uint8_t> versioned =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, "12.34.56-rc.7");
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, "12.34.56-rc.7");
     const std::string plain(unversioned.begin(), unversioned.end()), named(versioned.begin(), versioned.end());
     CHECK(plain.find("0.0.0") != std::string::npos && plain.find("12.34.56-rc.7") == std::string::npos);
     CHECK(named.find("12.34.56-rc.7") != std::string::npos && named.find("0.0.0") == std::string::npos);
@@ -400,7 +358,7 @@ int main() {
           !aa::planDisplay(0, 480, refused) && !aa::planDisplay(800, 0, refused) &&
           refused.reference());  // a refused panel leaves the plan as it was
     // The reference car: the very bytes sent before the panel was read, whether the plan is given or not.
-    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same) == unversioned);
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same) == unversioned);
     // Wireless: the 1280x720 canvas at most; over the car's 2.4 GHz access point a phone asked for 1920x1080 closed
     // the session at the video setup (#180). A panel that canvas does not hold shows its top part stretched, both
     // axes equally; the phone is told what the reference car tells it.
@@ -410,7 +368,7 @@ int main() {
           capped.shownHeight == 480 && capped.bottomInset() == 240 && capped.rightInset() == 0 && capped.scaled() &&
           capped.phoneWidth() == 1280 && capped.phoneHeight() == 480);
     CHECK(capped.touchScale() > 0.888 && capped.touchScale() < 0.889);
-    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, capped) == unversioned);
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, capped) == unversioned);
     CHECK(aa::planDisplay(1280, 480, capSame, 2) && capSame.reference() && !capSame.scaled() &&
           capSame.touchScale() == 1.0);
     CHECK(aa::planDisplay(800, 480, capSmall, 2) && capSmall.resolution == 1 && !capSmall.scaled());
@@ -423,12 +381,12 @@ int main() {
           s.top == 0 && s.bottom == 240 && s.left == 0 && s.right == 0 && s.touchW == 1280 && s.touchH == 720);
     // An 800x480 panel: the small canvas shown whole, no margin, no inset, a touchscreen of its size.
     const std::vector<uint8_t> forSmall =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, small);
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, small);
     CHECK(shown(forSmall, s) && s.resolution == 1 && s.marginW == 0 && s.marginH == 0 && s.density == 140 &&
           s.top == 0 && s.bottom == 0 && s.left == 0 && s.right == 0 && s.touchW == 800 && s.touchH == 480);
     // A 1440x540 panel: the large canvas, its UI kept in the top-left 1440x540.
     const std::vector<uint8_t> forWide =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, wide);
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, wide);
     CHECK(shown(forWide, s) && s.resolution == 3 && s.marginW == 0 && s.marginH == 0 && s.bottom == 540 &&
           s.right == 480 && s.top == 0 && s.left == 0 && s.touchW == 1920 && s.touchH == 1080);
     // The brand file the iDrive app writes: "MINI" or "BMW", nothing else.
@@ -445,10 +403,10 @@ int main() {
     mini.hiddenSide = aa::surroundSide(aa::CarBrand::kMini, mini.width);
     smallMini.hiddenSide = aa::surroundSide(aa::CarBrand::kMini, smallMini.width);
     const std::vector<uint8_t> forMini =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, mini, "MINI");
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, mini, "MINI");
     CHECK(shown(forMini, s) && s.resolution == 2 && s.bottom == 240 && s.left == 40 && s.right == 40 &&
           s.touchW == 1280 && s.touchH == 720);
-    CHECK(shown(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, smallMini), s) &&
+    CHECK(shown(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, smallMini), s) &&
           s.left == 25 && s.right == 25 && s.bottom == 0 && s.touchW == 800);
     // The phone's own display, in whose pixels touches are sent: the canvas less the margins.
     CHECK(same.phoneWidth() == 1280 && same.phoneHeight() == 480 && same.leftInset() == 0);
@@ -463,7 +421,7 @@ int main() {
         ++makes;
     }
     CHECK(makes == 4);  // car make and head unit make, twice each
-    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, "") == unversioned);
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, "") == unversioned);
     // Nothing but the picture and the touchscreen differs: every other channel is the reference car's.
     std::vector<uint64_t> sensorsA, sensorsB;
     std::map<uint64_t, std::vector<uint8_t>> reference = channels(unversioned, sensorsA),
@@ -472,8 +430,8 @@ int main() {
     for (std::map<uint64_t, std::vector<uint8_t>>::iterator it = reference.begin(); it != reference.end(); ++it) {
         CHECK(other.count(it->first) && (it->first == 6 || it->first == 7 || other[it->first] == it->second));
     }
-    // The series coded in the car (car_series.hpp): the model told to the phone, unless the vehicle file says
-    // "model=". The table: distinct ids and names, every name valid in the series file and as a model.
+    // The series coded in the car (car_series.hpp): the model told to the phone. The table: distinct ids and names,
+    // every name valid in the series file and as a model.
     char series[6] = {0};
     for (size_t i = 0; i < aa::kSeriesVariantCount; ++i) {
         CHECK(aa::kSeriesVariants[i].id != aa::kVariantSeriesUnknown);
@@ -498,8 +456,8 @@ int main() {
     CHECK(!aa::parseCarSeries("g20", series) && !aa::parseCarSeries("G", series) &&
           !aa::parseCarSeries("G20 xDrive", series) && !aa::parseCarSeries("", series) &&
           !aa::parseCarSeries(nullptr, series) && !strcmp(series, "RR31"));
-    const std::vector<uint8_t> codedG20 = aa::buildCarServiceDiscovery(
-        kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr, aa::DriverPosition::kLeft, "G20");
+    const std::vector<uint8_t> codedG20 = aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr,
+                                                                       same, nullptr, aa::DriverPosition::kLeft, "G20");
     const std::string g20Text(codedG20.begin(), codedG20.end());
     CHECK(g20Text.find("G20") != std::string::npos && g20Text.find("iDrive") == std::string::npos);
     const std::string unversionedText(unversioned.begin(), unversioned.end());
@@ -512,30 +470,21 @@ int main() {
         ++g20s;
     }
     CHECK(idrives > 0 && g20s == idrives && codedG20.size() == unversioned.size() - 3 * idrives);
-    f = fopen(vehicle, "w");
-    CHECK(f);
-    fputs("model=320d\n", f);
-    fclose(f);
-    const std::vector<uint8_t> fileModel = aa::buildCarServiceDiscovery(
-        kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, same, nullptr, aa::DriverPosition::kLeft, "G20");
-    unlink(vehicle);
-    const std::string fileText(fileModel.begin(), fileModel.end());
-    CHECK(fileText.find("320d") != std::string::npos && fileText.find("G20") == std::string::npos);
-    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, "G2;0") == unversioned);
-    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, nullptr) == unversioned);
     // Sound through Android Auto (the menu's box, once the car allows it): the media channel kept and the prompts left
     // as GUIDANCE, so that the phone sends both over the link; without it, channel 9 dropped and the prompts declared
     // as system sound (both over the car's Bluetooth), the very bytes of before.
-    const std::vector<uint8_t> overAa = aa::buildCarServiceDiscovery(
-        kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr, aa::DriverPosition::kLeft, nullptr, true);
+    const std::vector<uint8_t> overAa = aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same,
+                                                                     nullptr, aa::DriverPosition::kLeft, nullptr, true);
     std::vector<uint8_t> mediaService, guidanceService, sink;
     CHECK(service(overAa, 9, mediaService) && sub(mediaService, 3, sink) && value(sink, 2) == 3);
     CHECK(service(overAa, 8, guidanceService) && sub(guidanceService, 3, sink) && value(sink, 2) == 1);
     CHECK(!service(unversioned, 9, mediaService) && service(unversioned, 8, guidanceService) &&
           sub(guidanceService, 3, sink) && value(sink, 2) == 2);
-    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, nullptr, false) == unversioned);
     // Its music is the template's own media service, byte for byte: one configuration, 48 kHz 16-bit stereo
     // (aa::kMediaRate). A phone offered 44.1 kHz first closed every session before setting its sound up. The prompts
@@ -566,54 +515,22 @@ int main() {
     puts("PASS sound through Android Auto: channel 9 kept and the prompts as GUIDANCE only when the car takes them");
     puts("PASS sound through Android Auto: the music is the template's one 48 kHz configuration, byte for byte");
     // The fuel the car says it runs on (its engine type, platform/car_vehicle.hpp): told to the phone, one fuel and no
-    // connector, unless the vehicle file says "fuel="; not known, the very bytes of before.
+    // connector; not known, the very bytes of before.
     CHECK(static_cast<int>(aa::FuelType::kElectric) == 10);  // the template's FUEL_TYPE_ELECTRIC
     const aa::FuelType carDiesel = aa::FuelType::kDiesel, carElectric = aa::FuelType::kElectric;
     const std::vector<uint8_t> diesel =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
                                      aa::DriverPosition::kLeft, nullptr, false, &carDiesel);
     CHECK(service(diesel, 1, sensorService) && sub(sensorService, 2, source));
     CHECK(values(source, 3) == std::vector<uint64_t>({4}) && values(source, 4).empty());
     const std::vector<uint8_t> charged =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
                                      aa::DriverPosition::kLeft, nullptr, false, &carElectric);
     CHECK(service(charged, 1, sensorService) && sub(sensorService, 2, source));
     CHECK(values(source, 3) == std::vector<uint64_t>({10}) && values(source, 4).empty());
-    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, nullptr, same, nullptr,
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, nullptr, false, nullptr) == unversioned);
-    f = fopen(vehicle, "w");  // the file says petrol: it wins over the car's diesel
-    CHECK(f);
-    fputs("model=320d\nfuel=petrol\n", f);
-    fclose(f);
-    const std::vector<uint8_t> filePetrol =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, same, nullptr,
-                                     aa::DriverPosition::kLeft, nullptr, false, &carDiesel);
-    CHECK(service(filePetrol, 1, sensorService) && sub(sensorService, 2, source));
-    CHECK(values(source, 3) == std::vector<uint64_t>({1}));
-    f = fopen(vehicle, "w");  // a file without a valid "fuel=": the car's
-    CHECK(f);
-    fputs("model=320d\nfuel=electric\nfuel=diesel \n", f);
-    fclose(f);
-    aa::SdrIdentity unsaid;
-    CHECK(unsaid.loadVehicleFile(vehicle) && !unsaid.fuelFromFile && unsaid.fuel == aa::FuelType::kUnleaded);
-    const std::vector<uint8_t> fileWithoutFuel =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, same, nullptr,
-                                     aa::DriverPosition::kLeft, nullptr, false, &carElectric);
-    CHECK(service(fileWithoutFuel, 1, sensorService) && sub(sensorService, 2, source));
-    CHECK(values(source, 3) == std::vector<uint64_t>({10}));
-    f = fopen(vehicle, "w");
-    CHECK(f);
-    fputs("fuel=diesel\n", f);
-    fclose(f);
-    aa::SdrIdentity said;
-    CHECK(!said.fuelFromFile && said.loadVehicleFile(vehicle) && said.fuelFromFile);
-    const std::vector<uint8_t> fileDiesel =
-        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, vehicle, nullptr, same, nullptr,
-                                     aa::DriverPosition::kLeft, nullptr, false, &carElectric);
-    unlink(vehicle);
-    CHECK(service(fileDiesel, 1, sensorService) && sub(sensorService, 2, source));
-    CHECK(values(source, 3) == std::vector<uint64_t>({4}));
-    puts("PASS fuel: the car's engine type told to the phone unless the vehicle file says fuel=, electric as 10");
+    puts("PASS fuel: the car's engine type told to the phone, electric as 10");
     // BMW's factory navigation as CarPlay reads the car's coding (nav_coding.hpp): "coding/NAVIGATION", byte 9's low
     // nibble; 1, 2, 4, 6, 7 and 9 are a car with it.
     uint8_t block[100];

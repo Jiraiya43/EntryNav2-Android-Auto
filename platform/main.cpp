@@ -163,7 +163,7 @@ aa::CarBrand readCarBrand() {
 }
 
 // The driver's side the iDrive app read in the car's coding (driver_side.hpp). Without the file (an older app, or a
-// coding that says nothing sure), left; the vehicle file's "side=" wins either way.
+// coding that says nothing sure), left.
 aa::DriverPosition readCodedDriverSide() {
     bool right = false;
     FILE* f = fopen(evo::contract::kDriverSideFile, "re");
@@ -175,13 +175,12 @@ aa::DriverPosition readCodedDriverSide() {
     if (read) {
         ELOG("Main", "driver side coded in the car: %s", aa::driverSideName(right));
     } else {
-        ELOG("Main", "driver side not read from %s: left, unless the vehicle file says otherwise",
-             evo::contract::kDriverSideFile);
+        ELOG("Main", "driver side not read from %s: left", evo::contract::kDriverSideFile);
     }
     return right ? aa::DriverPosition::kRight : aa::DriverPosition::kLeft;
 }
 // The series the iDrive app read in the car's coding (car_series.hpp), into out (6 bytes). Without the file (an older
-// app, or a coding that says nothing sure), empty: the vehicle file's model, or "iDrive".
+// app, or a coding that says nothing sure), empty: "iDrive".
 void readCarSeries(char* out) {
     out[0] = 0;
     FILE* f = fopen(evo::contract::kSeriesFile, "re");
@@ -191,9 +190,9 @@ void readCarSeries(char* out) {
         fclose(f);
     }
     if (read) {
-        ELOG("Main", "series coded in the car: %s (told to the phone unless the vehicle file gives a model)", out);
+        ELOG("Main", "series coded in the car: %s (told to the phone as its model)", out);
     } else {
-        ELOG("Main", "series not read from %s: the vehicle file's model, or iDrive", evo::contract::kSeriesFile);
+        ELOG("Main", "series not read from %s: the phone is told iDrive", evo::contract::kSeriesFile);
     }
 }
 }  // namespace
@@ -344,8 +343,7 @@ int main(int argc, char** argv) {
     app.session.setCodedModel(series[0] ? series : nullptr);
     app.usbPort = usbPort ? usbPort : "";
     app.session.setTouchForwarding(input == evo::INPUT_FORWARD);
-    app.session.setVehicleFile(evo::contract::kVehicle);  // the car's model, year, side, fuel; written at installation
-    app.session.setCarFuel(evo::CarVehicle::fuelQuery, &app.vehicle);  // its engine type, unless the file says fuel=
+    app.session.setCarFuel(evo::CarVehicle::fuelQuery, &app.vehicle);  // its engine type
     app.session.setSoftwareVersion(ENTRY_AAD_VERSION);                 // the file VERSION, given by the Makefile
     // Declared after app: destroyed (and joined) before the session their callbacks post to.
     evo::EvoTouch touch;

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The car's series as iDrive is coded ("G20", "F48", "F56"): the model the phone is told about when the vehicle file
-// gives none (#15).
+// The car's series as iDrive is coded ("G20", "F48", "F56"): the model the phone is told about (#15).
 //
 // iDrive's coding feature BAUREIHE (libhmicoding.so, its table of coding features; block 0x3004 SYSTEM_EINSTELLUNGEN,
 // byte 4, the byte CarPlay reads to name the car to an iPhone): one variant per series, va_BAUREIHE_<series>. The
