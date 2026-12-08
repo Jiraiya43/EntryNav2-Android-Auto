@@ -23,7 +23,7 @@ LIMITS = (("GLIBC_", (2, 15)), ("GLIBCXX_", (3, 4, 17)))
 QEMU = ["qemu-arm", "-L", str(SYSROOT), "-E", "LD_LIBRARY_PATH=/usr/local/lib:/usr/lib:/lib", "-E", "LD_BIND_NOW=1"]
 
 
-def check_arm_elf(path, *, shared=False, readelf="arm-linux-gnueabihf-readelf"):
+def check_arm_elf(path, *, shared=False, readelf="readelf"):
     """Check ARM ABI and version limits; return (interpreter, versions, needed). This does not load the file."""
     with path.open("rb") as handle:
         elf = ELFFile(handle)
