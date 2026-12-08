@@ -223,6 +223,9 @@ AccessorySwitch askAccessoryMode(UsbDevice& device, unsigned& protocol) {
     uint8_t version[2] = {0, 0};
     const int n = device.control(0xc0, kGetProtocol, 0, 0, version, sizeof(version), kRequestMs);
     protocol = version[0] | (static_cast<unsigned>(version[1]) << 8);
+    if (n == -ETIMEDOUT || (n >= 0 && n < static_cast<int>(sizeof(version)))) {
+        return kSwitchProbeFailed;
+    }
     if (n != static_cast<int>(sizeof(version)) || protocol < 1) {
         return kSwitchNotAndroid;
     }

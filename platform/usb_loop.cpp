@@ -25,6 +25,7 @@ const unsigned kMaxSilentTries = 24;  // sessions in a row the phone said nothin
 const unsigned kMaxClaimTries = 10;   // turns in a row its interface was held or not ready
 const unsigned kMaxAskFailures = 3;   // switch requests that failed half-way
 const unsigned kMaxUnanswered = 5;    // per phone: switch requests taken, with no accessory back
+const unsigned kMaxProbeRetries = 3;  // retries after a timeout or short AOA version reply
 const uint32_t kUnpluggedMs = 6000;   // no phone on the bus for this long: it was unplugged
 const unsigned kReturnStepUs = 20000;
 
@@ -54,6 +55,11 @@ public:
     }
 
 private:
+    struct ProbeRetry {
+        unsigned address, failures;
+        ProbeRetry() : address(0), failures(0) {}
+    };
+
     // Sleeps, but not past a stop request.
     void rest(unsigned ms) {
         for (unsigned waited = 0; waited < ms && !host_.stopRequested(); waited += 50) {
@@ -110,6 +116,14 @@ private:
 
     // A device that was unplugged, or came back as another one, may be looked at again.
     void forgetGone() {
+        for (std::map<std::string, ProbeRetry>::iterator it = probeRetries_.begin(); it != probeRetries_.end();) {
+            UsbPhone now;
+            if (!readUsbDevice(setup_.sysfs, it->first, now) || now.address != it->second.address) {
+                probeRetries_.erase(it++);
+            } else {
+                ++it;
+            }
+        }
         for (std::map<std::string, unsigned>::iterator it = leftAlone_.begin(); it != leftAlone_.end();) {
             UsbPhone now;
             if (!readUsbDevice(setup_.sysfs, it->first, now) || now.address != it->second) {
@@ -233,7 +247,18 @@ private:
         unsigned protocol = 0;
         const AccessorySwitch result = askAccessoryMode(*device, protocol);
         delete device;
-        if (result == kSwitchNotAndroid) {
+        if (result == kSwitchProbeFailed) {
+            ProbeRetry& retry = probeRetries_[phone.port];
+            if (retry.address != phone.address) {
+                retry.address = phone.address;
+                retry.failures = 0;
+            }
+            if (++retry.failures <= kMaxProbeRetries) {
+                return false;
+            }
+        }
+        probeRetries_.erase(phone.port);
+        if (result == kSwitchNotAndroid || result == kSwitchProbeFailed) {
             ELOG("UsbLoop", "device %04x:%04x on %s is not an Android phone: left alone", phone.vendor, phone.product,
                  phone.port.c_str());
             leaveAlone(phone);
@@ -321,6 +346,7 @@ private:
     std::map<std::string, unsigned> leftAlone_;  // port and address of the devices not to touch again
     std::map<std::string, Unanswered> unanswered_;
     std::map<std::string, PortCounts> counts_;
+    std::map<std::string, ProbeRetry> probeRetries_;
     uint32_t quietSince_;
     bool quiet_;  // just after a reset: the bus is not looked at
     uint32_t emptySince_;
