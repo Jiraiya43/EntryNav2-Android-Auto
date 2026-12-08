@@ -177,7 +177,7 @@ def check_plugin_info(path):
 
 
 def inspect(path, shared):
-    interpreter, versions, needed = check_arm_elf(path, shared=shared, readelf="readelf")
+    interpreter, versions, needed = check_arm_elf(path, shared=shared)
     with path.open("rb") as handle:
         elf = ELFFile(handle)
         paths = [

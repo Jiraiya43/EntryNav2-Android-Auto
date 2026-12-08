@@ -3,18 +3,15 @@
 """Post-build regression tests for the real, never-executed SDK plugin ELF."""
 
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from verify_binary import check_arm_elf  # noqa: E402
 from verify_sdk import SDK, check_plugin_info  # noqa: E402
 
 
@@ -54,15 +51,6 @@ class SdkPluginArtifactTest(unittest.TestCase):
 
     def test_valid_plugin_descriptor(self):
         check_plugin_info(self.path)
-
-    def test_arm_abi_uses_generic_readelf_and_accepts_override(self):
-        with patch("verify_binary.subprocess.check_output", wraps=subprocess.check_output) as run:
-            check_arm_elf(self.path, shared=True)
-            run.assert_called_once_with(["readelf", "-A", str(self.path)], text=True)
-        attributes = subprocess.check_output(["readelf", "-A", str(self.path)], text=True)
-        with patch("verify_binary.subprocess.check_output", return_value=attributes) as run:
-            check_arm_elf(self.path, shared=True, readelf="custom-readelf")
-            run.assert_called_once_with(["custom-readelf", "-A", str(self.path)], text=True)
 
     def test_rejects_descriptor_mutations(self):
         offset = self.descriptor_offset

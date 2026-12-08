@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Check the ARM programs of a release against the copy of the car's libraries, under QEMU; nothing connects to the car.
 
-Writes artifacts/wireless-validation.json, whose fingerprints the packaging requires: a program rebuilt since then
-must be checked again. The developer tools (evo-check, evo-capture) are not in a release: tests/run_qemu.py runs them.
+Writes artifacts/wireless-validation.json, whose fingerprints the packaging requires: a program or plugin rebuilt
+since then must be checked again. The developer tools (evo-check, evo-capture) are not in a release:
+tests/run_qemu.py runs them.
 """
 
 import json
@@ -33,7 +34,14 @@ def main():
             "qemu_hu_libraries_LD_BIND_NOW": "PASS",
             "architecture": "ARMv7 hard-float",
         }
-    check_arm_elf(ROOT / "hmiapp/libEntryAad.so", shared=True)
+    plugin = ROOT / "hmiapp/libEntryAad.so"
+    _, versions, _ = check_arm_elf(plugin, shared=True)
+    report["binaries"]["hmiapp/libEntryAad.so"] = {
+        "sha256": sha256(plugin.read_bytes()).hexdigest(),
+        "bytes": plugin.stat().st_size,
+        "required_versions": versions,
+        "architecture": "ARMv7 hard-float",
+    }
     (ROOT / "artifacts").mkdir(exist_ok=True)
     (ROOT / "artifacts/wireless-validation.json").write_text(json.dumps(report, indent=2) + "\n")
     print("PASS release programs: ARM ABI and eager loading with the copied HU libraries; hardware NOT RUN")

@@ -42,19 +42,21 @@ SIGNING_KEY = ROOT / ".secrets/update-signing-key.pem"
 UPDATE_FIRST_LINE = "entrynav2-android-auto update 1"
 
 
-def validated_programs() -> dict:
-    """The ARM programs, exactly those recorded by the last validation."""
+def validated_binaries() -> dict:
+    """The ARM programs and plugin, exactly those recorded by the last validation."""
     report_path = ROOT / "artifacts/wireless-validation.json"
     if not report_path.is_file():
         raise SystemExit(f"FAIL: {report_path} missing: run make verify_binary verify_wireless first")
     report = json.loads(report_path.read_text())
-    programs = {}
-    for name in PROGRAMS:
+    binaries = {}
+    destinations = {name: f"opt/aa/{name}" for name in PROGRAMS}
+    destinations["hmiapp/libEntryAad.so"] = f"{PLUGIN}/libEntryAad.so"
+    for name, destination in destinations.items():
         data = (ROOT / name).read_bytes()
-        if report["binaries"][name]["sha256"] != sha256(data).hexdigest():
+        if report["binaries"].get(name, {}).get("sha256") != sha256(data).hexdigest():
             raise SystemExit(f"FAIL: {name} differs from the validated one: rebuild, then make verify_wireless")
-        programs[f"opt/aa/{name}"] = data
-    return programs
+        binaries[destination] = data
+    return binaries
 
 
 def update_list(version: str, files: dict) -> bytes:
@@ -102,10 +104,10 @@ def release_files(version: str, key) -> dict:
         [sys.executable, "-I", str(ROOT / "hmiapp/make_db.py"), str(ROOT / "hmiapp/res"), str(ROOT / "hmiapp")],
         check=True,
     )
-    files = {f"{PLUGIN}/{name}": (ROOT / "hmiapp" / name).read_bytes() for name in PLUGIN_FILES}
-    if not files[f"{PLUGIN}/libEntryAad.so"].startswith(b"\x7fELF"):
-        raise SystemExit("FAIL: hmiapp/libEntryAad.so is not an ARM build")
-    files.update(validated_programs())
+    files = {
+        f"{PLUGIN}/{name}": (ROOT / "hmiapp" / name).read_bytes() for name in PLUGIN_FILES if name != "libEntryAad.so"
+    }
+    files.update(validated_binaries())
     files["MD5SUMS"] = "".join(f"{md5(data).hexdigest()}  {name}\n" for name, data in sorted(files.items())).encode()
     files["UPDATE"] = update_list(version, files)
     if key is not None:
