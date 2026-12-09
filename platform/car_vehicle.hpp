@@ -117,7 +117,8 @@ public:
     void keepLogs(bool on) { keepLogs_ = on; }
 
     // ---- any thread ----
-    // The last CarSpeed2 status (WheelSpeed::fresh says whether it still counts).
+    // The last CarSpeed2 status, however old, as CARPLAY keeps it (wheel_speed.hpp); none before the first, nor once
+    // the connection is lost or the reader stopped.
     WheelSpeed wheelSpeed() const;
     // The gear, parking brake, outside temperature, odometer and fuel as the last statuses say them, for the phone's
     // sensors; nothing known before the first status, nor once the connection is lost.

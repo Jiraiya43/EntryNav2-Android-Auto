@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the car says of itself (platform/car_vehicle.hpp) on a fake vMOST connection: the wheel speed and engine type
 // as CARPLAY decodes them, the gear, parking brake, odometer, outside temperature and tank as iDrive does, what is
-// asked of the bus (one copy per block, one Get per function, nothing else), the speed's freshness and scale, the fuel
-// told to the phone, and the readings for its sensors: units, values that say nothing, none once the connection is
-// lost. Runs on the PC and on ARM under QEMU.
+// asked of the bus (one copy per block, one Get per function, nothing else), the speed's scale, the last speed kept as
+// CARPLAY keeps it and the position held on it through a long stop until the car sends another or the connection goes,
+// the fuel told to the phone, and the readings for its sensors: units, values that say nothing, none once the
+// connection is lost. Runs on the PC and on ARM under QEMU.
 #include <stdio.h>
 #include <string.h>
 
 #include <vector>
 
 #include "car_vehicle.hpp"
+#include "evo_gps.hpp"
 #include "evo_log.hpp"
 
 #define CHECK(c)                                                 \
@@ -231,25 +233,25 @@ bool meanings() {
     return true;
 }
 
-bool speedScaleAndFreshness() {
+bool speedScaleAndValidity() {
     // 1/64 km/h, as navTimPascd converts it: value / 64 * 1000 / 3600 m/s.
     const evo::WheelSpeed s36(2304, 1000);  // 36 km/h
     CHECK(s36.kmh() == 36.0 && s36.mps() == 10.0);
     const evo::WheelSpeed s50(3200, 1000);
     CHECK(s50.kmh() == 50.0 && s50.mps() > 13.888 && s50.mps() < 13.889);
     CHECK(evo::WheelSpeed(1, 0).kmh() == 1.0 / 64);
-    // Fresh: a valid value that came less than a second ago.
-    CHECK(s36.fresh(1000) && s36.fresh(1999) && !s36.fresh(2000) && !s36.fresh(90000));
-    CHECK(s36.fresh(990));  // stored on the reader's thread just after the main loop read its clock
-    CHECK(!s36.fresh(1000 - 1000));
-    CHECK(!evo::WheelSpeed(evo::kCarSpeedInvalid, 1000).fresh(1000));     // no value is never fresh
-    CHECK(!evo::WheelSpeed().fresh(0) && !evo::WheelSpeed().fresh(500));  // nothing came yet
+    // Valid: a value the car gave, however old, as CARPLAY samples its last one; its age for the log only.
+    CHECK(s36.valid() && evo::WheelSpeed(0, 1000).valid());
+    CHECK(s36.ageMs(1000) == 0 && s36.ageMs(1999) == 999 && s36.ageMs(71000) == 70000);
+    CHECK(s36.ageMs(990) == 0);  // stored on the reader's thread just after the main loop read its clock
+    CHECK(!evo::WheelSpeed(evo::kCarSpeedInvalid, 1000).valid());  // no value is never valid
+    CHECK(!evo::WheelSpeed().valid());                             // nothing came yet
     evo::WheelSpeed unseen;
     unseen.raw = 0;
     unseen.atMs = 1000;
-    CHECK(!unseen.fresh(1000));                      // a value that never came, whatever it holds
+    CHECK(!unseen.valid());                          // a value that never came, whatever it holds
     const evo::WheelSpeed wrapping(0, 0xFFFFFF00u);  // the 32-bit clock wraps
-    CHECK(wrapping.fresh(0xFFFFFF00u + 999) && wrapping.fresh(0x000002E0u) && !wrapping.fresh(0x000002E8u));
+    CHECK(wrapping.ageMs(0xFFFFFF00u + 999) == 999 && wrapping.ageMs(0x000002E8u) == 1000);
     return true;
 }
 
@@ -322,14 +324,14 @@ bool onTheBus() {
     const uint32_t before = evo::monoMs();
     vehicle.onMessage(message(0x05, 0x00, 0x621, 0xC, stopped, 2));
     evo::WheelSpeed w = vehicle.wheelSpeed();
-    CHECK(w.seen && w.raw == 0 && w.fresh(evo::monoMs()) && w.atMs - before < 1000);
+    CHECK(w.seen && w.raw == 0 && w.valid() && w.atMs - before < 1000);
     const uint8_t moving[] = {0x0C, 0x80};
     vehicle.onMessage(message(0x05, 0x00, 0x621, 0xC, moving, 2));
     CHECK(vehicle.wheelSpeed().raw == 3200);
     const uint8_t gone[] = {0xFF, 0xFF};
     vehicle.onMessage(message(0x05, 0x00, 0x621, 0xC, gone, 2));
     w = vehicle.wheelSpeed();
-    CHECK(w.seen && w.raw == evo::kCarSpeedInvalid && !w.fresh(evo::monoMs()));
+    CHECK(w.seen && w.raw == evo::kCarSpeedInvalid && !w.valid());
     const uint8_t electric[] = {0x21, 0x00, 0x01, 0x08, 0x01, 0x05, 0x00};
     vehicle.onMessage(message(0x05, 0x00, 0x701, 0xC, electric, 7));
     CHECK(evo::CarVehicle::fuelQuery(&fuel, &vehicle) && fuel == aa::FuelType::kElectric);
@@ -341,9 +343,11 @@ bool onTheBus() {
     const uint8_t error[] = {0x01, 0x02};  // an error answer changes nothing
     vehicle.onMessage(message(0x05, 0x00, 0x621, 0xF, error, 2));
     CHECK(vehicle.wheelSpeed().raw == evo::kCarSpeedInvalid);
-    // The end: each copy given back while the connection holds; nothing else sent.
+    vehicle.onMessage(message(0x05, 0x00, 0x621, 0xC, stopped, 2));
+    CHECK(vehicle.wheelSpeed().valid());
+    // The end: each copy given back while the connection holds; nothing else sent; the last speed forgotten.
     vehicle.finish(port);
-    CHECK(port.shadows.size() == 6 && port.sent.size() == 9);
+    CHECK(port.shadows.size() == 6 && port.sent.size() == 9 && !vehicle.wheelSpeed().seen);
     CHECK(port.shadows[3].fblock == 0x05 && port.shadows[3].inst == 0x00 && !port.shadows[3].on);
     CHECK(port.shadows[4].fblock == 0x71 && port.shadows[4].inst == 0x00 && !port.shadows[4].on);
     CHECK(port.shadows[5].fblock == 0xE0 && port.shadows[5].inst == 0x00 && !port.shadows[5].on);
@@ -484,17 +488,107 @@ bool withoutWheelSpeed() {
     return true;
 }
 
+// A CarSpeed2 status from the car.
+void say(evo::CarVehicle& vehicle, uint16_t raw) {
+    const uint8_t data[2] = {static_cast<uint8_t>(raw >> 8), static_cast<uint8_t>(raw & 0xFF)};
+    vehicle.onMessage(message(0x05, 0x00, 0x621, 0xC, data, 2));
+}
+
+// The receiver's fix at t ms, drifting about a metre a second whatever the car does.
+aa::CarLocation drifting(uint32_t t) {
+    return evo::gpsDegrees(48.1 + (t / 1000) * 0.00001, 11.5, t);
+}
+
+// The position held on the last speed, as CARPLAY keeps it: a car that sends its speed only when it changes (70 s
+// without a value at a stop, as the M2 F87 of #265) keeps the position where it stopped for the whole stop, with
+// nothing asked of the bus but the one read at the start; the first speed that is not 0 lets it go. Then each end of
+// the hold: 0xFFFF, the connection lost, the reader stopped, a new start of the service.
+bool holdLikeCarPlay() {
+    FakePort port;
+    evo::CarVehicle vehicle;
+    vehicle.readWheelSpeed(true);
+    vehicle.tick(0, port);
+    CHECK(port.sent.size() == 9);
+    evo::StandstillHold hold;
+    uint16_t last = evo::kCarSpeedInvalid;
+    int32_t stoppedLat = 0;
+    // The main loop's turns: 10 s driving at about 30 km/h, a 70 s stop, 5 s driving again.
+    for (uint32_t t = 0; t < 85000; t += 100) {
+        const bool still = t >= 10000 && t < 80000;
+        const uint16_t speed = still ? 0 : static_cast<uint16_t>(1920 + (t / 100) % 8);
+        if (speed != last) {
+            say(vehicle, speed);  // the car's status, only when its speed changes
+            last = speed;
+        }
+        vehicle.tick(t, port);
+        const aa::CarLocation fix = drifting(t);
+        const aa::CarLocation p = hold.apply(fix, vehicle.wheelSpeed());
+        CHECK(p.valid);
+        if (still) {
+            stoppedLat = stoppedLat ? stoppedLat : p.latitudeE6;
+            CHECK(hold.holding() && p.latitudeE6 == stoppedLat && p.hasSpeed && p.speedMps == 0 && !p.hasBearing);
+        } else {
+            CHECK(!hold.holding() && p.latitudeE6 == fix.latitudeE6 && p.hasSpeed && p.speedMps > 8);
+        }
+    }
+    CHECK(stoppedLat == drifting(10000).latitudeE6 && stoppedLat != drifting(79900).latitudeE6);
+    CHECK(port.sent.size() == 9);  // the one read of each function at the start, nothing more
+    // Moving off: the first value that is not 0, however small, lets the position go.
+    say(vehicle, 0);
+    CHECK(hold.apply(drifting(90000), vehicle.wheelSpeed()).latitudeE6 == drifting(90000).latitudeE6);
+    CHECK(hold.holding() && hold.apply(drifting(95000), vehicle.wheelSpeed()).latitudeE6 == drifting(90000).latitudeE6);
+    say(vehicle, 1);  // 1/64 km/h
+    aa::CarLocation p = hold.apply(drifting(95100), vehicle.wheelSpeed());
+    CHECK(!hold.holding() && p.latitudeE6 == drifting(95100).latitudeE6 && p.hasSpeed && p.speedMps > 0);
+    // 0xFFFF: the car no longer knows its speed, the receiver's fix as it is.
+    say(vehicle, 0);
+    hold.apply(drifting(96000), vehicle.wheelSpeed());
+    say(vehicle, evo::kCarSpeedInvalid);
+    p = hold.apply(drifting(99000), vehicle.wheelSpeed());
+    CHECK(!hold.holding() && p.latitudeE6 == drifting(99000).latitudeE6 && !p.hasSpeed);
+    // The connection lost: the last speed forgotten, the hold ends and nothing holds it again.
+    say(vehicle, 0);
+    hold.apply(drifting(100000), vehicle.wheelSpeed());
+    CHECK(hold.holding());
+    vehicle.connectionLost();
+    CHECK(!vehicle.wheelSpeed().seen);
+    p = hold.apply(drifting(103000), vehicle.wheelSpeed());
+    CHECK(!hold.holding() && p.latitudeE6 == drifting(103000).latitudeE6);
+    CHECK(port.sent.size() == 9);
+    // The reader stopped: likewise.
+    FakePort closing;
+    evo::CarVehicle stopping;
+    stopping.readWheelSpeed(true);
+    stopping.tick(0, closing);
+    say(stopping, 0);
+    evo::StandstillHold held;
+    held.apply(drifting(1000), stopping.wheelSpeed());
+    CHECK(held.holding());
+    stopping.finish(closing);
+    p = held.apply(drifting(5000), stopping.wheelSpeed());
+    CHECK(!held.holding() && p.latitudeE6 == drifting(5000).latitudeE6);
+    // A new start of the service: no speed before the car sends one, nothing held.
+    evo::CarVehicle restarted;
+    evo::StandstillHold cold;
+    p = cold.apply(drifting(7000), restarted.wheelSpeed());
+    CHECK(!restarted.wheelSpeed().valid() && !cold.holding() && p.latitudeE6 == drifting(7000).latitudeE6);
+    vehicle.summary();
+    return true;
+}
+
 }  // namespace
 
 int main() {
-    if (!decoders() || !meanings() || !speedScaleAndFreshness() || !engineTypes() || !onTheBus() ||
-        !readingsForThePhone() || !withoutWheelSpeed()) {
+    if (!decoders() || !meanings() || !speedScaleAndValidity() || !engineTypes() || !onTheBus() ||
+        !readingsForThePhone() || !withoutWheelSpeed() || !holdLikeCarPlay()) {
         return 1;
     }
     puts(
-        "PASS car vehicle: CarSpeed2 and VehiclePartType as CARPLAY decodes them, 1/64 km/h, fresh under 1 s only, "
-        "engine types as CarPlay names them; gear, parking brake, odometer, outside temperature and tank as iDrive "
-        "reads them, none once the connection is lost; one copy per block and one Get per function, given back at the "
-        "end");
+        "PASS car vehicle: CarSpeed2 and VehiclePartType as CARPLAY decodes them, 1/64 km/h, the last speed kept "
+        "however old as CARPLAY keeps it, engine types as CarPlay names them; gear, parking brake, odometer, outside "
+        "temperature and tank as iDrive reads them, none once the connection is lost; one copy per block and one Get "
+        "per function, given back at the end; the position held through a 70 s stop of a car that sends its speed only "
+        "when it changes, released at the first speed that is not 0, ended by 0xFFFF, a lost connection or the reader "
+        "stopping");
     return 0;
 }

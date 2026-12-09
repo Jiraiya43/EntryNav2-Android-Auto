@@ -34,8 +34,8 @@ static uint64_t varint(const std::vector<uint8_t>& b, size_t& p) {
     assert(false);
     return 0;
 }
-// The car's wheel speed on the fixes (evo::StandstillHold): held only while a fresh speed says 0, the car's speed sent
-// while it is fresh, the fix as the receiver gives it otherwise.
+// The car's wheel speed on the fixes (evo::StandstillHold): held while the last speed says 0, however old, as CARPLAY
+// keeps it; the car's speed sent while it is not 0; the fix as the receiver gives it without a valid speed.
 static aa::CarLocation fixAt(int32_t latE6, uint64_t sampledMs) {
     aa::CarLocation p = evo::gpsDegrees(latE6 / 1000000.0, 11.5, sampledMs);
     p.hasSpeed = p.hasBearing = p.hasAltitude = p.hasAccuracy = true;
@@ -49,52 +49,54 @@ static aa::CarLocation fixAt(int32_t latE6, uint64_t sampledMs) {
 static void standstillRule() {
     evo::StandstillHold hold;
     const aa::CarLocation a = fixAt(48100000, 10000);
-    // Fresh and 0: the last valid fix, speed 0, no heading.
-    aa::CarLocation p = hold.apply(a, evo::WheelSpeed(0, 10000), 10500);
+    // 0: the last valid fix, speed 0, no heading.
+    aa::CarLocation p = hold.apply(a, evo::WheelSpeed(0, 10000));
     assert(hold.holding() && p.valid && p.latitudeE6 == a.latitudeE6 && p.longitudeE6 == a.longitudeE6);
     assert(p.hasSpeed && p.speedMps == 0 && !p.hasBearing && p.hasAltitude && p.altitudeM == 512);
     // The receiver drifts while the car stands still: each new fix goes, at its pace, where the car stopped.
     aa::CarLocation b = fixAt(48100250, 11000);
     b.altitudeM = 530;
-    p = hold.apply(b, evo::WheelSpeed(0, 10900), 11050);
+    p = hold.apply(b, evo::WheelSpeed(0, 10900));
     assert(p.valid && p.latitudeE6 == a.latitudeE6 && p.altitudeM == 512 && p.sampledMs == 11000);
     assert(p.utcSeconds == b.utcSeconds && p.hasAccuracy && p.speedMps == 0 && !p.hasBearing);
     // A fix lost meanwhile is not made up; where the car stopped stays for the next one.
     aa::CarLocation lost = b;
     lost.valid = false;
-    p = hold.apply(lost, evo::WheelSpeed(0, 11500), 11600);
+    p = hold.apply(lost, evo::WheelSpeed(0, 11500));
     assert(!p.valid && hold.holding());
-    p = hold.apply(fixAt(48100400, 12000), evo::WheelSpeed(0, 11950), 12000);
+    p = hold.apply(fixAt(48100400, 12000), evo::WheelSpeed(0, 11950));
     assert(p.valid && p.latitudeE6 == a.latitudeE6);
-    // A stale 0 (a second old) holds nothing: the receiver's fix as it is.
-    p = hold.apply(b, evo::WheelSpeed(0, 11000), 12000);
+    // A 0 the car never renewed still holds, as CARPLAY keeps its last value: a car that sends its speed only when it
+    // changes, 70 s into a stop.
+    p = hold.apply(fixAt(48100900, 81000), evo::WheelSpeed(0, 11000));
+    assert(hold.holding() && p.latitudeE6 == a.latitudeE6 && p.speedMps == 0 && !p.hasBearing);
+    // "No value" (0xFFFF) holds nothing: the receiver's fix as it is; nor does a speed never received (none came, or
+    // the controller reader's connection went and the car's vehicle reader forgot it).
+    p = hold.apply(b, evo::WheelSpeed(evo::kCarSpeedInvalid, 12000));
     assert(!hold.holding() && p.latitudeE6 == b.latitudeE6 && p.speedMps == 0.7 && p.hasBearing);
-    // Nor does "no value" (0xFFFF), nor a speed never received.
-    p = hold.apply(b, evo::WheelSpeed(evo::kCarSpeedInvalid, 12000), 12000);
-    assert(!hold.holding() && p.latitudeE6 == b.latitudeE6 && p.speedMps == 0.7 && p.hasBearing);
-    p = hold.apply(b, evo::WheelSpeed(), 12000);
+    p = hold.apply(b, evo::WheelSpeed());
     assert(!hold.holding() && p.latitudeE6 == b.latitudeE6 && p.speedMps == 0.7);
     // Stopped again: held where it stands now, not where it stood before.
-    p = hold.apply(b, evo::WheelSpeed(0, 12900), 13000);
+    p = hold.apply(b, evo::WheelSpeed(0, 12900));
     assert(hold.holding() && p.latitudeE6 == b.latitudeE6);
     // Moving: the receiver's position with the car's speed (3200 / 64 = 50 km/h), the heading kept.
     const aa::CarLocation c = fixAt(48101000, 14000);
-    p = hold.apply(c, evo::WheelSpeed(3200, 13950), 14000);
+    p = hold.apply(c, evo::WheelSpeed(3200, 13950));
     assert(!hold.holding() && p.latitudeE6 == c.latitudeE6 && p.hasSpeed && p.hasBearing && p.bearingDeg == 213);
     assert(p.speedMps > 13.888 && p.speedMps < 13.889);
     // 70 m/s (252 km/h, 16128) and over: neither speed nor heading, never clamped (evo::gpsSpeedSendable).
-    p = hold.apply(c, evo::WheelSpeed(16128, 14000), 14000);
+    p = hold.apply(c, evo::WheelSpeed(16128, 14000));
     assert(p.valid && !p.hasSpeed && !p.hasBearing && p.latitudeE6 == c.latitudeE6);
-    p = hold.apply(c, evo::WheelSpeed(16127, 14000), 14000);
+    p = hold.apply(c, evo::WheelSpeed(16127, 14000));
     assert(p.hasSpeed && p.speedMps < evo::kGpsSpeedLimitMps && p.hasBearing);
     // A receiver without a fix while the car moves: nothing to send.
-    p = hold.apply(lost, evo::WheelSpeed(3200, 14000), 14000);
+    p = hold.apply(lost, evo::WheelSpeed(3200, 14000));
     assert(!p.valid && !hold.holding());
     // Stopped with no fix yet: nothing held until a valid one comes, then that one.
     evo::StandstillHold cold;
-    p = cold.apply(lost, evo::WheelSpeed(0, 20000), 20000);
+    p = cold.apply(lost, evo::WheelSpeed(0, 20000));
     assert(!p.valid && !cold.holding());
-    p = cold.apply(a, evo::WheelSpeed(0, 20100), 20100);
+    p = cold.apply(a, evo::WheelSpeed(0, 20100));
     assert(cold.holding() && p.valid && p.latitudeE6 == a.latitudeE6 && p.speedMps == 0);
 }
 // The same through the feed the main loop calls, on a ring like this car's (external layout).
@@ -126,9 +128,14 @@ static void standstillFeed() {
     write();
     p = feed.next(reader, evo::WheelSpeed(0, evo::monoMs()));
     assert(p.valid && p.latitudeE6 == 48100000 && p.speedMps == 0);
-    p = feed.next(reader, evo::WheelSpeed(0, evo::monoMs() - evo::kWheelSpeedFreshMs));  // a second old
+    // The 0 not renewed for 70 s (a car that sends its speed only when it changes): still held, said once.
+    p = feed.next(reader, evo::WheelSpeed(0, evo::monoMs() - 70000));
+    assert(p.valid && p.latitudeE6 == 48100000 && p.speedMps == 0);
+    p = feed.next(reader, evo::WheelSpeed(0, evo::monoMs() - 71000));
+    assert(p.valid && p.latitudeE6 == 48100000);
+    p = feed.next(reader, evo::WheelSpeed(evo::kCarSpeedInvalid, evo::monoMs()));  // 0xFFFF: the receiver's fix
     assert(p.valid && p.latitudeE6 == 48100300);
-    p = feed.next(reader);  // no wheel speed at all: as before it existed
+    p = feed.next(reader);  // no wheel speed at all (the reader's connection gone): as before it existed
     assert(p.valid && p.latitudeE6 == 48100300);
     unlink(path);
 }
@@ -355,8 +362,8 @@ int main(int argc, char** argv) {
     standstillRule();
     standstillFeed();
     puts(
-        "PASS GPS wheel speed: position held only while a fresh speed says 0 (never a stale, invalid or missing one), "
-        "the car's speed sent while it is fresh, under 70 m/s");
+        "PASS GPS wheel speed: position held while the last speed says 0, however old, as CarPlay keeps it (never on "
+        "an invalid or missing one), the car's speed sent while it is not 0, under 70 m/s");
     puts(
         "PASS GPS BMW: native internal/external rings, parked clock, cold cache, validity, expiry/recovery, signed AA "
         "wire, subscription/rate, reset, phone GPS file, every speed sent under 70 m/s");

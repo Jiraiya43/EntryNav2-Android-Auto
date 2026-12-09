@@ -250,16 +250,18 @@ inline void gpsDerive(const aa::CarLocation& prev, aa::CarLocation& cur) {
     }
 }
 // The car's wheel speed on the fixes (wheel_speed.hpp), as BMW's CarPlay gives it to the iPhone with its position:
-// while it is fresh it is the speed sent, and at 0 the position is held where the car stopped (the last valid fix: its
+// the last value the car gave, however old, as CARPLAY keeps it (CarVehicle forgets it once the controller reader's
+// connection goes). It is the speed sent, and at 0 the position is held where the car stopped (the last valid fix: its
 // position and altitude) with speed 0 and no heading, so that a receiver drifting at a standstill (#265) no longer
-// moves the car on the phone. A stale, invalid or missing speed changes nothing: the fix goes as the receiver gives
-// it, as before. A fix the receiver does not give is not made up either. One per feed, on the main loop.
+// moves the car on the phone, until the car sends another speed: a car that sends it only when it changes keeps its
+// 0 for the whole stop. An invalid or missing speed changes nothing: the fix goes as the receiver gives it, as before.
+// A fix the receiver does not give is not made up either. One per feed, on the main loop.
 class StandstillHold {
 public:
     StandstillHold() : held_(false), latitudeE6_(0), longitudeE6_(0), hasAltitude_(false), altitudeM_(0) {}
     bool holding() const { return held_; }  // the car stands still and its position is held
-    aa::CarLocation apply(const aa::CarLocation& fix, const WheelSpeed& wheel, uint32_t nowMs) {
-        if (!wheel.fresh(nowMs)) {
+    aa::CarLocation apply(const aa::CarLocation& fix, const WheelSpeed& wheel) {
+        if (!wheel.valid()) {
             held_ = false;
             return fix;
         }
@@ -371,11 +373,20 @@ public:
     }
 };
 // The car's fix for the phone, one call per main-loop turn, with the car's wheel speed (StandstillHold): a log line
-// when the fix comes or goes, and every 30 s while it is valid; with the logs kept, a line when the wheel speed starts
-// or stops counting, and when the car stops or moves on (200 at most).
+// when the fix comes or goes, and every 30 s while it is valid; once per stop, when the position is still held on a 0
+// the car has not renewed for kWheelSpeedSilentMs (kSilentLines at most); with the logs kept, a line when the wheel
+// speed starts or stops counting, and when the car stops or moves on (200 at most).
 class CarGpsFeed {
 public:
-    CarGpsFeed() : valid_(false), lastLogMs_(0), keepLogs_(false), wheel_(kNoWheel), wheelLines_(0) {}
+    static const unsigned kSilentLines = 20;
+    CarGpsFeed()
+        : valid_(false),
+          lastLogMs_(0),
+          keepLogs_(false),
+          wheel_(kNoWheel),
+          wheelLines_(0),
+          silentNoted_(false),
+          silentLines_(0) {}
     void keepLogs(bool on) { keepLogs_ = on; }
     // Once, at start: whether the car's GNSS ring is there, and whether the car has BMW's factory navigation
     // (codedNavigationVariant).
@@ -385,7 +396,7 @@ public:
     }
     aa::CarLocation next(CarGpsReader& reader, const WheelSpeed& wheel = WheelSpeed()) {
         const uint32_t now = monoMs();
-        const aa::CarLocation gps = hold_.apply(reader.poll(aa::locationClockMs()), wheel, now);
+        const aa::CarLocation gps = hold_.apply(reader.poll(aa::locationClockMs()), wheel);
         if (gps.valid != valid_) {
             ELOG("GPS", "BMW fix %s", gps.valid ? "valid and fresh" : "unavailable or stale");
             valid_ = gps.valid;
@@ -407,20 +418,32 @@ public:
 private:
     enum WheelState { kNoWheel, kWheelMoves, kWheelStill };
     void noteWheel(const WheelSpeed& wheel, uint32_t now) {
-        const WheelState state = !wheel.fresh(now) ? kNoWheel : wheel.raw ? kWheelMoves : kWheelStill;
-        if (state == wheel_) {
-            return;
+        const WheelState state = !wheel.valid() ? kNoWheel : wheel.raw ? kWheelMoves : kWheelStill;
+        if (state != wheel_) {
+            wheel_ = state;
+            silentNoted_ = false;  // a new stop says it again
+            if (keepLogs_ && ++wheelLines_ <= 200) {
+                if (state == kWheelStill) {
+                    ELOG("GPS", "wheel speed 0: the position is held while the car stands still");
+                } else if (state == kWheelMoves) {
+                    ELOG("GPS", "wheel speed %.1f km/h: sent with the receiver's position", wheel.kmh());
+                } else {
+                    ELOG("GPS",
+                         "no wheel speed (none came, 0xffff, or the controller reader's connection is gone): the "
+                         "receiver's speed, as without it");
+                }
+            }
         }
-        wheel_ = state;
-        if (!keepLogs_ || ++wheelLines_ > 200) {
-            return;
-        }
-        if (state == kWheelStill) {
-            ELOG("GPS", "wheel speed 0: the position is held while the car stands still");
-        } else if (state == kWheelMoves) {
-            ELOG("GPS", "wheel speed %.1f km/h: sent with the receiver's position", wheel.kmh());
-        } else {
-            ELOG("GPS", "no wheel speed within %u ms: the receiver's speed, as without it", kWheelSpeedFreshMs);
+        // A car that sends its speed only when it changes: the 0 kept, as CARPLAY keeps it (wheel_speed.hpp).
+        if (state == kWheelStill && hold_.holding() && !silentNoted_ && wheel.ageMs(now) >= kWheelSpeedSilentMs) {
+            silentNoted_ = true;
+            if (silentLines_ < kSilentLines) {
+                ++silentLines_;
+                ELOG("GPS",
+                     "wheel speed 0 not renewed for %u ms: the position stays held until the car sends another "
+                     "speed, its last value kept as CarPlay keeps it",
+                     kWheelSpeedSilentMs);
+            }
         }
     }
     bool valid_;
@@ -429,6 +452,8 @@ private:
     StandstillHold hold_;
     WheelState wheel_;
     unsigned wheelLines_;
+    bool silentNoted_;      // this stop's line was written
+    unsigned silentLines_;  // those lines so far
 };
 }  // namespace evo
 

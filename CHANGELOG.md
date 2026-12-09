@@ -77,6 +77,13 @@ QEMU with the car's libraries).
   the old identity in that file keeps the car the phone already knows ([maintenance](docs/MAINTENANCE.md#settings)).
   Tested on PC.
 
+- At a stop, the car's position stays where the car stopped until it moves off, also on cars that send their speed
+  only when it changes, such as an M2 F87 (70 s without a value at a stop): the position let go a second after each
+  stop and drifted again ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)). The service now
+  keeps the car's last wheel speed as BMW's CarPlay keeps it, however old, until the car sends another one or the
+  connection to the car's network is lost; nothing more is read on the car's network
+  ([maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding)). Tested on PC.
+
 ## [1.0.0] - 2026-12-08 · car
 
 First stable version, tried in the reference G20 with a test build of 1.0.0; the files set by hand were taken out

@@ -442,12 +442,23 @@ nothing left of the phone's.
 for the phone, and what iDrive reads of it for its own screens, given to the phone's sensors:
 
 - **The wheel speed** (Vehicle block `0x05` instance `0`, function `0x621` CarSpeed2: one 16-bit value in 1/64 km/h,
-  `0xFFFF` none), the speed CarPlay sends the iPhone ten times a second with its position. While a value less than a
-  second old says 0, the position sent stays where the car stopped (the last valid fix then, with its altitude), with
-  speed 0 and no heading: a receiver drifting at a standstill no longer moves the car on the phone (#265). While it
-  says more, it is the speed sent with the receiver's position. A value a second old or more, `0xFFFF`, or none at all
-  changes nothing: the receiver's fix as before. Read only where the car's position goes to the phone (its GNSS ring
-  there, the *Use the phone's GPS* box unticked).
+  `0xFFFF` none), the speed CarPlay sends the iPhone ten times a second with its position. CarPlay never reads it:
+  it asks the block to notify it of each change, and every 100 ms takes the last value it received, however old.
+  The service keeps the last value the same way, from the car's own messages (it asks for no notification: the copy
+  of the block and the one read at the start only). While the last value says 0, the position sent stays where the
+  car stopped (the last valid fix then, with its altitude), with speed 0 and no heading, until the car sends another
+  speed: a receiver drifting at a standstill no longer moves the car on the phone (#265). Some cars send the speed
+  only when it changes (an M2 F87 sent none for 70 s at a stop): the 0 then holds the position for the whole stop,
+  where a limit of one second let it go a second after each stop. While the value says more, it is the speed sent
+  with the receiver's position. `0xFFFF`, no value yet, or the controller reader's connection lost or the reader
+  stopped (the last value is forgotten then) changes nothing: the receiver's fix as before. Read only where the
+  car's position goes to the phone (its GNSS ring there, the *Use the phone's GPS* box unticked).
+
+  Nothing checks the receiver's own speed against a 0 the car has not renewed: at a standstill, a receiver without a
+  good antenna gives jumps, from which the service estimates speeds of several metres a second when the receiver gives
+  none, so no threshold was found that a drifting receiver could never pass at a stop. Were a car to stop sending its
+  speed while the connection holds, the position would stay where the car last stopped until the next value: report
+  it, with the logs.
 - **The engine type** (same block, function `0x701` VehiclePartType, its fourth byte), told to the phone as its fuel
   the way CarPlay tells the iPhone: `0`, `4`, `5` petrol, `6`, `7` diesel, `8`, `9` electric (no charging connector:
   the car does not say which); any other value says nothing, and petrol stays.
@@ -503,19 +514,22 @@ Service log, always (one line each at most per start, a summary at the end):
 | `[SDR] sensors: 7 removed, 1 added, day/night + driving status + the car's odometer, fuel, parking brake, gear, outside temperature; car GPS missing (phone GPS)` | At each session: the car's readings declared to the phone (`1 added`: ENVIRONMENT, which the template lacks) |
 | `[AASession] gear: the phone subscribed to the car's reading` | The phone started one of them |
 | `[GPS] layout external: speed sent 13.9 m/s (x3.6 = 50 km/h), … (the car's wheel speed)` | Every 30 s with a fix: where the speed sent comes from (`the car stands still: position held`, `the receiver's speed`, `no speed`) |
+| `[GPS] wheel speed 0 not renewed for 1000 ms: the position stays held until the car sends another speed, its last value kept as CarPlay keeps it` | Once per stop, 20 at most: the car sends its speed only when it changes, and the hold keeps its last 0 |
 | `[Vehicle] summary: wheel_speeds=1234 longest_gap_ms=110 engine_type=6 statuses=57 gear_box=3 reverse_gear=1 hand_brake=2 standstill_brake=-1 outside_raw=110 odometer_km=48213 tank_level=42 reserve=0 range_km=523` | At the end: speeds received, the longest wait between two, the engine type (`-1`: none came), the other statuses received and each one's last raw value (`-1`: none came, or the connection was lost) |
 
 With *Keep logs*, a `[GPS]` line each time the speed starts or stops counting (`wheel speed 0: the position is held
-while the car stands still`, `wheel speed 48.3 km/h: sent with the receiver's position`, `no wheel speed within 1000
-ms: the receiver's speed, as without it`), 200 at most, and a `[Vehicle]` line at each change of the gear, the parking
+while the car stands still`, `wheel speed 48.3 km/h: sent with the receiver's position`, `no wheel speed (none came,
+0xffff, or the controller reader's connection is gone): the receiver's speed, as without it`), 200 at most, and a
+`[Vehicle]` line at each change of the gear, the parking
 brake, the outside temperature, the odometer or the tank (`gear: GearBox 2, ReverseGear 1 = reverse (102)`), 200 at
 most. The app's log says `navigation coding: variant 4, BMW factory navigation` when iDrive starts.
 
 To be checked in a car first, in this order:
 
 1. Car parked, Android Auto started: the `[Vehicle] first wheel speed` line (`vmostd` lets the copy of `0x621` through
-   after the read), then the summary's `wheel_speeds` and `longest_gap_ms` after a few minutes: the speed must come at
-   least once a second, car stopped included, or nothing is ever held (CarPlay reads it every 100 ms).
+   after the read), then the summary's `wheel_speeds` and `longest_gap_ms` after a few minutes. A `longest_gap_ms` of
+   tens of seconds is a car that sends its speed only when it changes: at each stop the `[GPS] wheel speed 0 not
+   renewed` line, and the position held until the car moves off.
 2. Driving at a steady speed with *Keep logs*: the speed in the `[GPS]` lines against the speedometer (the unit: 1/64
    km/h).
 3. Stopped at a light with Google Maps open: the arrow stays still, then follows the car as soon as it moves; on the

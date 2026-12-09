@@ -524,12 +524,15 @@ void CarVehicle::finish(VmostPort& port) {
         }
     }
     shadowed_ = climateShadowed_ = kombiShadowed_ = false;
+    aa::MutexLock lock(mu_);
+    speed_ = WheelSpeed();  // no new speed can come: the last one no longer holds anything
 }
 
 void CarVehicle::connectionLost() {
     shadowed_ = climateShadowed_ = kombiShadowed_ = false;  // gone with the link
     aa::MutexLock lock(mu_);
-    raw_ = Raw();  // nothing more will come: the phone is told none
+    raw_ = Raw();           // nothing more will come: the phone is told none
+    speed_ = WheelSpeed();  // nor the receiver's position held on the last speed
 }
 
 }  // namespace evo
