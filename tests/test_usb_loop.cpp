@@ -29,10 +29,13 @@ evo::UsbDevice* openFake(unsigned bus, unsigned address) {
 struct Host : evo::UsbHost {
     std::atomic<bool> stop, busy;
     std::atomic<int> fd;
-    std::atomic<unsigned> handed;
-    Host() : stop(false), busy(false), fd(-1), handed(0) {}
+    std::atomic<unsigned> handed, turns;
+    Host() : stop(false), busy(false), fd(-1), handed(0), turns(0) {}
     bool stopRequested() override { return stop; }
-    bool projectionBusy() override { return busy; }
+    bool projectionBusy() override {
+        ++turns;
+        return busy;
+    }
     void usbPhoneReady(int socket) override {
         fd = socket;
         busy = true;
@@ -75,7 +78,39 @@ struct Run {
     bool handed(unsigned count) {
         return fake::within(4000, [&]() { return host.handed == count; });
     }
+    void waitTwoTurns() {
+        const unsigned before = host.turns;
+        CHECK(fake::within(4000, [&]() { return host.turns - before >= 2; }));
+    }
 };
+
+void temporaryVersionFailure(int reply) {
+    fake::Bus bus;
+    fake::Phone phone;
+    phone.probeFailures = 3;
+    phone.probeFailureResult = reply;
+    g_phones.assign(1, &phone);
+    phone.plug(bus, "1-1");
+    Run run(bus);
+    CHECK(run.handed(1));
+    CHECK(phone.count(&fake::Phone::protocolAsked) == 4 && phone.count(&fake::Phone::started) == 1);
+    run.end();
+}
+
+void versionRetriesAreBounded(int reply) {
+    fake::Bus bus;
+    fake::Phone phone;
+    phone.probeFailures = 100;
+    phone.probeFailureResult = reply;
+    g_phones.assign(1, &phone);
+    phone.plug(bus, "1-1");
+    Run run(bus);
+    CHECK(fake::within(2000, [&]() { return phone.count(&fake::Phone::protocolAsked) == 4; }));
+    run.waitTwoTurns();
+    CHECK(phone.count(&fake::Phone::protocolAsked) == 4 && phone.count(&fake::Phone::started) == 0);
+    CHECK(phone.count(&fake::Phone::resets) == 0 && run.host.handed == 0);
+    run.end();
+}
 
 void phonePluggedIn() {
     fake::Bus bus;
@@ -267,6 +302,11 @@ int main() {
     CHECK(sink >= 0 && console >= 0 && dup2(sink, 1) >= 0);
     phonePluggedIn();
     staleAccessory();
+    temporaryVersionFailure(-ETIMEDOUT);
+    temporaryVersionFailure(0);
+    temporaryVersionFailure(1);
+    versionRetriesAreBounded(-ETIMEDOUT);
+    versionRetriesAreBounded(1);
     otherDevices();
     onePortOnly();
     heldInterface();

@@ -106,6 +106,25 @@ void settingFile() {
     CHECK(evo::readUsbSetting(path.c_str(), port) == -1);
 }
 
+void versionReplies() {
+    const int replies[] = {-ETIMEDOUT, 0, 1, -EPIPE, -ENODEV, -EIO};
+    for (unsigned i = 0; i < sizeof(replies) / sizeof(replies[0]); ++i) {
+        fake::Phone phone;
+        phone.probeFailures = 1;
+        phone.probeFailureResult = replies[i];
+        fake::Device device(phone);
+        unsigned protocol = 0;
+        CHECK(evo::askAccessoryMode(device, protocol) == (i < 3 ? evo::kSwitchProbeFailed : evo::kSwitchNotAndroid));
+        CHECK(phone.strings.empty() && phone.started == 0);
+    }
+    fake::Phone unsupported;
+    unsupported.protocolVersion = 0;
+    fake::Device device(unsupported);
+    unsigned protocol = 0;
+    CHECK(evo::askAccessoryMode(device, protocol) == evo::kSwitchNotAndroid);
+    CHECK(unsupported.strings.empty() && unsupported.started == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -113,6 +132,7 @@ int main() {
     whoIsAsked();
     endpoints();
     switchRequests();
+    versionReplies();
     settingFile();
     puts("PASS USB accessory: port names, devices asked and left alone, endpoints, switch requests, setting file");
     return 0;
