@@ -20,12 +20,23 @@
 // unanswered for 10 s. An answer that belongs to none of our calls (a refused size read, an answer nobody waits for) is
 // logged once per function and operation, with its first bytes (a text's characters never).
 //
-// Other clusters have other fields: on a MINI F56 (#88) none of the six handles answered a size read. The BMW
-// navigation knows them, so the fields it uses are learned while it guides, from the copies of its calls, and kept in a
-// file (kombi_most_layout.hpp). A learned layout is tried first, the 6WA's when there is none or it does not work. The
-// copies of 82/00 are kept, for listening only, once the registry named a HUD_Terminal whose fields were not usable,
-// and from the start on a car whose file names one. Each stretch of the navigation's calls ends with a [KombiMost]
-// line: its handles, what it did with them, the sizes seen, and the layout kept or what is missing.
+// Not every car answers the six reads usably: a MINI F56 (#88) and a MINI F60 (#316) refused them with 0x41, an F45
+// with error 05 (#79), an F31 too (#319), and an F20 left them unanswered (#370). The fields such a cluster uses cannot
+// be learned from the BMW navigation. As read in the head unit's software, it sends its HUD_Terminal calls through
+// vmostd's packetizer (vmostMostMsgSend on channel 2), flushed as one 0x300 Start (OpType 0) per batch; and a copy
+// (shadow) only gets reports, never another client's request, and of those only the ones whose function this client
+// asked itself or set a notification for (vmostd's filter keys on the FBlock plus the function's low byte). So the
+// copies of the registry, 82/00 and 52/00 are taken while the fields are looked up and drawn on, dropped as soon as the
+// fields are found unusable, and never taken at start. The file (kombi_most_layout.hpp) keeps the cluster's address; a
+// layout an older version may have written there is still tried first, the 6WA's when it does not work, and another
+// client's calls that reach the service are still summed up in a [KombiMost] line, though in a car none ever has.
+//
+// A car whose coding has no BMW navigation (nav_coding.hpp, the variant the iDrive app wrote) offers no guidance
+// fields: an F52 delivered without the navigation answered the six sizes only once it was coded in the head unit (#79),
+// and the F56 and the F20 above have none. As read in the head unit's software, the BMW navigation's cluster adapter
+// answers the cluster's KombiResolutionChange (FBlock 0x52, function 0xCFF) and only then sets its frames up on the
+// cluster (0x200, with handles of its own: the 6WA's 1 to 6 are very likely those). On such a car, the log says so
+// once the six reads failed for good.
 //
 // Seen on F-series cars (F20/F30 with the 6WA cluster): for minutes after a cold iDrive
 // start the cluster answers every call, but 1.1 to 7.5 s late. So a call waits 10 s for its answer, and one that came
@@ -161,8 +172,9 @@ bool ethernetNeighbour(const std::string& ip);
 struct MostHudConfig {
     std::string markerFile;      // present: a picture may be up
     std::string offFile;         // present: the arrows are off (the iDrive app's menu), for both clusters
-    std::string layoutFile;      // the fields learned from the BMW navigation, and the cluster's address
+    std::string layoutFile;      // the cluster's address, and a layout an earlier version may have kept
     std::string clusterAddress;  // the Ethernet KOMBI, looked for in the neighbour table
+    std::string navigationFile;  // the car's navigation coding variant (nav_coding.hpp); missing: not known
     double ethernetFirstS;       // the guidance wants a picture this long before the MOST registry is asked
     GuideSettings guide;
     HudLayout layout;
@@ -245,6 +257,7 @@ private:
     const Measured* measured(uint16_t field) const;
     FieldSize picture() const;  // the size the arrow is drawn for
     bool giveWay(uint32_t now) const;
+    bool withoutNavigation() const;  // the coding says the car has no BMW navigation
     void shadowAll(VmostPort& port);
     void loadKept();
     void keep();
@@ -266,6 +279,7 @@ private:
     // The controller reader's thread
     uint32_t clock_;  // the last tick's time, for the messages that arrive between ticks
     bool started_;
+    int navigationVariant_;  // read at the first tick; -1: not known
     uint32_t startedAt_, inputsAt_, settingAt_, arpAt_, messageAt_, wantSince_;
     unsigned seenMessages_, seenGeneration_;
     unsigned inboxRevision_;  // of the inbox last read
@@ -287,19 +301,17 @@ private:
     Trial trial_;
     std::vector<uint16_t> reads_;  // the fields the size reads are for
     HudLayout layout_;             // the fields drawn on
-    FieldSize keptPicture_;        // the learned layout's picture size; 0x0: not known
+    FieldSize keptPicture_;        // the kept layout's picture size; 0x0: not known
     bool sizesWaiting_;            // the size reads went out: answers until sizesAskedAt_ + 10 s
     uint32_t sizesAskedAt_;
     int sizeTries_;
     unsigned sizeRefusals_;
-    // The fields the BMW navigation uses (kombi_most_layout.hpp)
+    // The kept file, and another client's calls that reach the service (kombi_most_layout.hpp)
     HudObserver observer_;
     KeptLayout kept_;
-    bool learnedReady_;   // kept_ holds a layout other than the 6WA's: tried first
-    bool learnedTried_;   // and it was tried this run: not again before a newer one is learned
-    bool sixWaFailed_;    // the 6WA's fields were judged unusable this run
-    bool listening_;      // HUD_Terminal is there, its fields are not usable: the copies stay, to learn them
-    bool watchingEarly_;  // the copies were taken at start, the file naming the cluster
+    bool learnedReady_;  // kept_ holds a layout other than the 6WA's: tried first
+    bool learnedTried_;  // and it was tried this run: not again before a newer one is deduced
+    bool sixWaFailed_;   // the 6WA's fields were judged unusable this run
     unsigned stretchChecks_, summaries_;
     std::vector<uint32_t> oddLogged_;  // function << 8 | operation of the answers logged
     bool remeasureDue_, remeasuring_, haveMovedTo_;

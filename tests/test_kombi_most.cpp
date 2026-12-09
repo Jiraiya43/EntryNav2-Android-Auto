@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests platform/kombi_most.cpp and kombi_most_layout.cpp: the F-series cluster's guidance fields over MOST, with a
-// fake vmostd connection, and the fields learned from the BMW navigation.
+// fake vmostd connection, and the fields deduced from another client's calls (which in a car never reach the service).
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -288,19 +288,21 @@ size_t countFkt(const FakePort& port, uint16_t fkt, size_t from = 0) {
 
 struct Place {
     char dir[64];
-    std::string marker, off, layout;
+    std::string marker, off, layout, navigation;
     Place() {
         snprintf(dir, sizeof(dir), "/tmp/kombi-most-XXXXXX");
         CHECK(mkdtemp(dir));
         marker = std::string(dir) + "/kombi-most.shown";
         off = std::string(dir) + "/kombi-off";
         layout = std::string(dir) + "/kombi-most-layout";
+        navigation = std::string(dir) + "/navigation";  // none: the coding not known, as before
     }
     ~Place() {
         unlink(marker.c_str());
         unlink(off.c_str());
         unlink(layout.c_str());
         unlink((layout + ".new").c_str());
+        unlink(navigation.c_str());
         unlink((std::string(dir) + "/log").c_str());
         rmdir(dir);
     }
@@ -309,6 +311,7 @@ struct Place {
         c.markerFile = marker;
         c.offFile = off;
         c.layoutFile = layout;
+        c.navigationFile = navigation;
         c.clusterAddress = "160.48.199.96";  // never a neighbour of the PC
         c.ethernetFirstS = ethernetFirstS;
         c.guide.graceS = 0;
@@ -320,6 +323,11 @@ struct Place {
     void touch(const std::string& path) const {
         FILE* f = fopen(path.c_str(), "w");
         CHECK(f);
+        fclose(f);
+    }
+    void write(const std::string& path, const char* text) const {
+        FILE* f = fopen(path.c_str(), "w");
+        CHECK(f && fputs(text, f) >= 0);
         fclose(f);
     }
 };
@@ -736,7 +744,7 @@ void refusedSends() {
     CHECK(hud.phase() == MostHud::kStopped && !hud.showing() && place.marked());
 }
 
-// ---- the fields learned from the BMW navigation ----
+// ---- the fields deduced from another client's calls, handed over by the test ----
 
 Bytes textCall(uint16_t field, const std::string& utf8) {
     return hudText(field, utf8).data;
@@ -1092,8 +1100,9 @@ void keptFile() {
     CHECK(readKeptLayout(place.layout, back) == kKeptRead && back.cluster == 0x0101 && !back.hasLayout);
 }
 
-// #88: no handle answers a size read. A BMW route teaches the fields its navigation uses (an F15's, as another project
-// saw them), with the size the cluster gave it; Android Auto then draws on those, and a next run starts with them.
+// #88: no handle answers a size read. Should another client's calls reach the service (in a car the BMW navigation's
+// never do, #316, #370: the test hands them over itself), the fields they use (an F15's, as another project saw them)
+// are kept with the size the cluster gave, Android Auto then draws on those, and a next run starts with them.
 void learnsFromBmwNavigation() {
     Place place;
     FakePort port;
@@ -1104,14 +1113,14 @@ void learnsFromBmwNavigation() {
         Capture log(std::string(place.dir) + "/log");
         tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
         run(hud, port, car, now, 100000);
-        // The 6WA's six fields: no answer, three times; the copies of 82/00 stay, to listen.
+        // The 6WA's six fields: no answer, three times; the copies dropped.
         CHECK(hud.phase() == MostHud::kAbsent && countFkt(port, kHudSize) == 18 && countFkt(port, kHudPolygon) == 0);
-        CHECK(shadowOn(port, kHudFblock));
+        CHECK(!shadowOn(port, kHudFblock));
         const size_t before = port.sent.size();
         bmwRoute(hud, port, car, now, kF15);
         CHECK(port.sent.size() == before);  // nothing sent while the navigation guides
         run(hud, port, car, now, 31000);
-        // The route over: its layout is kept, and tried at once.
+        // The calls over: their layout is kept, and tried at once, with the copies taken again.
         KeptLayout kept;
         CHECK(readKeptLayout(place.layout, kept) == kKeptRead && kept.cluster == 0x0101 && kept.hasLayout);
         const HudLayout& l = kept.learned.layout;
@@ -1156,11 +1165,11 @@ void learnsFromBmwNavigation() {
         CHECK(summary.find("800") == std::string::npos && summary.find("1.2") == std::string::npos);
     }
     {
-        // The next run: the cluster known, listened to from the start; only the learned pictures' sizes read.
+        // The next run: no copies before Android Auto guides; then only the kept pictures' sizes read.
         MostHud hud(place.config());
         FakePort next;
         run(hud, next, car, now, 600);
-        CHECK(next.sent.empty() && shadowOn(next, kHudFblock));
+        CHECK(next.sent.empty() && next.shadows.empty());
         tell(hud, 8, "Rue B", 200, "200", kUnitMetres);
         run(hud, next, car, now, 15000);
         CHECK(hud.phase() == MostHud::kReady && hud.showing());
@@ -1170,8 +1179,8 @@ void learnsFromBmwNavigation() {
     }
 }
 
-// The copies without the cluster's answers: the learned pictures' sizes are read when Android Auto guides. Without any
-// size at all nothing is drawn, the log says so, and the navigation is still listened to.
+// Another client's calls without the cluster's answers: the kept pictures' sizes are read when Android Auto guides.
+// Without any size at all nothing is drawn, the log says so, and the copies are dropped.
 void learnedWithoutTheirSizes() {
     NavFields f = kF15;
     f.answers = false;
@@ -1223,9 +1232,9 @@ void learnedWithoutTheirSizes() {
         run(hud, port, car, now, 31000);
         tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
         run(hud, port, car, now, 15000);
-        // The learned pictures read, refused: nothing drawn, and the navigation still listened to.
+        // The kept pictures read, refused: nothing drawn, and the copies dropped.
         CHECK(hud.phase() == MostHud::kAbsent && !hud.showing() && countFkt(port, kHudSize) == 20);
-        CHECK(countFkt(port, kHudPolygon) == 0 && countFkt(port, kHudText) == 0 && shadowOn(port, kHudFblock));
+        CHECK(countFkt(port, kHudPolygon) == 0 && countFkt(port, kHudText) == 0 && !shadowOn(port, kHudFblock));
         const std::string text = log.stop();
         // The refusals said once, with their first bytes; the counts in the judgement.
         CHECK(occurrences(text, "a size read refused: function 0xc04, operation 0xf, from 0x0101, 3 bytes: 02 00 01") ==
@@ -1274,6 +1283,70 @@ void sixWaStaysSixWa() {
     }
 }
 
+// A cluster that never gives the six sizes (#316, #370): the reads go out three times; then the log says plainly that
+// no picture goes to the cluster and why, never that a BMW route would teach the fields, the copies are dropped,
+// nothing more is sent that run, and the next run takes no copy before Android Auto guides. On a car whose coding has
+// no BMW navigation the line says so too; with the navigation coded, or the coding not known, it does not.
+void unusableFields() {
+    struct Case {
+        const char* coding;  // null: no file
+        bool refuses;        // the MINI F56's ErrorAck 0x41 rather than the F20's silence
+        bool withoutNavigation;
+    };
+    const Case cases[] = {
+        {"0\n", false, true}, {"0\n", true, true}, {"4\n", false, false}, {"x\n", true, false}, {nullptr, false, false},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        const Case& c = cases[i];
+        Place place;
+        if (c.coding) {
+            place.write(place.navigation, c.coding);
+        }
+        uint32_t now = 0;
+        {
+            MostHud hud(place.config());
+            FakePort port;
+            Car car = c.refuses ? Car::f15() : Car();
+            car.refuseSizes = c.refuses;  // no field listed: every read refused
+            car.hudSilent = !c.refuses;
+            Capture log(std::string(place.dir) + "/log");
+            tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+            run(hud, port, car, now, 100000);
+            CHECK(hud.phase() == MostHud::kAbsent && port.sent.size() == 1 + 18 && countFkt(port, kHudSize) == 18);
+            CHECK(port.shadows.size() == 6 && !shadowOn(port, kHudFblock) && !shadowOn(port, kGuidanceFblock) &&
+                  !shadowOn(port, kRegistryFblock));
+            tell(hud, 8, "Rue A", 250, "250", kUnitMetres);
+            run(hud, port, car, now, 60000);
+            CHECK(port.sent.size() == 1 + 18 && port.shadows.size() == 6);  // nothing more this run
+            const std::string text = log.stop();
+            const std::string why = c.refuses ? "(the cluster refused the size reads, 3 tries)"
+                                              : "(the cluster did not answer the size reads, 3 tries)";
+            CHECK(occurrences(text, why) == 1);
+            const std::string line = lineWith(text, why + ": no Android Auto picture on the cluster");
+            if (c.withoutNavigation) {
+                CHECK(line.find("; this car has no BMW navigation (coding variant 0), and without it the cluster "
+                                "offers no guidance fields") != std::string::npos);
+            } else {
+                CHECK(line.find("no Android Auto picture on the cluster this run") != std::string::npos &&
+                      line.find("navigation") == std::string::npos);
+            }
+            CHECK(text.find(c.refuses ? "(0 of 6 read, 0 late, 18 refused)" : "(0 of 6 read, 0 late, 0 refused)") !=
+                  std::string::npos);
+            CHECK(text.find("teaches") == std::string::npos && text.find("listened to") == std::string::npos);
+            KeptLayout kept;
+            CHECK(readKeptLayout(place.layout, kept) == kKeptRead && kept.cluster == 0x0101 && !kept.hasLayout);
+        }
+        {
+            // The next run: the cluster's address is in the file, yet no copy is taken before Android Auto guides.
+            MostHud hud(place.config());
+            FakePort port;
+            Car car;
+            run(hud, port, car, now, 600);
+            CHECK(port.sent.empty() && port.shadows.empty());
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1302,10 +1375,11 @@ int main() {
     learnsFromBmwNavigation();
     learnedWithoutTheirSizes();
     sixWaStaysSixWa();
+    unusableFields();
     printf(
         "PASS kombi most: registry, sizes, calls, pictures, views, presenter, neighbours, drawing and clearing, "
         "pacing, Ethernet and BMW navigation first, cold cluster, late answers, silent cluster, head-up display, "
-        "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields learned from the "
-        "BMW navigation, learned without their sizes, 6WA unchanged\n");
+        "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields deduced from "
+        "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation\n");
     return 0;
 }

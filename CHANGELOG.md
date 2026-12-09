@@ -24,6 +24,18 @@ QEMU with the car's libraries).
   the pages that only pointed to them (`CHANGELOG.en.md`, `docs/COMPATIBILITE.md`, `docs/INSTALLATION.en.md`).
   They stay in the 1.0.0 sources.
 
+### Fixed
+
+- Arrows on the F-series cluster over MOST: when the cluster does not give the sizes of its six guidance fields, the
+  service log no longer says that a BMW route will teach the service its fields. That cannot work, and was never
+  seen to: the BMW navigation's calls to the cluster never reach the service. The log now says plainly that no
+  Android Auto picture goes to the cluster and why (sizes refused or not answered), and, on a car whose coding has
+  no BMW navigation, that without it the cluster offers no guidance fields. The service stops watching the cluster
+  after that, and no longer watches it from each start. The [compatibility page](docs/COMPATIBILITY.md#arrows-on-the-f-series-cluster)
+  says what the cars showed: no car without the navigation coded in the head unit has given usable answers
+  ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316),
+  [#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). Tested on PC.
+
 ## [1.0.0] - 2026-12-08 · car
 
 First stable version, tried in the reference G20 with a test build of 1.0.0; the files set by hand were taken out

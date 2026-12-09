@@ -1,12 +1,11 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The F-series cluster's guidance fields as the BMW navigation uses them: learned from its calls, kept on the car.
+// The F-series cluster's guidance fields as deduced from another client's calls, and their file on the car.
 
 // Not every MOST cluster has the 6WA's fields (kombi_most.hpp). On a MINI F56 (#88) none of the handles 1 to 6 answered
 // a size read; another project saw an F15 draw its arrow on 0x04/0x05 and its texts on 0x0C/0x10/0x0D, with picture
-// buffers that do not answer size reads either. The BMW navigation knows its car's fields: while it guides, the copies
-// of its calls on HUD_Terminal (FBlock 0x82) say which handles it uses and how. HudObserver keeps, handle by handle,
-// what it did, and deduces:
+// buffers that do not answer size reads either. HudObserver keeps, handle by handle, what another client did with the
+// HUD_Terminal (FBlock 0x82) calls that reach the service, and deduces:
 //   - the pictures: the two handles it swaps (0x20E) or, without a swap, the two it draws polygons on (0x21D); of
 //   several
 //     pairs swapped, the one drawn on most. The one it left visible is the second (pictureB), as on the 6WA;
@@ -20,10 +19,15 @@
 // Two pictures make a layout; a missing text or frame is a field not written. A layout other than the 6WA's shows its
 // frame before writing the texts and hides it after emptying them: the navigation writes its texts under its frame.
 //
-// The layout and the cluster's address are kept in a small text file on the data partition (a temporary file, then
-// renamed), read at the next start: one BMW route is enough. A file that does not read as one is ignored, and written
-// anew. A layout learned later replaces it; with the same pictures, a field it did not see keeps the earlier handle.
-// Only listening: nothing here sends anything.
+// In a car, the BMW navigation's calls never reach the service, so nothing is learned from a BMW route (#316, #370):
+// the navigation sends them through vmostd's packetizer, as 0x300 Start batches on channel 2, and the service's copies
+// (shadows) only get reports, for the functions it asked itself (kombi_most.hpp).
+//
+// The cluster's address, and a layout when there is one, are kept in a small text file on the data partition (a
+// temporary file, then renamed), read at the next start. A layout there (an older version may have written one) is
+// still tried before the 6WA's. A file that does not read as one is ignored, and written anew. A layout deduced later
+// replaces it; with the same pictures, a field it did not see keeps the earlier handle. Only listening: nothing here
+// sends anything.
 #ifndef ENTRY_AAD_PLATFORM_KOMBI_MOST_LAYOUT_HPP
 #define ENTRY_AAD_PLATFORM_KOMBI_MOST_LAYOUT_HPP
 
@@ -67,7 +71,7 @@ enum TextKind { kTextEmpty, kTextDistance, kTextUnit, kTextStreet, kTextOther, k
 TextKind textKind(const uint8_t* data, size_t len);
 const char* textKindName(TextKind kind);
 
-// A layout learned from the BMW navigation.
+// A layout deduced from another client's calls, or read from the file.
 struct LearnedLayout {
     HudLayout layout;   // frameFirst is not learned: the drawing sets it
     FieldSize picture;  // 0x0: not known

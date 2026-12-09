@@ -103,7 +103,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `kombi_display`, `kombi_graph` | The cluster's codes and tables, drawing of maneuvers and lanes |
 | `kombi_client`, `kombi_someip` | SOME/IP link with the cluster (service `0xB006`) |
 | `kombi_most` | Next maneuver on the F-series cluster, over MOST (`HUD_Terminal` block, `0x82`), through the controller reader's vMOST connection; only without an Ethernet cluster (tested on PC) |
-| `kombi_most_layout` | Fields of that cluster learned by listening to the BMW navigation during guidance (pictures, frame, texts sorted without being kept), and their `kombi-most-layout` file (tested on PC) |
+| `kombi_most_layout` | The `kombi-most-layout` file of that cluster (its address, and a field layout an older version may have kept, still tried first), and the fields deduced from another program's calls (pictures, frame, texts sorted without being kept), which in a car never reach the service: the BMW navigation's go out in `0x300` batches (tested on PC) |
 | `kombi_offer` | Port of the guidance service as the cluster announces it (SOME/IP discovery, port 30490), read through a read-only copy as for touch; without an announcement, the G20's 30502 (tested on PC) |
 | `evo_bmw_guidance` | Detection of BMW navigation under way, which keeps priority: the cluster arrows give way, the phone's navigation focus is the car's and iDrive's map key stays with iDrive (one guidance at a time, as iDrive keeps it with CarPlay); its stop when the phone starts guiding, the D-Bus call `stopGuiding` the navigation itself makes of iDrive's MOST `StopGuidance` |
 

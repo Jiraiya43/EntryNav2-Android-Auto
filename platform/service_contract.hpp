@@ -28,7 +28,7 @@ constexpr char kPhoneGps[] = "/var/local/data/AA/gps-telephone";      // present
 constexpr char kPhoneAudio[] = "/var/local/data/AA/android-auto-sound";
 // An Android Auto picture may still be on the cluster of an F-series car (over MOST, kombi_most.hpp).
 constexpr char kKombiMostShown[] = "/var/local/data/AA/kombi-most.shown";
-// That cluster's address and the fields the BMW navigation uses on it, learned while it guides (kombi_most_layout.hpp).
+// That cluster's address, and a field layout an older version may have kept, still tried first (kombi_most_layout.hpp).
 constexpr char kKombiMostLayout[] = "/var/local/data/AA/kombi-most-layout";
 // Present: Android Auto over a USB cable instead of wireless. Empty, or the one USB port to use ("1-1").
 constexpr char kUsb[] = "/var/local/data/AA/usb";

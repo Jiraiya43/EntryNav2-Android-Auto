@@ -201,18 +201,17 @@ the 6WA cluster, another tester sees Google Maps guidance with 0.13.0-rc.10 ([#1
 - Only where no Ethernet cluster answers: a G series is not concerned.
 - Nothing is created on the cluster. If its fields do not exist or do not have the 6WA cluster's sizes, nothing is
   drawn and the log gives the sizes read.
-- Not every cluster has the 6WA's fields: on a MINI F56
-  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)), none answered. The service then learns
-  those the BMW navigation uses, by listening to it during guidance (nothing is sent to the cluster meanwhile):
-  the two pictures it swaps, the frame it shows, and its texts sorted by their content (digits for
-  the distance, a unit, the rest for the street). A street name is never kept or written in the log. The size
-  of the pictures is the one the cluster gave the navigation, else the one it answers the service; without a size,
-  nothing is drawn. What is learned goes into the `kombi-most-layout` file ([maintenance](MAINTENANCE.md)): **a
-  single guidance by the BMW navigation is enough**, then Android Auto draws on these fields, the frame shown before
-  writing the texts, as the navigation does. The service must have found the cluster at least once
-  (5 s of Android Auto guidance): it then listens until it stops, then from each start. Tried once, on an F45 with
-  0.13.0-rc.11: no call from the BMW navigation was seen there, so nothing was learned
-  ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)).
+- Not every car answers the six size reads: a MINI F56
+  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)) and a MINI F60
+  ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316)) refused them (error `0x41`), an F45
+  ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) and an F31
+  ([#319](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/319)) refused them too, and an F20 without
+  navigation left them unanswered ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). Then no
+  picture goes to the cluster, and the log says why. Versions 0.13.0-rc.11 to 1.0.0 said a BMW route would teach the
+  service the fields such a cluster uses: **that cannot work**, and was never seen to. The BMW navigation sends its
+  calls to the cluster in batches (function `0x300`) through the head unit's MOST service, and the service only ever
+  sees the cluster's answers to its own requests, never another program's calls (#316, #370). A field layout an older
+  version may have written into the `kombi-most-layout` file ([maintenance](MAINTENANCE.md)) is still tried first.
 - The BMW navigation keeps priority: when it guides, or another program draws on these fields, Android Auto
   leaves them to it without clearing them.
 - For a few minutes after a cold start of iDrive, the cluster answers every call, but 1 to 7.5 s
@@ -222,16 +221,20 @@ the 6WA cluster, another tester sees Google Maps guidance with 0.13.0-rc.10 ([#1
 - On a car with a head-up display, iDrive's setting moves the guidance from the cluster to the head-up display, whose
   picture is smaller (126x77 instead of 176x126 on an F30): the cluster reports it, the size is read again and the arrow
   drawn again at the new size. These two points come from another project's measurements on F20 and F30 cars.
-- The navigation must be coded in the unit: on the F52, delivered without navigation, the cluster had no
-  guidance field before its owner coded the navigation; then the six sizes answered ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)).
+- The navigation must be coded in the head unit: no car without it has given usable answers so far. On the F52,
+  delivered without navigation, the cluster had no guidance field before its owner coded the navigation in the head
+  unit; then the six sizes answered ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)). The MINI
+  F56 above has no navigation, and the F20 left them unanswered even with the navigation coded in its cluster
+  ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). In the head unit's software, the BMW
+  navigation sets the cluster's guidance fields up itself, after an exchange with the cluster. On a car whose coding
+  has no BMW navigation, the log says so once the six reads have failed.
 - The `kombi-off` file also turns these arrows off.
 
-The service log's `[KombiMost]` lines say what happened: MOST registry, field sizes, first
-picture sent without a refused call, refusals. The service cannot know whether the picture shows: if the cluster accepts
-everything without showing anything, it is its navigation coding that must be looked at (see above). After a BMW guidance, a
-`the BMW navigation on the cluster` line sums up what the navigation did with each field (numbers, numbers
-of calls, kinds of texts, sizes) and what was learned or is missing. An answer from the cluster that
-matches nothing (a refused size read, for example) is written once, with its first bytes.
+The service log's `[KombiMost]` lines say what happened: MOST registry, field sizes (read, late, refused), first
+picture sent without a refused call, refusals, and why no picture goes to the cluster when the six sizes are not given.
+The service cannot know whether the picture shows: if the cluster accepts everything without showing anything, it is
+its navigation coding that must be looked at (see above). An answer from the cluster that matches nothing (a refused
+size read, for example) is written once, with its first bytes.
 
 ## Double press on MEDIA
 

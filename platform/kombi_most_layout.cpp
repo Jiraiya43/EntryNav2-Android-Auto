@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The cluster's guidance fields learned from the BMW navigation's calls, and their file (see kombi_most_layout.hpp).
+// The cluster's guidance fields deduced from another client's calls, and their file (see kombi_most_layout.hpp).
 #include "kombi_most_layout.hpp"
 
 #include <errno.h>
@@ -24,8 +24,7 @@ const size_t kTextLooked = 64;       // characters of a text looked at
 const size_t kFileMax = 4096;
 const uint16_t kMaxSide = 2048;
 const uint16_t kCreate = 0x200, kRelease = 0x203;
-const char kHeader[] =
-    "# The cluster's guidance fields, learned from the BMW navigation (entry-aad, kombi_most_layout.hpp)";
+const char kHeader[] = "# The cluster's MOST address and guidance fields (entry-aad, kombi_most_layout.hpp)";
 
 uint16_t be16(const uint8_t* p) {
     return static_cast<uint16_t>((p[0] << 8) | p[1]);

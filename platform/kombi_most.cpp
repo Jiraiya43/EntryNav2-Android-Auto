@@ -14,6 +14,7 @@
 
 #include "evo_log.hpp"
 #include "kombi_display.hpp"
+#include "nav_coding.hpp"
 #include "service_contract.hpp"
 
 namespace evo {
@@ -42,8 +43,9 @@ const size_t kRecentCalls = 32;     // our calls kept to recognise their copies
 const size_t kStreetChars = 30;     // the 6WA street field is 272 px wide
 const size_t kDistanceChars = 4;    // and the distance field 80 px
 const unsigned kManeuversLogged = 100;
-// The BMW navigation's calls: a stretch ends after this long without one (its distance changes every few seconds), and
-// the layout they show is kept every minute of a long stretch already, the car may be switched off before it ends.
+// Another client's calls that reach the service: a stretch ends after this long without one (a navigation's distance
+// changes every few seconds), and the layout they show is kept every minute of a long stretch already, the car may be
+// switched off before it ends.
 const uint32_t kStretchQuietMs = 30000;
 const uint32_t kStretchCheckMs = 60000;
 const unsigned kSummariesLogged = 8;  // stretch summaries per run, besides those that changed the kept layout
@@ -60,6 +62,21 @@ void put16(std::vector<uint8_t>& out, uint16_t v) {
 
 uint16_t get16(const uint8_t* p) {
     return static_cast<uint16_t>((p[0] << 8) | p[1]);
+}
+
+// The navigation variant the iDrive app wrote (nav_coding.hpp); -1 without the file or with another line in it.
+int codedNavigationVariant(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "re");
+    if (!f) {
+        return -1;
+    }
+    char line[8] = {0};
+    int variant = -1;
+    if (!fgets(line, sizeof(line), f) || !aa::parseNavigationVariant(line, variant)) {
+        variant = -1;
+    }
+    fclose(f);
+    return variant;
 }
 
 HudCall fieldCall(uint16_t fkt, uint16_t field) {
@@ -629,6 +646,7 @@ MostHudConfig::MostHudConfig()
       offFile(evo::contract::kKombiOff),
       layoutFile(evo::contract::kKombiMostLayout),
       clusterAddress("160.48.199.96"),
+      navigationFile(evo::contract::kNavigationFile),
       ethernetFirstS(5.0) {}
 
 MostHud::MostHud(const MostHudConfig& config)
@@ -640,6 +658,7 @@ MostHud::MostHud(const MostHudConfig& config)
       fieldsReady_(false),
       clock_(0),
       started_(false),
+      navigationVariant_(-1),
       startedAt_(0),
       inputsAt_(0),
       settingAt_(0),
@@ -676,8 +695,6 @@ MostHud::MostHud(const MostHudConfig& config)
       learnedReady_(false),
       learnedTried_(false),
       sixWaFailed_(false),
-      listening_(false),
-      watchingEarly_(false),
       stretchChecks_(0),
       summaries_(0),
       remeasureDue_(false),
@@ -749,6 +766,7 @@ void MostHud::readInputs(uint32_t now) {
         settingAt_ = now - 1000;
         arpAt_ = now - 10000;
         messageAt_ = now;
+        navigationVariant_ = codedNavigationVariant(config_.navigationFile);
         loadKept();
     }
     // The messages are copied and read again only when one came in, not on every look.
@@ -989,7 +1007,9 @@ void MostHud::onMessage(const VmostMsgView& m) {
         }
         return;
     }
-    if (m.op <= 8) {  // a request: a copy of ours, or another client drawing (the BMW navigation)
+    // A request: a copy of ours, or another client drawing. In a car the copies bring no other client's request: the
+    // BMW navigation's go out as 0x300 batches, and copies only get reports (kombi_most.hpp).
+    if (m.op <= 8) {
         if (ours(m, now)) {
             return;
         }
@@ -1068,25 +1088,18 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
     }
     if (batch_ != kNoBatch) {
         endBatch();
-        if (phase_ == kAbsent && !listening_) {
+        if (phase_ == kAbsent) {
             unshadow(port);
         }
     }
     switch (phase_) {
         case kIdle:
+            // No copies before Android Auto guides, even on a car whose cluster is known: the BMW navigation's calls
+            // would not show on them (kombi_most.hpp).
             if (wantOn_ && now - wantSince_ >= static_cast<uint32_t>(config_.ethernetFirstS * 1000) &&
                 (!retryArmed_ || static_cast<int32_t>(now - retryAt_) >= 0)) {
                 retryArmed_ = false;
-                watchingEarly_ = false;
                 startLookup(now, port);
-            } else if (!shadowed_ && kept_.cluster && allowed_) {
-                // A car whose cluster is known: its fields are listened to from the start, for the BMW navigation.
-                shadowAll(port);
-                watchingEarly_ = true;
-                ELOG(kTag, "HUD_Terminal 82/00 at 0x%04x on an earlier run: the BMW navigation's calls are listened to",
-                     kept_.cluster);
-            } else if (watchingEarly_ && !allowed_) {
-                unshadow(port);
             }
             break;
         case kLookup:
@@ -1110,7 +1123,7 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
             break;
         case kSizes:
             checkSizes(now);
-            if (phase_ == kAbsent && !listening_) {
+            if (phase_ == kAbsent) {
                 unshadow(port);
             }
             break;
@@ -1118,8 +1131,10 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
             decide(now);
             break;
         case kAbsent:
-            // Fields learned while listening: tried once the navigation has left them.
-            if (listening_ && learnedReady_ && !learnedTried_ && !giveWay(now)) {
+            // A layout deduced since (learn()) from another client's calls that reached the service: tried once they
+            // stopped, the copies taken again. Only after a HUD_Terminal was found this run.
+            if (address_ != 0xFFFF && learnedReady_ && !learnedTried_ && !giveWay(now)) {
+                shadowAll(port);
                 tryLearned();
             }
             break;
@@ -1145,6 +1160,11 @@ void MostHud::shadowAll(VmostPort& port) {
 // The BMW navigation guides, or another client drew on the fields within 30 s: nothing is sent to the cluster.
 bool MostHud::giveWay(uint32_t now) const {
     return bmwNow_ || static_cast<int32_t>(foreignUntil_ - now) > 0;
+}
+
+// Not known (no file, an older iDrive app) counts as a car with the navigation: as before.
+bool MostHud::withoutNavigation() const {
+    return navigationVariant_ >= 0 && !aa::factoryNavigation(navigationVariant_);
 }
 
 void MostHud::startLookup(uint32_t now, VmostPort& port) {
@@ -1186,7 +1206,7 @@ void MostHud::onRegistry(uint32_t now) {
     ELOG(kTag, "MOST registry: %u entries; HUD_Terminal 82/00 at 0x%04x%s: reading its fields' sizes", devices,
          address_, separateHud ? " (a separate head-up display 82/02 too, left alone)" : "");
     if (kept_.cluster != address_) {
-        kept_.cluster = address_;  // the next runs listen to the BMW navigation from the start
+        kept_.cluster = address_;  // written as older versions did; nothing here acts on it any more
         keep();
     }
     if (learnedReady_ && !learnedTried_) {
@@ -1206,12 +1226,11 @@ void MostHud::try6wa() {
     reads_.assign(fields, fields + kHudFields);
     sizeTries_ = 0;
     sizeRefusals_ = 0;
-    listening_ = false;
     askSizes(false);
     phase_ = kSizes;
 }
 
-// The fields learned from the BMW navigation: the pictures' sizes read, the texts written under the frame.
+// The fields of the kept layout (kombi_most_layout.hpp): the pictures' sizes read, the texts written under the frame.
 void MostHud::tryLearned() {
     learnedTried_ = true;
     trial_ = kTryLearned;
@@ -1224,8 +1243,7 @@ void MostHud::tryLearned() {
     reads_.push_back(layout_.pictureB);
     sizeTries_ = 0;
     sizeRefusals_ = 0;
-    listening_ = false;
-    ELOG(kTag, "fields learned from the BMW navigation (%s): reading the pictures' sizes",
+    ELOG(kTag, "fields kept in %s (%s): reading the pictures' sizes", config_.layoutFile.c_str(),
          describeLayout(kept_.learned).c_str());
     askSizes(false);
     phase_ = kSizes;
@@ -1256,7 +1274,7 @@ const MostHud::Measured* MostHud::measured(uint16_t field) const {
     return nullptr;
 }
 
-// The first picture's size as the cluster last gave it; the learned one while it never did.
+// The first picture's size as the cluster last gave it; the kept one while it never did.
 FieldSize MostHud::picture() const {
     const Measured* a = measured(layout_.pictureA);
     return a && a->ever ? a->size : keptPicture_;
@@ -1287,7 +1305,7 @@ bool MostHud::sizesComplete() const {
 }
 
 // After the reads: every size in, or 10 s gone, judges them; a judged failure asks again 30 s later, unless the fields
-// are left to the BMW navigation by then. Fields learned meanwhile are tried instead of the 6WA's.
+// are left to the BMW navigation by then. A layout deduced meanwhile (learn()) is tried instead of the 6WA's.
 void MostHud::checkSizes(uint32_t now) {
     if (batch_ == kSizesBatch) {
         return;  // still asking
@@ -1324,7 +1342,9 @@ void MostHud::onSizes(uint32_t now) {
          static_cast<unsigned>(kHudFields), lateSizes_, sizeRefusals_);
     std::string why;
     if (!sizesComplete()) {
-        why = "a size was not given";
+        why = in > 0          ? "a size was not given"
+              : sizeRefusals_ ? "the cluster refused the size reads"
+                              : "the cluster did not answer the size reads";
     } else if (!layoutFits(s, &why)) {
         why = why.empty() ? "unknown" : why;
     }
@@ -1349,15 +1369,20 @@ void MostHud::onSizes(uint32_t now) {
         tryLearned();
         return;
     }
+    phase_ = kAbsent;  // the copies are dropped (tick): nothing more to see on them this run
+    if (withoutNavigation()) {
+        ELOG(kTag,
+             "these fields are not the ones drawn here (%s, %d tries): no Android Auto picture on the cluster; this "
+             "car has no BMW navigation (coding variant %d), and without it the cluster offers no guidance fields",
+             why.c_str(), sizeTries_, navigationVariant_);
+        return;
+    }
     ELOG(kTag,
-         "these fields are not the ones drawn here (%s, %d tries): no Android Auto picture on the cluster; the BMW "
-         "navigation's calls are listened to, a BMW route teaches its fields",
+         "these fields are not the ones drawn here (%s, %d tries): no Android Auto picture on the cluster this run",
          why.c_str(), sizeTries_);
-    phase_ = kAbsent;
-    listening_ = true;
 }
 
-// The learned pictures: the size they answer, else the one the cluster gave the BMW navigation. Never a guess.
+// The kept layout's pictures: the size they answer, else the one kept with them. Never a guess.
 void MostHud::onLearnedSizes() {
     const Measured *a = measured(layout_.pictureA), *b = measured(layout_.pictureB);
     const bool inA = a && a->in, inB = b && b->in;
@@ -1372,15 +1397,14 @@ void MostHud::onLearnedSizes() {
         from = "as answered";
     } else if (keptPicture_.w || keptPicture_.h) {
         size = keptPicture_;
-        from = "the one the cluster gave the BMW navigation";
+        from = "the one kept with them";
     } else {
-        snprintf(why, sizeof(why),
-                 "no picture size: the cluster answered neither the BMW navigation's size reads nor ours");
+        snprintf(why, sizeof(why), "no picture size: none kept, and the cluster did not answer ours");
     }
     if (!why[0] && !pictureFits(size)) {
         snprintf(why, sizeof(why), "pictures %ux%u: too small for an arrow", size.w, size.h);
     }
-    ELOG(kTag, "learned pictures 0x%02x and 0x%02x: %u of 2 size reads answered, %u refused; size %ux%u%s%s%s",
+    ELOG(kTag, "kept pictures 0x%02x and 0x%02x: %u of 2 size reads answered, %u refused; size %ux%u%s%s%s",
          layout_.pictureA, layout_.pictureB, static_cast<unsigned>((inA ? 1 : 0) + (inB ? 1 : 0)), sizeRefusals_,
          size.w, size.h, from[0] ? " (" : "", from, from[0] ? ")" : "");
     if (!why[0]) {
@@ -1390,22 +1414,18 @@ void MostHud::onLearnedSizes() {
         fieldsReady_ = true;
         phase_ = kReady;
         ELOG(kTag,
-             "guidance fields ready, as the BMW navigation uses them: Android Auto's next maneuver goes to the cluster "
-             "when the phone guides");
+             "guidance fields ready, those kept in the file: Android Auto's next maneuver goes to the cluster when the "
+             "phone guides");
         return;
     }
     if (!sixWaFailed_) {
-        ELOG(kTag, "the fields learned from the BMW navigation are not usable (%s): the 6WA's are tried", why);
+        ELOG(kTag, "the fields kept in the file are not usable (%s): the 6WA's are tried", why);
         try6wa();
         return;
     }
-    ELOG(kTag,
-         "the fields learned from the BMW navigation are not usable (%s): no Android Auto picture on the cluster; "
-         "its calls are still listened to",
-         why);
+    ELOG(kTag, "the fields kept in the file are not usable (%s): no Android Auto picture on the cluster this run", why);
     layout_ = config_.layout;
-    phase_ = kAbsent;
-    listening_ = true;
+    phase_ = kAbsent;  // the copies are dropped (tick)
 }
 
 // The cluster says the guidance moved between itself and the HUD: both picture sizes are read again, once per new place
@@ -1637,19 +1657,18 @@ void MostHud::unshadow(VmostPort& port) {
         port.shadow(kRegistryFblock, kRegistryInstance, false);
         shadowed_ = false;
     }
-    listening_ = false;
-    watchingEarly_ = false;
 }
 
-// ---- the fields the BMW navigation uses ----
+// ---- the kept file, and another client's calls (kombi_most_layout.hpp) ----
 
+// A layout in the file (an older version may have written one) is still tried first; its cluster address is only kept.
 void MostHud::loadKept() {
     KeptLayout kept;
     switch (readKeptLayout(config_.layoutFile, kept)) {
         case kKeptNone:
             return;
         case kKeptBad:
-            ELOG(kTag, "%s does not read as the cluster's fields: ignored (written anew once they are learned)",
+            ELOG(kTag, "%s does not read as the cluster's fields: ignored (written anew once the cluster is found)",
                  config_.layoutFile.c_str());
             return;
         case kKeptRead:
@@ -1658,19 +1677,20 @@ void MostHud::loadKept() {
     kept_ = kept;
     learnedReady_ = kept_.hasLayout && !within(kept_.learned.layout, config_.layout);
     if (kept_.hasLayout) {
-        ELOG(kTag, "fields learned from the BMW navigation on an earlier run (%s)%s",
+        ELOG(kTag, "fields kept in %s by an earlier run (%s)%s", config_.layoutFile.c_str(),
              describeLayout(kept_.learned).c_str(), learnedReady_ ? "" : ": the 6WA's, drawn as such");
     }
 }
 
 void MostHud::keep() {
     if (!writeKeptLayout(config_.layoutFile, kept_)) {
-        ELOG(kTag, "%s could not be written: what was learned holds for this run only", config_.layoutFile.c_str());
+        ELOG(kTag, "%s could not be written", config_.layoutFile.c_str());
     }
 }
 
-// A stretch of the BMW navigation's calls: summed up once it ends (30 s without a call), or the service stops; the
-// layout they show is kept as soon as it changes, checked every minute of a long stretch.
+// A stretch of another client's calls that reached the service (in a car, none ever has: kombi_most.hpp): summed up
+// once it ends (30 s without a call), or the service stops; the layout they show is kept as soon as it changes,
+// checked every minute of a long stretch.
 void MostHud::learn(uint32_t now, bool closing) {
     if (!observer_.open()) {
         return;
