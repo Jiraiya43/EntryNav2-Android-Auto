@@ -27,7 +27,7 @@
 // and from the start on a car whose file names one. Each stretch of the navigation's calls ends with a [KombiMost]
 // line: its handles, what it did with them, the sizes seen, and the layout kept or what is missing.
 //
-// Seen by another project on F-series cars (Sq00ky's, F20/F30 with the 6WA cluster): for minutes after a cold iDrive
+// Seen on F-series cars (F20/F30 with the 6WA cluster): for minutes after a cold iDrive
 // start the cluster answers every call, but 1.1 to 7.5 s late. So a call waits 10 s for its answer, and one that came
 // later still belongs to it, not to a newer call; a copy of one of our calls is ours while the call waits and for 3 s
 // after it was sent or answered; a size is taken whenever it comes, the size reads are judged after 10 s, and missing

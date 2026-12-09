@@ -640,8 +640,8 @@ car's CarPlay. Also: the camera after reversing, incomplete Android Auto message
   (Open, entry), 15 s at most ([#114](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/114), adapted from
   AramayisAntonyan's work). Tested on PC, not yet tried in a car.
 - Android Auto reception: a message fragment (MIDDLE or LAST) that arrives without its start is rejected, instead of
-  giving an extra picture or ack ([#115](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/115), adapted from
-  Sq00ky). Tested on PC.
+  giving an extra picture or ack ([#115](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/115)). Tested on
+  PC.
 
 ## [0.13.0-rc.5] - 2026-11-19 · PC
 

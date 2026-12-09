@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Android Auto over a USB cable: carries the bytes between a phone in accessory mode and one end of a local socket.
 // The other end goes to the session exactly as a phone's TCP connection does, so the session knows nothing of USB
-// (the bridge is the idea of Sq00ky's NBT-AAD; this one runs on the kernel's usbfs).
+// (it runs on the kernel's usbfs).
 #ifndef ENTRY_AAD_PLATFORM_USB_BRIDGE_HPP
 #define ENTRY_AAD_PLATFORM_USB_BRIDGE_HPP
 
