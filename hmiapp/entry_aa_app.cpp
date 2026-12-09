@@ -64,6 +64,8 @@ bmw::PluginApp* g_app = nullptr;     // created by HmiMain3D, until destroyed
 bmw::PluginApp* g_runApp = nullptr;  // initialized, until finalized: the posted tasks run while it is set
 long g_initTime = 0;                 // monoSeconds() when onInit ran
 
+void touchPictureBack();
+
 // ---- the hold (hmiapp/hold_machine.hpp): iDrive's focus in, iDrive events and control messages out ------------------
 class AppHoldIo : public HoldIo {
 public:
@@ -85,6 +87,7 @@ public:
     bool appKeyAge(long* seconds) override { return fileAge(contract::kAppKeyFile, seconds); }
     void removeAppKey() override { unlink(contract::kAppKeyFile); }
     bool hardKeyAge(long* seconds) override { return fileAge(contract::kHardKeyFile, seconds); }
+    void pictureBack() override { touchPictureBack(); }
 
 private:
     static bool fileAge(const char* path, long* seconds) {
@@ -101,7 +104,8 @@ HoldMachine g_hold(g_holdIo);
 
 // ---- iDrive's touchscreen, switched off for iDrive while Android Auto is on screen (hmiapp/idrive_touch.hpp)
 // ----------
-// Turned from iDrive's page handler, the status poll and onFinalize: one at a time.
+// Turned from iDrive's page handler, the hold machine, the status poll and onFinalize: one at a time. Never while a
+// call into the hold machine holds the lock (pictureBack takes it).
 pthread_mutex_t g_touchMu = PTHREAD_MUTEX_INITIALIZER;
 class TouchLock {
 public:
@@ -119,11 +123,32 @@ bool touchPortKeptOnce() {
     if (g_touchPortKept < 0) {
         g_touchPortKept = touchPortKept() ? 1 : 0;
         alog("iDrive touchscreen port %s", g_touchPortKept
-                                               ? "kept by iDrive: iDrive's touch is off while Android Auto is "
-                                                 "on screen"
+                                               ? "kept by iDrive: iDrive's touch is off while Android Auto's "
+                                                 "picture is on top"
                                                : "shared with the service: iDrive's touch left as it is");
     }
     return g_touchPortKept == 1;
+}
+// Handed back to iDrive for one of its screens over Android Auto's page, and taken again: a line each, 40 at most per
+// start of iDrive. The other turns (the page shown or gone) are not logged.
+unsigned g_touchLogs = 0;
+void logTouch(TouchSwitchHolder::Action a) {
+    if ((a != TouchSwitchHolder::kHandedBack && a != TouchSwitchHolder::kTakenAgain) || ++g_touchLogs > 40) {
+        return;
+    }
+    if (a == TouchSwitchHolder::kTakenAgain) {
+        alog("iDrive touchscreen: off again for iDrive, Android Auto back on top");
+        return;
+    }
+    alog("iDrive touchscreen: given back to iDrive, %s",
+         g_hold.cameraWins()   ? "the camera or park assist covers Android Auto"
+         : g_hold.popupAside() ? "an iDrive pop-up covers Android Auto"
+                               : "Android Auto's picture is not shown over its page");
+}
+// The hold machine is about to let Android Auto's picture back (HoldIo::pictureBack): off first.
+void touchPictureBack() {
+    TouchLock lock;
+    logTouch(g_touch.back(g_pageVisible, &touchPortKeptOnce));
 }
 
 // iDrive's focus on the blank state, our menu or its Help page, handed to the hold machine.
@@ -143,7 +168,7 @@ bool onAaVisible(void*, const bmw::Parcel& p) {
         g_hold.aaVisible(visible, monoSeconds());
         TouchLock lock;
         g_pageVisible = visible;
-        g_touch.shown(visible, &touchPortKeptOnce);
+        logTouch(g_touch.shown(visible, g_hold.pictureKeptAside(), &touchPortKeptOnce));
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {
@@ -636,10 +661,11 @@ void statusRun(void*) {
         }
         g_hold.poll(d, now);
         {
-            // Android Auto shown without the blank page (iDrive refused it over one of its screens): iDrive's touch
-            // off all the same, back on when the picture goes (hmiapp/idrive_touch.hpp).
+            // iDrive's touch follows Android Auto's picture (hmiapp/idrive_touch.hpp): given back to iDrive while one
+            // of its screens covers the blank page, off when Android Auto is shown without that page (iDrive refused
+            // it over one of its screens).
             TouchLock lock;
-            g_touch.poll(g_pageVisible, d.onScreen(), &touchPortKeptOnce);
+            logTouch(g_touch.poll(g_pageVisible, g_hold.pictureOnTop(d), &touchPortKeptOnce));
         }
         pollLogCopy(app);
         pollUpdate(app, d, now);

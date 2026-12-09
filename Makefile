@@ -230,7 +230,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	./tests/test-hold-machine
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_child_reaper.cpp -o tests/test-child-reaper
 	./tests/test-child-reaper
-	$(HOST_CXX) $(HOST_FLAGS) tests/test_idrive_touch.cpp hmiapp/idrive_touch.cpp -o tests/test-idrive-touch
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_idrive_touch.cpp hmiapp/idrive_touch.cpp hmiapp/hold_machine.cpp \
+	    -o tests/test-idrive-touch
 	./tests/test-idrive-touch
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_vtable_check.cpp -o tests/test-vtable-check
 	./tests/test-vtable-check
@@ -332,7 +333,8 @@ test-unit-sanitizers:
 	./tests/test-hold-machine
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_child_reaper.cpp -o tests/test-child-reaper
 	./tests/test-child-reaper
-	$(HOST_CXX) $(HOST_FLAGS) tests/test_idrive_touch.cpp hmiapp/idrive_touch.cpp -o tests/test-idrive-touch
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_idrive_touch.cpp hmiapp/idrive_touch.cpp hmiapp/hold_machine.cpp \
+	    -o tests/test-idrive-touch
 	./tests/test-idrive-touch
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_vtable_check.cpp -o tests/test-vtable-check
 	./tests/test-vtable-check

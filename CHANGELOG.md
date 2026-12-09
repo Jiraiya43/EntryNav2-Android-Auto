@@ -35,6 +35,14 @@ QEMU with the car's libraries).
   says what the cars showed: no car without the navigation coded in the head unit has given usable answers
   ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316),
   [#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). Tested on PC.
+- Touchscreen, software 202402191339: with Android Auto on screen, iDrive's own pop-ups (the reversing camera, park
+  assist's view, warnings) could not be touched, only the controller worked (seen on an F45). They open over Android
+  Auto's blank page without hiding it, and iDrive's touch stayed off for as long as that page showed. iDrive now gets
+  its touch back about a second after one of them covers Android Auto, and loses it again before Android Auto's
+  picture comes back, so a tap on Android Auto still never presses iDrive's page underneath
+  ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). app.log says when
+  (`iDrive touchscreen: given back to iDrive`, `iDrive touchscreen: off again`). Tested on PC, then tried in
+  an F45 with a test build (1.0.1-alpha.1).
 
 ## [1.0.0] - 2026-12-08 · car
 

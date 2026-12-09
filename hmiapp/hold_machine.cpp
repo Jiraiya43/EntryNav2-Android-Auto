@@ -14,6 +14,8 @@ namespace app {
 
 HoldMachine::HoldMachine(HoldIo& io)
     : io_(io),
+      popupSince_(0),
+      popupLapsed_(false),
       menuFocused_(false),
       aaVisible_(false),
       aaFocused_(false),
@@ -87,12 +89,16 @@ bool HoldMachine::gearChanged(int gear, long now) {
         gearPendingSince_ = now;
         say("hold: out of reverse, waiting for camera focus to return");
     }
+    if (wasInReverse && !gearPending_) {
+        letPictureBack();  // the caller tells the service the gear out of reverse
+    }
     return !gearPending_;
 }
 
 void HoldMachine::flushGear(const char* why) {
     if (gearPending_) {
         gearPending_ = false;
+        letPictureBack();
         char msg[32];
         snprintf(msg, sizeof(msg), "gear %d", gear_);
         io_.send(msg);
@@ -110,6 +116,9 @@ void HoldMachine::pdcChanged(int status) {
     pdc_ = status;
     parkDismissed_ = false;
     if (parkAssistOwns() != owned) {
+        if (owned) {
+            letPictureBack();
+        }
         io_.send(owned ? "pdc 0" : "pdc 1");
         say("park assist %s: Android Auto picture %s", owned ? "ended" : "on", owned ? "back" : "aside");
     }
@@ -121,6 +130,7 @@ void HoldMachine::leaveParkAssist(const char* why) {
         return;
     }
     parkDismissed_ = true;
+    letPictureBack();
     io_.send("pdc 0");
     say("park assist: %s, kept until park assist changes", why);
 }
@@ -198,6 +208,7 @@ void HoldMachine::showAndHold(const char* why, long now) {
     unheld_ = false;
     optionPanel_ = false;
     closeOwnPopup();  // our menu opened by itself meanwhile
+    letPictureBack();
     io_.send("show");
     prevOverlay_ = false;  // the coming overlay is new
     holding_ = true;
@@ -212,6 +223,7 @@ void HoldMachine::requestShow() {
     unheld_ = false;
     optionPanel_ = false;
     closeOwnPopup();
+    letPictureBack();
     io_.send("show");
     prevOverlay_ = false;  // the coming overlay is new: hold iDrive on the blank state
 }
@@ -421,15 +433,36 @@ void HoldMachine::tellService(const ServiceState& service) {
     strncpy(prevState_, service.state, sizeof(prevState_) - 1);
 }
 
-// iDrive popup over our blank state: the service steps aside so the driver sees it (hmiapp/popup_peek.hpp).
-void HoldMachine::updatePopupPeek(bool covered, long now) {
+// iDrive popup over our blank state: the service steps aside so the driver sees it (hmiapp/popup_peek.hpp). overlay:
+// the service says Android Auto is on screen, so that "popup 0" brings its picture back.
+void HoldMachine::updatePopupPeek(bool covered, bool overlay, long now) {
     const PopupPeek::Action a = popup_.step(covered, now, driveModeAt_);
     if (a == PopupPeek::kStart) {
+        popupSince_ = now;
+        popupLapsed_ = false;
         io_.send("popup 1");
         say("popup: iDrive took the focus over state %u (gear %d): Android Auto picture removed", kAaState, gear_);
     } else if (a == PopupPeek::kEnd) {
+        popupLapsed_ = false;
+        if (overlay) {
+            letPictureBack();
+        }
         io_.send("popup 0");
         say("popup: focus given back: Android Auto picture back");
+    } else if (popup_.active() && !popupLapsed_ && now - popupSince_ >= kPopupAsideS) {
+        // The service brings the picture back over the popup at its limit (kPopupShowMs): no longer kept aside.
+        popupLapsed_ = true;
+        letPictureBack();
+        say("popup: still open after %ld s: Android Auto picture back over it within %ld s (the service's limit)",
+            now - popupSince_, static_cast<long>(kPopupShowMs / 1000) - (now - popupSince_));
+    }
+}
+
+// Nothing the machine knows of keeps Android Auto's picture aside any more: it may come back with the message that
+// follows (hmiapp/idrive_touch.hpp turns iDrive's touch off first).
+void HoldMachine::letPictureBack() {
+    if (!pictureKeptAside()) {
+        io_.pictureBack();
     }
 }
 
@@ -485,6 +518,7 @@ void HoldMachine::bringIdrive(const ServiceState& service, long now) {
         hideSent_ = false;
         holdGaveUp_ = false;
         prevOverlay_ = false;
+        letPictureBack();
         io_.send("show");
         say("hold: event %u -> state %u asked under our popup, popup closed: Android Auto comes up after %ld s",
             kEvHoldAa, kAaState, now - waitSince_);
@@ -535,7 +569,7 @@ void HoldMachine::poll(const ServiceState& service, long now) {
     // still on top of it, and it is not a popup the driver can see. Never our own popup itself.
     updatePopupPeek(!rose && !fell && overlay && holding_ && blank && !aaFocused_ && !inCall_ && !cameraWins() &&
                         !underPopup_ && !popupOpen_,
-                    now);
+                    overlay, now);
     if (rose) {
         waiting_ = false;
         if (unheld_) {
