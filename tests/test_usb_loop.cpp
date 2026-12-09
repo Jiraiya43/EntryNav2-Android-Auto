@@ -78,9 +78,9 @@ struct Run {
     bool handed(unsigned count) {
         return fake::within(4000, [&]() { return host.handed == count; });
     }
-    void waitTwoTurns() {
+    void waitTurns(unsigned count) {
         const unsigned before = host.turns;
-        CHECK(fake::within(4000, [&]() { return host.turns - before >= 2; }));
+        CHECK(fake::within(4000, [&]() { return host.turns - before >= count; }));
     }
 };
 
@@ -136,7 +136,7 @@ void otherDevices() {
     bus.device("1-4", 1, 22, 0x0781, 0x5567, 0, 8);  // USB stick
     Run run(bus);
     CHECK(fake::within(4000, [&]() { return gadget.count(&fake::Phone::protocolAsked) == 1; }));
-    run.waitTwoTurns();
+    run.waitTurns(12);
     run.end();
     // Asked once whether it is an Android phone, then never again; the others were never opened.
     CHECK(gadget.protocolAsked == 1 && gadget.opens == 1 && gadget.started == 0 && gadget.resets == 0);
@@ -149,7 +149,7 @@ void onePortOnly() {
     g_phones.assign(1, &phone);
     phone.plug(bus, "1-2");
     Run run(bus, "1-1");
-    run.waitTwoTurns();
+    run.waitTurns(8);
     run.end();
     CHECK(phone.opens == 0 && run.host.handed == 0);
 }
@@ -165,9 +165,9 @@ void heldInterface() {
         phone.plug(bus, "1-1");
         Run run(bus);
         CHECK(fake::within(15000, [&]() { return phone.count(&fake::Phone::claims) == 40; }));
-        run.waitTwoTurns();
+        run.waitTurns(2);
         const unsigned started = phone.count(&fake::Phone::started);
-        run.waitTwoTurns();
+        run.waitTurns(30);
         CHECK(phone.count(&fake::Phone::resets) == 3 && phone.count(&fake::Phone::started) == started);
         CHECK(run.host.handed == 0 && phone.count(&fake::Phone::releases) == 0);
         run.end();
@@ -180,9 +180,9 @@ void heldInterface() {
         phone.plug(bus, "1-1");
         Run run(bus);
         CHECK(fake::within(15000, [&]() { return phone.count(&fake::Phone::claims) == 40; }));
-        run.waitTwoTurns();
+        run.waitTurns(2);
         const unsigned started = phone.count(&fake::Phone::started);
-        run.waitTwoTurns();
+        run.waitTurns(20);
         CHECK(phone.count(&fake::Phone::resets) == 3 && phone.count(&fake::Phone::started) == started);
         CHECK(run.host.handed == 0 && phone.count(&fake::Phone::releases) == 0);
         run.end();
@@ -199,7 +199,7 @@ void neverSwitches() {
     phone.plug(bus, "1-1");
     Run run(bus);
     CHECK(fake::within(5000, [&]() { return phone.count(&fake::Phone::started) == 5; }));
-    run.waitTwoTurns();
+    run.waitTurns(20);
     CHECK(phone.count(&fake::Phone::started) == 5 && phone.count(&fake::Phone::resets) == 0 && run.host.handed == 0);
     // Plugged in again, at another address: asked again, and this time it switches.
     phone.set(&fake::Phone::staysPut, false);
@@ -221,10 +221,10 @@ void quickReplugAfterResetLimit() {
     held.plug(bus, "1-1");
     Run run(bus);
     CHECK(fake::within(10000, [&]() { return held.count(&fake::Phone::claims) == 40; }));
-    run.waitTwoTurns();  // the last held interface reaches the reset limit
+    run.waitTurns(2);  // the last held interface reaches the reset limit
     CHECK(held.count(&fake::Phone::resets) == 3 && run.host.handed == 0);
     const unsigned opens = held.count(&fake::Phone::opens);
-    run.waitTwoTurns();
+    run.waitTurns(6);
     CHECK(held.count(&fake::Phone::opens) == opens);
     replacement.plug(bus, "1-1", true);
     CHECK(run.handed(1));
@@ -243,7 +243,7 @@ void resetLimitIsPerPort() {
     first.plug(bus, "1-1");
     Run run(bus);
     CHECK(fake::within(10000, [&]() { return first.count(&fake::Phone::claims) == 40; }));
-    run.waitTwoTurns();
+    run.waitTurns(2);
     second.plug(bus, "1-2", true);
     CHECK(fake::within(4000, [&]() { return second.count(&fake::Phone::resets) >= 1; }));
     CHECK(first.count(&fake::Phone::resets) == 3);
