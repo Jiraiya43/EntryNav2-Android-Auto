@@ -21,6 +21,7 @@
 #include "media_metadata.hpp"
 #include "played_acks.hpp"
 #include "sdr_builder.hpp"
+#include "track_jump.hpp"
 
 namespace aa {
 
@@ -288,6 +289,10 @@ private:
     uint32_t playbackState_;
     MediaMetadata metadata_;               // the last track details handed to the callback, this session
     bool metadataRead_, metadataRefused_;  // each logged once a session, without their text
+    // The phone's music jumping back or to another track just after a key sent to it (track_jump.hpp, #298): one
+    // line each, kTrackJumpsLogged (aa_channels.cpp) at most a session.
+    TrackJumpWatch trackJump_;
+    unsigned trackJumpsLogged_;
     // Messages other than pings that came in clear after TLS (notePlain), and the first kinds of them (channel << 16
     // | id), each logged once.
     static const unsigned kPlainKindsLogged = 16;

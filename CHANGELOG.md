@@ -23,6 +23,17 @@ QEMU with the car's libraries).
 - The documentation is in English only: the French README, installation guide and changelog are removed, with
   the pages that only pointed to them (`CHANGELOG.en.md`, `docs/COMPATIBILITE.md`, `docs/INSTALLATION.en.md`).
   They stay in the 1.0.0 sources.
+- Service log, a diagnostic only, nothing fixed yet: pressing the iDrive controller on one icon of Android Auto's
+  side bar (the notifications, or the one that swaps the two views) also took the phone's music to the previous
+  track ([#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298)). For that press the service sends
+  the phone the controller's centre key only, a press then its release, never a track key; the cause, in the phone
+  or in iDrive, is not found. When the phone's music goes back to the track before, back within its track or to
+  another track less than 3 seconds after a key sent to the phone, the log now says so with that key and the time
+  since its press, 16 times at most per connection (`[AASession] media status ch12: the phone's music went back to
+  the track before, 380 ms after the car pressed key 23 for it (released after 140 ms)`). With *Keep logs* ticked,
+  the service's and the app's logs of a drive where it happens tell who skipped
+  ([maintenance](docs/MAINTENANCE.md#the-phones-music-jumping-after-a-key)). The track's title is never written.
+  Tested on PC.
 
 ### Fixed
 

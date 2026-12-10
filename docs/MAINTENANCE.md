@@ -627,6 +627,42 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `held`, `longest` | Wireless only: pictures held until 25 ms after the previous one, and the longest wait. Always 0 over USB |
 | `music: N acked by force` | Only with the *Android Auto sound (experimental)* box: the phone's music messages acked a second after they came, before the car played them (its route not granted, its output closed). Several while the music plays: the car's output is not keeping up |
 
+### The phone's music jumping after a key
+
+With the logs on, the service writes a line when the phone's music jumps less than 3 seconds after the press of a key
+it sent to the phone (rotary steps are not keys here), 16 at most per session. The phone tells Android Auto's media
+status every second; the service compares it with what it last sent, and never writes the track's title:
+
+```text
+[AASession] media status ch12: the phone's music went back to the track before, 380 ms after the car pressed key 23
+for it (released after 140 ms)
+```
+
+| Part | Meaning |
+|---|---|
+| `went back to the track before` | The track's details (title, artist, album) are again those shown before the current ones |
+| `went to another track` | The track's details changed to others |
+| `went back in its track from 95 s to 0 s` | The position in the track went back 3 s or more. A previous track pressed late in a track restarts it; a track change also brings the position back, on a line of its own. Each of the two signs is told once per press |
+| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 87 and 88 next and previous track (the steering wheel's track buttons or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
+| `380 ms after`, `released after 140 ms` | How long after that key's press the sign came, and when its release went (`still held`: not yet) |
+
+It is a diagnostic for [#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298): pressing the
+controller on one icon of Android Auto's side bar (the notifications, or the one that swaps the two views) also went to
+the previous track. For that press the service only sends the phone key 23, a press then its release; nothing in it
+asks for a track. Tick *Keep logs*, start Android Auto, make it happen once, then send `service.log` and `app.log`
+together, the time it happened noted. With this line at that moment:
+
+- `iDrive skip decision: previous (reason 2)` in `app.log` (1.0.0 and later): iDrive's own skip service decided it,
+  skipping over Bluetooth itself, or through the service with the *Android Auto sound (experimental)* box (key 88 on
+  the line then).
+- `app.log` with iDrive off Android Auto's blank page then (its last `hold: state 13 focus` line says 0, `Android Auto
+  stays, without the hold`, or an iDrive screen in `CDS hmi.graphicalContext` since): the press also reached an iDrive
+  screen under Android Auto, whose media buttons skip over Bluetooth.
+- Key 88: the service sent the previous track itself; the `[Knob]` lines before it say why (`WHEEL_PREVIOUS`,
+  `IDRIVE_PREVIOUS`).
+- None of these, iDrive on its blank page (`hold: state 13 focus -> 1` last): the phone's Android Auto skipped by itself
+  on key 23.
+
 ### Clearing the logs
 
 To go back to no logs at all:

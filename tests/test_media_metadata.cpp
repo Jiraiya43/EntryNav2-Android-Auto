@@ -3,7 +3,8 @@
 // The phone's track details (core/media_metadata.hpp) and the Status that carries them to iDrive as CARPLAY's
 // (platform/audio_file_info.hpp): fields 1 to 3 read as strings, cut before a character, the rest skipped, a wrong
 // type or a cut message refused; the Status byte by byte as CARPLAY writes it, UTF-16 big-endian with its 0x00 and
-// 0x0000, 60 code units at most, a surrogate pair never split, what is not UTF-8 replaced.
+// 0x0000, 60 code units at most, a surrogate pair never split, what is not UTF-8 replaced. The music's jumps just after
+// a key sent to the phone (core/track_jump.hpp).
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -14,6 +15,7 @@
 #include "audio_file_info.hpp"
 #include "media_metadata.hpp"
 #include "pb.hpp"
+#include "track_jump.hpp"
 
 #define CHECK(c)                                                 \
     do {                                                         \
@@ -81,6 +83,57 @@ void decode() {
         "PASS track details: title, artist and album read, the rest skipped, cut before a character, bad ones refused");
 }
 
+aa::MediaMetadata titled(const char* title) {
+    aa::MediaMetadata m;
+    m.title = title;
+    m.artist = "Artist";
+    return m;
+}
+
+// The phone's music jumping just after a key sent to it (core/track_jump.hpp, #298): the controller's centre push sent
+// as key 23, then the phone back to the track before, or back to its track's start; told once per sign and press,
+// with the key, how long after its press and whether its release went; nothing later than 3 s, nothing at the first
+// details or position of a session, nothing for the playing position moving on.
+void jumps() {
+    const uint32_t kCenter = 23;
+    aa::TrackJumpWatch w;
+    aa::TrackJump j = aa::TrackJump();
+    // A session's first details and position: no jump, a key pressed or not.
+    w.key(kCenter, true, 1000);
+    CHECK(!w.track(titled("T1"), 1010, j) && !w.position(95, 1020, j));
+    w.key(kCenter, false, 1140);
+    CHECK(!w.track(titled("T2"), 9000, j));  // later than 3 s after the press: not told
+    CHECK(!w.position(96, 9010, j) && !w.position(97, 10010, j));
+    // #298 as it was reported: the centre push, then the phone back to the track before.
+    w.key(kCenter, true, 20000);
+    w.key(kCenter, false, 20140);
+    CHECK(w.track(titled("T1"), 20380, j));
+    CHECK(j.trackChanged && j.toTrackBefore && j.keycode == kCenter && j.afterPressMs == 380 && j.heldMs == 140);
+    CHECK(w.position(0, 20400, j) && !j.trackChanged && j.fromS == 97 && j.toS == 0 && j.afterPressMs == 400);
+    // Each sign once per press.
+    CHECK(!w.track(titled("T3"), 20500, j) && !w.position(1, 21400, j));
+    CHECK(!w.position(30, 21500, j) && !w.position(0, 21600, j));
+    // The next press: another track, while the key is still down.
+    w.key(kCenter, true, 30000);
+    CHECK(w.track(titled("T4"), 30050, j) && j.trackChanged && !j.toTrackBefore && j.heldMs == -1);
+    // Back in the same track, from 40 s: told; a second of jitter or less than 3 s back is not.
+    CHECK(!w.position(40, 30100, j));
+    w.key(66, true, 31000);
+    CHECK(!w.position(39, 31100, j) && !w.position(37, 31200, j));
+    CHECK(w.position(30, 31300, j) && j.fromS == 37 && j.toS == 30 && j.keycode == 66 && j.heldMs == -1);
+    // A release of another key does not end this press; its own does.
+    w.key(kCenter, false, 31400);
+    w.key(66, false, 31500);
+    CHECK(w.track(titled("T5"), 31600, j) && j.heldMs == 500 && j.afterPressMs == 600);
+    // A new session forgets the details, the position and the key.
+    w.reset();
+    CHECK(!w.track(titled("T4"), 31700, j) && !w.position(0, 31700, j));
+    w.key(kCenter, true, 32000);
+    CHECK(w.track(titled("T5"), 32100, j) && !j.toTrackBefore);
+    puts(
+        "PASS track jumps: told with the key just pressed, each sign once per press, nothing past 3 s or at the start");
+}
+
 void status() {
     C::TrackUnits u;
     Bytes s = C::currentAudioFileInfo("Ab", "", "\xc3\xa9", &u);
@@ -123,6 +176,7 @@ void status() {
 
 int main() {
     decode();
+    jumps();
     status();
     return 0;
 }

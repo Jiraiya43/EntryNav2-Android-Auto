@@ -18,6 +18,7 @@ const unsigned kNavigationLogEvery = 50;
 const unsigned kMediaLogEvery = 30;
 const unsigned kAudioLoggedFirst = 3;
 const unsigned kAudioLogEvery = 500;
+const unsigned kTrackJumpsLogged = 16;  // per session
 
 int signedOrMinusOne(uint32_t value) {
     return value == kNoField ? -1 : static_cast<int>(value);
@@ -37,6 +38,29 @@ const uint8_t* bodyOf(const Message& message) {
 
 size_t bodySize(const Message& message) {
     return message.size() > kMessageIdSize ? message.size() - kMessageIdSize : 0;
+}
+
+// The phone's music jumping just after a key sent to it (track_jump.hpp), told with that key: a skip the car never
+// asked for then shows what came before it (#298). Never the track's text.
+void logTrackJump(const TrackJump& jump, unsigned& logged) {
+    if (logged >= kTrackJumpsLogged) {
+        return;
+    }
+    ++logged;
+    char what[64], held[32];
+    if (jump.trackChanged) {
+        snprintf(what, sizeof(what), "%s",
+                 jump.toTrackBefore ? "went back to the track before" : "went to another track");
+    } else {
+        snprintf(what, sizeof(what), "went back in its track from %u s to %u s", jump.fromS, jump.toS);
+    }
+    if (jump.heldMs >= 0) {
+        snprintf(held, sizeof(held), "released after %d ms", static_cast<int>(jump.heldMs));
+    } else {
+        snprintf(held, sizeof(held), "still held");
+    }
+    printf("[AASession] media status ch12: the phone's music %s, %u ms after the car pressed key %u for it (%s)\n",
+           what, jump.afterPressMs, jump.keycode, held);
 }
 
 }  // namespace
@@ -473,8 +497,9 @@ void AASession::onNavigationStatus(uint16_t id, const Message& message) {
     }
 }
 
-// Playback state every second, track metadata and album art: only changes of state are logged. The track details go
-// to their callback when they change (from none at the start of each session); their text is never logged.
+// Playback state and position every second, track metadata and album art: only changes of state are logged, and a jump
+// of the music just after a key the car sent (logTrackJump). The track details go to their callback when they change
+// (from none at the start of each session); their text is never logged.
 void AASession::onPlaybackStatus(uint16_t id, const Message& message) {
     if (id == msg::kPlaybackMetadata) {
         MediaMetadata m;
@@ -494,6 +519,10 @@ void AASession::onPlaybackStatus(uint16_t id, const Message& message) {
             return;
         }
         metadata_ = m;
+        TrackJump jump = TrackJump();
+        if (trackJump_.track(m, nowMs(), jump)) {
+            logTrackJump(jump, trackJumpsLogged_);
+        }
         if (metadataCb_.fn) {
             metadataCb_.fn(m, metadataCb_.user);
         }
@@ -506,6 +535,11 @@ void AASession::onPlaybackStatus(uint16_t id, const Message& message) {
     if (state != playbackState_) {
         playbackState_ = state;
         printf("[AASession] media status ch12: state %u\n", state);
+    }
+    const uint32_t seconds = bodyField(message, 3);  // the position in the track
+    TrackJump jump = TrackJump();
+    if (seconds != kNoField && trackJump_.position(seconds, nowMs(), jump)) {
+        logTrackJump(jump, trackJumpsLogged_);
     }
 }
 

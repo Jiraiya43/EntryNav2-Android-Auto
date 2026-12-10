@@ -59,6 +59,7 @@ An item is ticked only with proof in a car: a test on PC is not enough.
 | Slow wireless on some cars; no lag over the cable | the pictures already arrive late from the phone, the car does not hold them back ([#203](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/203)): phone or radio, exact cause not found | the `[WifiLink]` and `[Session]` lines of the service log |
 | On some cars, the FM radio takes the screen back while driving (X1 F48) | iDrive raises its radio page by itself when the tuner follows the station | since 0.13.0-rc.11 Android Auto takes the screen back when that page comes up with no key pressed; to be confirmed in a car ([#138](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/138)) |
 | One car identity for everyone: a phone used in two equipped cars mixes them up | fixed `vehicleId` | an identifier for each installation |
+| The controller pressed on one icon of Android Auto's side bar (notifications, or swapping the two views) also goes to the previous track (F34; seen once on another car) | not found: the service sends that press as the centre key only, never a track key; the phone itself or an iDrive screen under Android Auto skipping over Bluetooth ([#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298)) | the service's `the phone's music went back` line with `app.log` of the same drive ([maintenance](docs/MAINTENANCE.md#the-phones-music-jumping-after-a-key)) |
 
 ## After 1.0
 

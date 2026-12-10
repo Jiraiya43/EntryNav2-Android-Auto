@@ -2452,6 +2452,70 @@ unsigned occurrences(const std::string& text, const char* what) {
     return n;
 }
 
+// #298 as the session sees it: the controller's centre push sent to the phone (key 23, down then up 140 ms later),
+// then the phone's music back to the track before and back from 95 s to 0 s, 380 ms after the press. The session's log
+// tells both with that key (core/track_jump.hpp); a track change with no key before it, or one more than 3 s after
+// the press, is not told. On the test's clock. Kept out of the golden. An empty verdict: passed.
+Bytes playbackMessage(uint32_t state, uint32_t seconds) {
+    Bytes body;
+    aa::pb::appendUint(body, 1, state);
+    aa::pb::appendString(body, 2, "Player");
+    aa::pb::appendUint(body, 3, seconds);
+    return bytes({0x80, 0x01}) + body;
+}
+std::string trackJumpAfterKey() {
+    const uint32_t kCenter = 23;  // KEYCODE_DPAD_CENTER, the controller's push
+    std::vector<std::string> log;
+    fake::SessionClock clock;
+    Link link(true, &clock);
+    Phone phone(link.phoneFd, log);
+    phone.handshake();
+    phone.discover();
+    phone.send(7, kSealed, bytes({0x80, 0x02}));                            // the input bound
+    phone.send(12, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 12}));  // the media status channel opened
+    PrintedLines printed;
+    phone.send(12, kSealed, trackMessage("T1", "A1", "B1"));
+    phone.send(12, kSealed, playbackMessage(2, 94));
+    phone.send(12, kSealed, trackMessage("T2", "A1", "B1"));  // the next track by itself, no key: not told
+    phone.send(12, kSealed, playbackMessage(2, 95));
+    phone.settle();
+    link.session.postKeyEvent(kCenter, true);
+    phone.settle();
+    clock.advance(140);
+    link.session.postKeyEvent(kCenter, false);
+    phone.settle();
+    clock.advance(240);
+    phone.send(12, kSealed, trackMessage("T1", "A1", "B1"));
+    phone.send(12, kSealed, playbackMessage(2, 0));
+    phone.settle();
+    for (int i = 0; i < 3; ++i) {  // past 3 s, a second at a time so that the phone is never silent for long
+        clock.advance(1000);
+        phone.settle();
+    }
+    phone.send(12, kSealed, trackMessage("T3", "A1", "B1"));
+    phone.send(12, kSealed, playbackMessage(2, 0));
+    phone.settle();
+    const std::string text = printed.text();
+    phone.leave();
+    if (!waitEnded(link.session)) {
+        return "the session did not end";
+    }
+    const char* const want[] = {
+        "[AASession] media status ch12: the phone's music went back to the track before, 380 ms after the car pressed "
+        "key 23 for it (released after 140 ms)\n",
+        "[AASession] media status ch12: the phone's music went back in its track from 95 s to 0 s, 380 ms after the "
+        "car pressed key 23 for it (released after 140 ms)\n"};
+    for (size_t i = 0; i < 2; ++i) {
+        if (occurrences(text, want[i]) != 1) {
+            return std::string("not told once: ") + want[i];
+        }
+    }
+    if (occurrences(text, "the phone's music") != 2) {
+        return format("%u lines about the phone's music, want 2", occurrences(text, "the phone's music"));
+    }
+    return std::string();
+}
+
 std::string carGuidance() {
     const Bytes asks = bytes({0x00, 0x0d, 0x08, 0x02}), releases = bytes({0x00, 0x0d, 0x08, 0x01});
     aa::AASession session;
@@ -2796,6 +2860,8 @@ int main(int argc, char** argv) {
     takeEvents();
     const std::string tracks = writing ? std::string() : trackDetailsSession();
     takeEvents();
+    const std::string jumps = writing ? std::string() : trackJumpAfterKey();
+    takeEvents();
     const std::string readings = writing ? std::string() : carReadings();
     takeEvents();
     const bool oversized = writing || streamVideo(2);
@@ -2919,6 +2985,13 @@ int main(int argc, char** argv) {
     }
     puts(
         "PASS session, the track's details: handed over when they change, none from a bad message, again each session");
+    if (!jumps.empty()) {
+        printf("FAIL session, the music's jump after a key: %s\n", jumps.c_str());
+        return 1;
+    }
+    puts(
+        "PASS session, the music's jump after a key (#298): back to the track before and back in its track told with "
+        "the centre push, nothing without a key or past 3 s");
     if (!readings.empty()) {
         printf("FAIL session, the car's readings: %s\n", readings.c_str());
         return 1;

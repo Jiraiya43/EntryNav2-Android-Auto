@@ -265,6 +265,8 @@ void AASession::resetCounters() {
     playbackState_ = kNoField;
     metadata_ = MediaMetadata();
     metadataRead_ = metadataRefused_ = false;
+    trackJump_.reset();
+    trackJumpsLogged_ = 0;
     memset(framesSeen_, 0, sizeof(framesSeen_));
     plainAfterTls_ = refusedBeforeTls_ = plainKindCount_ = 0;
     plainKindsFull_ = false;
@@ -830,6 +832,9 @@ void AASession::sendCarInput() {
         }
         if (!sent) {
             return;
+        }
+        if (!key.rotary) {
+            trackJump_.key(key.keycode, key.down, nowMs());
         }
     }
     for (size_t i = 0; i < batch.touches.size(); ++i) {
