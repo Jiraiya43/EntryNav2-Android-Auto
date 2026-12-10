@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -49,7 +50,11 @@ public:
         flushedAt.push_back(sent.size());
         return 0;
     }
-    void pump(int) override {
+    void pump(int ms) override {
+        if (onPump) {
+            onPump(ms);
+            return;
+        }
         if (!ackTarget) {
             return;
         }
@@ -72,6 +77,7 @@ public:
     std::vector<int> fblocks;                       // FBlocks of our own: 0x10000 | fblock << 8 | inst on, without off
     std::vector<std::pair<uint16_t, int>> flushes;  // packetizer flushes: address, fblock << 8 | inst
     std::vector<size_t> flushedAt;                  // how many messages were sent at each flush
+    std::function<void(int)> onPump;                // set: what arrives while the port is pumped
     bool refuseSends;
     bool refuseFblock;
     uint32_t now;
@@ -112,6 +118,19 @@ struct Car {
     bool refuseSizes;        // and the others refuse it
     std::vector<std::pair<uint16_t, evo::kombi::FieldSize>> listed;
     std::vector<Later> later;
+    // A car without the BMW navigation (#370): the 6WA's fields answer no size read until objects are created.
+    bool fieldsMissing;
+    bool guidanceInRegistry;  // the registry lists a navigation's 52/00
+    bool offer;               // the cluster offers its guidance display (0xCFF) once 52/00 is registered
+    uint32_t offerDelayMs;
+    uint16_t offerFrom;      // the offer's sender
+    uint16_t refuseCreate;   // the CreateInstance of this handle is refused
+    bool createSilent;       // CreateInstance never answered
+    uint32_t createDelayMs;  // CreateInstance answered this late
+    bool refuseAdd;          // FrameAddItem refused
+    bool objects;            // objects were created
+    size_t fblocksSeen;
+    std::vector<uint32_t> offersAt;
     Car()
         : hud(true),
           silent(false),
@@ -123,7 +142,23 @@ struct Car {
           answerDelayMs(0),
           drawSilent(false),
           onlyListed(false),
-          refuseSizes(false) {}
+          refuseSizes(false),
+          fieldsMissing(false),
+          guidanceInRegistry(false),
+          offer(true),
+          offerDelayMs(0),
+          offerFrom(0x0101),
+          refuseCreate(0),
+          createSilent(false),
+          createDelayMs(0),
+          refuseAdd(false),
+          objects(false),
+          fblocksSeen(0) {}
+    static Car withoutNavigation() {
+        Car c;
+        c.fieldsMissing = true;
+        return c;
+    }
     // The F15's fields as another project saw them: the picture buffers answer no size read.
     static Car f15() {
         Car c;
@@ -149,14 +184,35 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
             if (now >= car.later[i].at) {
                 const Later l = car.later[i];
                 car.later.erase(car.later.begin() + static_cast<long>(i));
+                if (l.fkt == 0x200) {
+                    car.objects = true;
+                }
                 hud.onMessage(answer(kHudFblock, l.fkt, kMostOpResultAck, l.data));
+            } else {
+                ++i;
+            }
+        }
+        for (; car.fblocksSeen < port.fblocks.size(); ++car.fblocksSeen) {
+            if (port.fblocks[car.fblocksSeen] == (0x10000 | 0x5200) && car.offer && !port.refuseFblock) {
+                car.offersAt.push_back(now + car.offerDelayMs);
+            }
+        }
+        for (size_t i = 0; i < car.offersAt.size();) {
+            if (now >= car.offersAt[i]) {
+                car.offersAt.erase(car.offersAt.begin() + static_cast<long>(i));
+                const Bytes offer({0x01, 0x00, 0xa0, 0x00, 0xe2, 0x02});  // the F20's
+                hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, offer, car.offerFrom));
             } else {
                 ++i;
             }
         }
         hud.tick(now, port);
         while (answered < port.sent.size()) {
-            const Message& m = port.sent[answered++];
+            const Message& m = port.sent[answered];
+            if (m.out.channel == 2 && (port.flushedAt.empty() || port.flushedAt.back() <= answered)) {
+                break;  // in the packetizer: out with the next flush
+            }
+            ++answered;
             Bytes keep;
             if (m.out.fblock == kRegistryFblock ? car.silent : car.hudSilent) {
                 continue;
@@ -167,13 +223,43 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
             if (m.out.fblock == kHudFblock && m.out.fkt == 0x200 && m.data.size() >= 2) {
                 // CreateInstance: the cluster gives the IDs of the 6WA's own fields, by the sender handle
                 const uint8_t handle = m.data[1];
+                if (car.createSilent) {
+                    continue;
+                }
+                if (((m.data[0] << 8) | handle) == car.refuseCreate) {
+                    keep = Bytes({m.data[0], handle, 0x02, 0x01});
+                    hud.onMessage(answer(kHudFblock, 0x200, kMostOpErrorAck, keep));
+                    continue;
+                }
                 keep = Bytes({m.data[0], handle, 0x00, static_cast<uint8_t>(handle == 0x00 ? 1 : handle)});
+                if (car.createDelayMs) {
+                    Later l = {now + car.createDelayMs, 0x200, keep};
+                    car.later.push_back(l);
+                    continue;
+                }
+                car.objects = true;
                 hud.onMessage(answer(kHudFblock, 0x200, kMostOpResultAck, keep));
                 continue;
             }
+            if (m.out.fblock == kHudFblock && (m.out.fkt == 0x22B || m.out.fkt == 0x203)) {
+                // FrameAddItem and ReleaseInstance: their parameters echoed
+                const bool refused = m.out.fkt == 0x22B && car.refuseAdd;
+                if (m.out.fkt == 0x203) {
+                    car.objects = false;
+                }
+                hud.onMessage(answer(kHudFblock, m.out.fkt, refused ? kMostOpErrorAck : kMostOpResultAck,
+                                     refused ? Bytes({0x02, 0x01}) : m.data));
+                continue;
+            }
+            if (m.out.fblock == kHudFblock && m.out.fkt == kHudSize && car.fieldsMissing && !car.objects) {
+                continue;  // no such field yet: unanswered, as on the F20
+            }
             if (m.out.fblock == kRegistryFblock) {
-                const uint8_t entries[] = {0x01, 0x00, 0x02, 0x00, 0x01, 0x01, 0x82, 0x00};
+                const uint8_t entries[] = {0x01, 0x00, 0x02, 0x00, 0x01, 0x01, 0x82, 0x00, 0x01, 0x02, 0x52, 0x00};
                 keep.assign(entries, entries + (car.hud ? 8 : 4));
+                if (car.guidanceInRegistry) {
+                    keep.insert(keep.end(), entries + 8, entries + 12);
+                }
                 hud.onMessage(answer(kRegistryFblock, kRegistryFkt, kMostOpStatus, keep, 0x0100));
             } else if (m.out.fkt == car.refuseFkt) {
                 keep = Bytes({0x41, 0x02});
