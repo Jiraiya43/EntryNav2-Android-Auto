@@ -37,6 +37,12 @@ QEMU with the car's libraries).
 
 ### Fixed
 
+- The roundabout exit on the cluster and the head-up display is written in iDrive's language: *Ausfahrt 2* in
+  German, *Sortie 2* in French, *Exit 2* in English, and likewise in Spanish, Italian, Portuguese and Polish. It was
+  always in French on the G series and always in English on the F series, whatever iDrive's language. In iDrive's
+  other languages it stays in English, as the Android Auto menu does (Russian included), and so it does until the app
+  has read the language. A language changed in iDrive's settings shows from the next arrow, on the same roundabout too
+  ([maintenance](docs/MAINTENANCE.md#the-roundabout-exit-on-the-cluster)). Tested on PC.
 - Arrows on the F-series cluster over MOST: when the cluster does not give the sizes of its six guidance fields, the
   service log no longer says that a BMW route will teach the service its fields. That cannot work, and was never
   seen to: the BMW navigation's calls to the cluster never reach the service. The log now says plainly that no

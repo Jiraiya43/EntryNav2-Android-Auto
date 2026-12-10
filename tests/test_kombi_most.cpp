@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "idrive_language.hpp"
 #include "kombi_display.hpp"
 #include "kombi_most.hpp"
 #include "kombi_most_fake.hpp"
@@ -258,6 +259,12 @@ void presenter() {
     exitTwo.cue = "Take the 2nd exit";
     CHECK(p.step(&exitTwo, 40, v) && v.unit == "mi" && v.distance == "0.4" && v.street == "Exit 2 - Main St" &&
           v.direction == kRoundaboutCounterClockwise);
+    // In iDrive's language once the iDrive app told it (English before), changed at the next step while it shows.
+    setIdriveLanguage(aa::kLanguagePolish);
+    CHECK(p.step(&exitTwo, 41, v) && v.street == "Zjazd 2 - Main St" && v.distance == "0.4");
+    setIdriveLanguage(aa::kLanguagePortuguese);
+    CHECK(p.step(&exitTwo, 41.1, v) && v.street == exitLabel(2, aa::kLanguagePortuguese) + " - Main St");
+    setIdriveLanguage(aa::kLanguageUnknown);
     // A long street is cut to 30 characters.
     p.reset();
     const Maneuver longName = maneuverOf(7, std::string(40, 'x'), 300, "300", kUnitMetres);

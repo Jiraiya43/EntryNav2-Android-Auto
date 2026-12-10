@@ -4,7 +4,8 @@
 // messages (UDP on 127.0.0.1), the state the service writes, and the stop sequence.
 //
 // The supervisor borrows the car's Bluetooth, runs the service entry-aad and gives the Bluetooth back when it ends.
-// Control messages: ping, show, hide, quit, gear <n>, call <0|1>, daynight <n>, drivemode <n>, popup <0|1>.
+// Control messages: ping, show, hide, quit, gear <n>, call <0|1>, daynight <n>, drivemode <n>, popup <0|1>,
+// language <n>.
 // Single-threaded (the app thread). Children are collected at each status poll, never waited for (child_reaper.hpp).
 #ifndef ENTRY_AAD_HMIAPP_SERVICE_LINK_HPP
 #define ENTRY_AAD_HMIAPP_SERVICE_LINK_HPP

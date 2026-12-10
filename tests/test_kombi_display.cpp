@@ -1,12 +1,14 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Tests platform/kombi_display.cpp: directions, units, lanes, distance texts and roundabout exits for the cluster.
+// Tests platform/kombi_display.cpp: directions, units, lanes, distance texts and roundabout exits for the cluster, and
+// the exit's label in iDrive's language (platform/idrive_language.hpp).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
 
+#include "idrive_language.hpp"
 #include "kombi_display.hpp"
 #include "kombi_test_util.hpp"
 
@@ -266,6 +268,117 @@ void utf8() {
     CHECK(utf8Prefix("\xf0\x9f\x9a\x97x", 1) == "\xf0\x9f\x9a\x97" && utf8Prefix("ab\xe2\x82", 3) == "ab\xe2\x82");
 }
 
+// The letters the iDrive app's texts may use (make_db.py allowed()): printable ASCII, Latin-1 and Latin Extended-A
+// letters, neither x nor the division sign. False too for UTF-8 that does not decode.
+bool appLetters(const std::string& s) {
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        uint32_t cp;
+        if (b < 0x80) {
+            cp = b;
+            i += 1;
+        } else if ((b & 0xE0) == 0xC0 && i + 1 < s.size() && (static_cast<unsigned char>(s[i + 1]) & 0xC0) == 0x80) {
+            cp = (static_cast<uint32_t>(b & 0x1F) << 6) | (static_cast<unsigned char>(s[i + 1]) & 0x3F);
+            i += 2;
+        } else {
+            return false;  // three bytes and more are past Latin Extended-A
+        }
+        const bool ascii = cp >= 0x20 && cp <= 0x7E;
+        const bool latin = cp >= 0xC0 && cp <= 0x17F && cp != 0xD7 && cp != 0xF7;
+        if (!ascii && !latin) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void exitLabels() {
+    // Each language of the iDrive app's texts, as iDrive numbers it; English for the others and before one is known.
+    const struct {
+        int language;
+        const char* label;
+    } labels[] = {
+        {aa::kLanguageGerman, "Ausfahrt 2"},
+        {aa::kLanguageEnglishUk, "Exit 2"},
+        {aa::kLanguageEnglishUs, "Exit 2"},
+        {aa::kLanguageSpanish, "Salida 2"},
+        {aa::kLanguageItalian, "Uscita 2"},
+        {aa::kLanguageFrench, "Sortie 2"},
+        {aa::kLanguageRussian, "Exit 2"},  // the app's Russian texts are English: no Cyrillic
+        {aa::kLanguageFrenchCanada, "Sortie 2"},
+        {aa::kLanguageSpanishUs, "Salida 2"},
+        {aa::kLanguagePortuguese,
+         "Sa\xc3\xad"
+         "da 2"},
+        {aa::kLanguagePolish, "Zjazd 2"},
+        {aa::kLanguageUnknown, "Exit 2"},
+        {7, "Exit 2"},  // Dutch (Belgium): no texts in the app
+        {aa::kHighestLanguage, "Exit 2"},
+        {-1, "Exit 2"},
+    };
+    for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
+        CHECK(exitLabel(2, labels[i].language) == labels[i].label);
+    }
+    // iDrive's own numbers (HmiMain3D's CLanguageCode::getCode), not its text databases': Russian 14, Portuguese 17.
+    CHECK(aa::kLanguageGerman == 1 && aa::kLanguageFrench == 6 && aa::kLanguageRussian == 14 &&
+          aa::kLanguagePortuguese == 17 && aa::kLanguagePolish == 18);
+    // Room: short words in the app's letters; the longest label stays whole in the F-series street field (30
+    // characters) and leaves 16 of them to the road.
+    for (int language = -1; language <= aa::kHighestLanguage + 1; ++language) {
+        const std::string word = exitWord(language);
+        CHECK(utf8Length(word) >= 4 && utf8Length(word) <= kMaxExitWordChars && appLetters(word));
+        const std::string label = exitLabel(12, language);
+        CHECK(utf8Length(label) <= kMaxExitWordChars + 3);
+        const std::string street = utf8Prefix(label + " - " + std::string(40, 'R'), 30);
+        CHECK(street.compare(0, label.size(), label) == 0 && utf8Length(street) - utf8Length(label) - 3 >= 16);
+    }
+    CHECK(exitLabel(12, aa::kLanguageGerman) == "Ausfahrt 12" && exitLabel(1, aa::kLanguageFrench) == "Sortie 1");
+    CHECK(!appLetters("\xd0\xa1") &&
+          !appLetters("2\xc3\x97"
+                      "3") &&
+          appLetters("Saida \xc5\x82"));  // the rule itself
+}
+
+void languageHolder() {
+    // English until the app tells one; the file read at start never replaces what the app told since.
+    CHECK(idriveLanguage() == aa::kLanguageUnknown);
+    CHECK(setIdriveLanguageIfUnknown(aa::kLanguageFrench) && idriveLanguage() == aa::kLanguageFrench);
+    CHECK(!setIdriveLanguageIfUnknown(aa::kLanguageGerman) && idriveLanguage() == aa::kLanguageFrench);
+    CHECK(setIdriveLanguage(aa::kLanguageGerman) == aa::kLanguageFrench && idriveLanguage() == aa::kLanguageGerman);
+    CHECK(setIdriveLanguage(aa::kLanguageUnknown) == aa::kLanguageGerman && idriveLanguage() == aa::kLanguageUnknown);
+}
+
+void languageLines() {
+    // The file's line and the control message: "language <n>".
+    char line[24];
+    CHECK(aa::formatLanguage(aa::kLanguageFrench, line, sizeof(line)) && !strcmp(line, "language 6"));
+    CHECK(aa::formatLanguage(aa::kHighestLanguage, line, sizeof(line)) && !strcmp(line, "language 255"));
+    CHECK(!aa::formatLanguage(aa::kLanguageUnknown, line, sizeof(line)) && !line[0]);
+    CHECK(!aa::formatLanguage(256, line, sizeof(line)) && !aa::formatLanguage(-1, line, sizeof(line)) && !line[0]);
+    CHECK(!aa::formatLanguage(aa::kLanguageFrench, line, 10) && !line[0]);  // "language 6" and its end take 11
+    CHECK(!aa::formatLanguage(aa::kLanguageFrench, nullptr, 24));
+    int language = aa::kLanguageEnglishUs;
+    CHECK(aa::parseLanguage("language 6\n", language) && language == aa::kLanguageFrench);
+    CHECK(aa::parseLanguage("language 18", language) && language == aa::kLanguagePolish);
+    CHECK(aa::parseLanguage("language 255\r\n", language) && language == aa::kHighestLanguage);
+    const char* const bad[] = {"language 0",  "language 256", "language 06", "language -1", "language ",     "language",
+                               "language 6x", "Language 6",   "language  6", "daynight 1",  "language 1000", "",
+                               " language 6"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        language = aa::kLanguageEnglishUs;
+        CHECK(!aa::parseLanguage(bad[i], language) && language == aa::kLanguageEnglishUs);
+    }
+    CHECK(!aa::parseLanguage(nullptr, language));
+    for (int v = 1; v <= aa::kHighestLanguage; ++v) {
+        CHECK(aa::formatLanguage(v, line, sizeof(line)) && aa::parseLanguage(line, language) && language == v);
+    }
+    // For the log: the app's text file of each language.
+    CHECK(!strcmp(aa::languageName(aa::kLanguagePortuguese), "pt") &&
+          !strcmp(aa::languageName(aa::kLanguageRussian), "ru"));
+    CHECK(!strcmp(aa::languageName(aa::kLanguageFrenchCanada), "fr-CA") && !strcmp(aa::languageName(7), "other"));
+    CHECK(!strcmp(aa::languageName(aa::kLanguageUnknown), "none") && !strcmp(aa::languageName(-1), "none"));
+}
+
 }  // namespace
 
 int main() {
@@ -277,6 +390,11 @@ int main() {
     metresFromText();
     shortTexts();
     utf8();
-    puts("PASS kombi display: directions, units, lanes, roundabout exits, distance texts");
+    exitLabels();
+    languageHolder();
+    languageLines();
+    puts(
+        "PASS kombi display: directions, units, lanes, roundabout exits, distance texts, exit labels in iDrive's "
+        "language");
     return 0;
 }

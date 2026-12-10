@@ -57,8 +57,8 @@ bool parseControlCommand(const char* data, size_t len, ControlCommand& out) {
         out.hasArg = true;
         return true;
     }
-    static const char* const known[] = {"ping", "show",     "hide",      "quit", "gear",  "await",
-                                        "pdc",  "daynight", "drivemode", "call", "popup", "voice"};
+    static const char* const known[] = {"ping",     "show",      "hide", "quit",  "gear",  "await",   "pdc",
+                                        "daynight", "drivemode", "call", "popup", "voice", "language"};
     bool ok = false;
     for (unsigned i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
         if (!strcmp(verb, known[i])) {
@@ -70,7 +70,7 @@ bool parseControlCommand(const char* data, size_t len, ControlCommand& out) {
         return false;
     }
     const bool needsArg = !strcmp(verb, "gear") || !strcmp(verb, "pdc") || !strcmp(verb, "daynight") ||
-                          !strcmp(verb, "call") || !strcmp(verb, "popup");
+                          !strcmp(verb, "call") || !strcmp(verb, "popup") || !strcmp(verb, "language");
     const bool optionalArg = !strcmp(verb, "drivemode");
     if (argStr && !needsArg && !optionalArg) {
         return false;

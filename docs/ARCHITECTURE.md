@@ -96,12 +96,13 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `alps_spp`, `evo_spp_snapshot` | The car's Bluetooth stack: commands, and reading of its state in memory |
 | `phone_audio_recall.hpp` | The phone's Bluetooth calls and audio asked again of the stack during a wireless session when they dropped on their own (15 s after, every 30 s, every 2 minutes after 5 minutes), or when the phone whose Bluetooth was turned off comes back; nothing outside a session, nor for only one of the two closed by the phone or a drop the car wanted (tested on PC) |
 | `evo_elf.hpp` | Symbols exported by a library of the car, read from its file |
-| `evo_control`, `control_address.hpp` | Commands from the app to the service, through a Unix socket with an abstract name (neither a file nor a network port); `skip next` and `skip prev` from the skip hook, `voice` from the voice key |
+| `evo_control`, `control_address.hpp` | Commands from the app to the service, through a Unix socket with an abstract name (neither a file nor a network port); `skip next` and `skip prev` from the skip hook, `voice` from the voice key, `language` from iDrive's language |
 | `kombi_nav` | Guidance service towards the cluster and the head-up display: threads, `kombi-off` setting, emergency cancel; the BMW navigation's watch, which also stops its guidance for the phone's |
 | `bmw_guidance_stop.hpp` | When the BMW guidance is stopped for the phone's, as iDrive stops it for CarPlay: on a reading just before that it guides, once per start of the phone's guidance, one more 5 s later if it still guides, then left guiding until it ends (pure, tested on PC) |
 | `kombi_phone` | Reading Android Auto's navigation messages |
 | `kombi_guide` | Guidance machine: maneuver, distance, lanes, street, approach |
-| `kombi_display`, `kombi_graph` | The cluster's codes and tables, drawing of maneuvers and lanes |
+| `kombi_display`, `kombi_graph` | The cluster's codes and tables, drawing of maneuvers and lanes; the roundabout exit's label in iDrive's language, English when it is not known or the app has no texts in it, and the language the service last heard (tested on PC) |
+| `idrive_language.hpp` | iDrive's language as iDrive publishes it (the car data property `vehicle.language`, the head unit's `CurrentLanguage`), numbered as iDrive numbers it; the line the app writes and sends it in (pure, tested on PC) |
 | `kombi_client`, `kombi_someip` | SOME/IP link with the cluster (service `0xB006`) |
 | `kombi_most` | Next maneuver on the F-series cluster, over MOST (`HUD_Terminal` block, `0x82`), through the controller reader's vMOST connection; only without an Ethernet cluster (tested on PC) |
 | `kombi_most_layout` | The `kombi-most-layout` file of that cluster (its address, and a field layout an older version may have kept, still tried first), and the fields deduced from another program's calls (pictures, frame, texts sorted without being kept), which in a car never reach the service: the BMW navigation's go out in `0x300` batches (tested on PC) |
@@ -120,7 +121,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `pending_restart.hpp` | Restart of Android Auto when the USB cable, phone's GPS or Android Auto sound box changes while running (tested on PC) |
 | `service_link` | Starting the supervisor, commands to the service, stop, copying the logs and update from a USB stick |
 | `update_flow.hpp` | *Update from USB stick* row: check at the first press, installation at the second, Android Auto stopped before (and started again, once stopped, if nothing was installed), texts shown (pure class, tested on PC) |
-| `car_signals` | Reverse gear, calls, day and night, driving mode, read from iDrive |
+| `car_signals` | Reverse gear, calls, day and night, iDrive's language, driving mode, read from iDrive |
 | `idrive_coding` | The car's coding read from iDrive when the app starts and written for the service: controller keys, brand (BMW or MINI), driver's side, series, and the navigation variant (read from the car's persistence library, as CarPlay reads it); the driving mode popup setting, read for the app; iDrive's touchscreen switch (`CHmiInputManager`) and the coding of its speed lock; the skip hook's and the voice key's registration on iDrive's proc unit and its removal |
 | `skip_hook.hpp` | iDrive's own skip decision heard by the app: a listener of `CHmiSkipEvent` registered and given back as iDrive's own listeners are, its reason read (next, previous) and told to the service (tested on PC, `tests/test_skip_hook.cpp`) |
 | `voice_key.hpp` | The steering wheel's voice key: `CHmiMFLControllerEvent` heard by the same kind of listener as the skip hook, taken only with that class's own vtable and key `0x3a`; with Android Auto on screen, iDrive's voice dialog listener taken off iDrive's dispatcher at the key's press (only once found listed there, read under the dispatcher's lock from inside the app's listener) and given back at a press off screen; the release of a short press then tells the service `voice`, which sends the phone its key SEARCH; a long press stays iDrive's (pure, tested on PC) |
@@ -151,6 +152,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `tests/test_session_phone.cpp` | Full session against a fake phone: every message sent, compared with a fixed capture; the session's time limits (silence and pings, TLS, keyframe) on a clock the test moves (`tests/session_clock.hpp`) |
 | `tests/test_wireless_phone.cpp` | Bluetooth exchange of the Wi-Fi, byte by byte, compared with a fixed capture |
 | `tests/test_kombi_golden.cpp` | Every frame sent to the cluster, byte by byte, compared with a fixed capture |
+| `tests/test_kombi_display.cpp`, `tests/test_languages.py` | The roundabout exit's label in each language of the app's texts, English otherwise; short words in the letters of the app's texts, never cut on either cluster; the language line read and written; every language of the app with iDrive's number and a word decided |
 | `tests/test_kombi_most.cpp` | F-series cluster over MOST against a fake vmostd: registry, sizes, drawing, late answers, silent cluster, refusals, other client, exit |
 | `tests/test_kombi_offer.cpp` | Cluster announcements: the G20's offer and an F44's ports, end of offer, cut or damaged messages; a real copy on the loopback when the test runs as root |
 | `tests/test_peek_timing.cpp`, `tests/test_wireless_lifecycle.cpp` | Clearing of the picture, the service's Bluetooth then Wi-Fi life cycle |

@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "idrive_language.hpp"
 #include "kombi_nav.hpp"
 #include "pb.hpp"
 
@@ -509,6 +510,12 @@ void phoneText(double metres, char system, std::string& text, int& unit) {
 // ---- adapter: the module's API ---------------------------------------------------------------------------------
 
 namespace km = evo::kombi;
+
+// iDrive's language, for the roundabout exit's label: French, the label the fixture was written with when it was
+// fixed text. The English of an unknown language is checked in tests/test_kombi_guide.cpp.
+void idriveInFrench() {
+    km::setIdriveLanguage(aa::kLanguageFrench);
+}
 
 // The latest navigation messages, as the service keeps them, and as the phone sent them.
 class Inbox {
@@ -1755,6 +1762,7 @@ int main(int argc, char** argv) {
         fixture = argv[1];
     }
     Golden out;
+    idriveInFrench();
     out.add("# Frames the cluster guidance sends, written by tests/test_kombi_golden.cpp: see that file.");
     decodeSection(out);
     graphSection(out);

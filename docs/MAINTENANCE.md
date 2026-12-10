@@ -109,6 +109,32 @@ To be checked in a car, with *Keep logs* ticked:
    seconds; nothing stopped. Does Maps end its guidance and its voice prompts, or carry on?
 6. No BMW route during the whole drive: only `PROJECTED` answers, no stop line, the map key as before.
 
+## The roundabout exit on the cluster
+
+**Tested on PC only.** At a roundabout, the road line of the cluster and the head-up display starts with the exit to
+take: `Sortie 2 - Rue A`. Its word follows iDrive's language, as the app's menu does: *Ausfahrt* in German, *Exit* in
+English, *Salida* in Spanish, *Uscita* in Italian, *Sortie* in French, *Saída* in Portuguese, *Zjazd* in Polish.
+In iDrive's other languages it is in English, Russian included (the app's menu is in English there too), and so it is
+until the app has read the language. The words are short and come first: the road name after them is what the field
+cuts (30 characters on the F series' MOST cluster).
+
+The app reads iDrive's language where iDrive publishes it for apps, the car data property `vehicle.language` (only
+read), writes it to `/tmp/entry-aad-language` for a service started later, and tells a running service at once. A
+language changed in iDrive's settings shows at the next drawing of the arrow, on the same roundabout too.
+
+| Line | When |
+|---|---|
+| `CDS vehicle.language = '{"language":6}' -> language 6 (fr-FR), written, told to the service` (`app.log`) | The language when the app starts, then at each change: 8 lines at most per start of iDrive. `no service to tell` while Android Auto is off |
+| `[ServiceApp] iDrive language 6 (fr-FR) from the iDrive app, was 3: the cluster's roundabout exit reads "Sortie <n>"` | The service hears a change; `from the last known state` when it starts. 8 lines at most per start |
+| `[Main] iDrive language not read from /tmp/entry-aad-language: …` | The service starts without it (the app has not read the language): English until the app gives it |
+
+iDrive numbers its languages: 1 German, 2 English (UK), 3 English (US), 4 Spanish, 5 Italian, 6 French, 14 Russian,
+15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish; `other` in the lines for the rest.
+
+To be checked in a car, with *Keep logs* ticked: the `CDS vehicle.language` line in `app.log` with iDrive's language;
+a roundabout during a Google Maps guidance, its exit in that language on the cluster; iDrive's language changed during
+the guidance, the next arrow in the new one.
+
 ## Android Auto sound (experimental)
 
 Off by default, **tested on PC only**: never tried in a car yet. Ticked, the phone sends its music and its guidance

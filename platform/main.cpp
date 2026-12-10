@@ -24,6 +24,7 @@
 #include "evo_bmw_guidance.hpp"
 #include "kombi_nav.hpp"
 #include "evo_gps.hpp"
+#include "idrive_language.hpp"
 #include "service_app.hpp"
 #include "service_contract.hpp"
 #include "aa_session.hpp"
@@ -193,6 +194,25 @@ void readCarSeries(char* out) {
         ELOG("Main", "series coded in the car: %s (told to the phone as its model)", out);
     } else {
         ELOG("Main", "series not read from %s: the phone is told iDrive", evo::contract::kSeriesFile);
+    }
+}
+// iDrive's language as the iDrive app last read it (idrive_language.hpp), for the roundabout exit on the cluster. Read
+// once the control channel is up: a change after that comes as a message, which the file never replaces. Without the
+// file (an older app, or no language given yet), the exit is in English until the app gives one.
+void readIdriveLanguage() {
+    int language = aa::kLanguageUnknown;
+    FILE* f = fopen(evo::contract::kLanguageFile, "re");
+    char line[24] = {0};
+    const bool read = f && fgets(line, sizeof(line), f) && aa::parseLanguage(line, language);
+    if (f) {
+        fclose(f);
+    }
+    if (read) {
+        evo::ServiceApp::applyLanguage(language, true);
+    } else {
+        ELOG("Main",
+             "iDrive language not read from %s: the cluster's roundabout exit in English until the app gives it",
+             evo::contract::kLanguageFile);
     }
 }
 }  // namespace
@@ -432,6 +452,7 @@ int main(int argc, char** argv) {
         !control.start(evo::contract::kControlName, evo::contract::kStateFile, evo::ServiceApp::command, &app)) {
         return 1;
     }
+    readIdriveLanguage();  // after the control channel: a change from now on comes as "language <n>"
     if (usb) {
         ELOG("Main", "AA_SERVICE_READY: waiting for an Android phone on %s%s", usbPort ? "USB port " : "a USB port",
              usbPort ? usbPort : "");

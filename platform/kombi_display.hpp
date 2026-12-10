@@ -83,6 +83,25 @@ bool isRoundabout(int maneuverType);
 // The exit ordinal in a French or English instruction ("2e sortie", "3rd exit", "deuxieme", "second exit"); 0 = none.
 int exitInCue(const std::string& cue);
 
+// The roundabout exit as the road line starts with it, in iDrive's language (its number, idrive_language.hpp):
+// "Exit 2", "Sortie 2", "Ausfahrt 2". English while the language is not known and for a language the iDrive app has
+// no texts in. Russian too: the app's Russian texts are English, Cyrillic being left out of them (make_db.py
+// allowed()), and each word keeps to the letters those texts may use (ASCII, Latin-1, Latin Extended-A). A word has at
+// most kMaxExitWordChars characters: the label goes before the road name, which the fields cut (30 characters in the
+// F-series street field, 272 px wide; 40 sent to the G-series cluster), so the longest, "Ausfahrt 12", is never cut
+// and still leaves room for the road.
+const size_t kMaxExitWordChars = 8;
+const char* exitWord(int language);
+std::string exitLabel(int exit, int language);
+
+// iDrive's language as the service last heard it from the iDrive app, for exitLabel: aa::kLanguageUnknown until then.
+// Any thread: the arrows' worker and the controller reader take it at each drawing, so a change shows on the next one.
+// Returns the language it replaces.
+int setIdriveLanguage(int language);
+// The language read at start, only while none is known: it never replaces one the app gave since. True when set.
+bool setIdriveLanguageIfUnknown(int language);
+int idriveLanguage();
+
 // Metres to the maneuver: the phone's value, else its display text read in its unit.
 bool metresToManeuver(const Maneuver& m, double& metres);
 

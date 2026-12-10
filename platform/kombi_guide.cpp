@@ -3,8 +3,6 @@
 // The guidance state machine: see kombi_guide.hpp.
 #include "kombi_guide.hpp"
 
-#include <cstdio>
-
 #include "evo_log.hpp"
 
 namespace evo {
@@ -165,10 +163,11 @@ void Guide::fitForCluster(Maneuver& m) const {
         m.distanceUnit = unit;
     }
     const int exit = roundaboutExit(m);
-    if (exit > 0) {  // on the road line: the template has no roundabout model
-        char label[24];
-        snprintf(label, sizeof(label), "Sortie %d", exit);
-        m.road = m.road.empty() ? std::string(label) : std::string(label) + " - " + m.road;
+    if (exit > 0) {
+        // On the road line, as the template has no roundabout model. In iDrive's language of this moment: a change
+        // alters the road, so the same maneuver goes again with the new label (a new turn for sameTurn()).
+        const std::string label = exitLabel(exit, idriveLanguage());
+        m.road = m.road.empty() ? label : label + " - " + m.road;
     }
     m.road = utf8Prefix(m.road.empty() ? std::string(" ") : m.road, kMaxRoadChars);
     m.distanceText = utf8Prefix(m.distanceText, kMaxDistanceChars);

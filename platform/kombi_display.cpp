@@ -1,10 +1,14 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The phone's maneuver in the cluster's terms: direction and lane tables, distance texts, roundabout exit.
+// The phone's maneuver in the cluster's terms: direction and lane tables, distance texts, roundabout exit and its label
+// in iDrive's language.
 #include "kombi_display.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
+
+#include "idrive_language.hpp"
 
 namespace evo {
 namespace kombi {
@@ -18,6 +22,8 @@ const double kFeetPerMetre = 3.28084;
 const double kMilesShownAsTenth = 0.095;  // the least distance written "0.1" mi
 const double kMetresShownAsKm = 999.5;    // the least distance written "1.0" km
 const int kHighestExit = 12;
+// iDrive's language for the exit's label: set by the control thread, read by the threads that draw the arrows.
+std::atomic<int> g_idriveLanguage(aa::kLanguageUnknown);
 
 enum UnitSystem { kMetricSystem, kMilesYardsSystem, kMilesFeetSystem };
 
@@ -205,6 +211,47 @@ int roundaboutExit(const Maneuver& m) {
         return written;
     }
     return m.exitNumber >= 2 && m.exitNumber <= kHighestExit ? m.exitNumber : 0;
+}
+
+const char* exitWord(int language) {
+    switch (language) {
+        case aa::kLanguageGerman:
+            return "Ausfahrt";
+        case aa::kLanguageSpanish:
+        case aa::kLanguageSpanishUs:
+            return "Salida";
+        case aa::kLanguageItalian:
+            return "Uscita";
+        case aa::kLanguageFrench:
+        case aa::kLanguageFrenchCanada:
+            return "Sortie";
+        case aa::kLanguagePortuguese:
+            return "Sa\xc3\xad"
+                   "da";
+        case aa::kLanguagePolish:
+            return "Zjazd";
+        default:
+            return "Exit";
+    }
+}
+
+std::string exitLabel(int exit, int language) {
+    char label[24];
+    snprintf(label, sizeof(label), "%s %d", exitWord(language), exit);
+    return label;
+}
+
+int setIdriveLanguage(int language) {
+    return g_idriveLanguage.exchange(language);
+}
+
+bool setIdriveLanguageIfUnknown(int language) {
+    int unknown = aa::kLanguageUnknown;
+    return g_idriveLanguage.compare_exchange_strong(unknown, language);
+}
+
+int idriveLanguage() {
+    return g_idriveLanguage.load();
 }
 
 namespace {

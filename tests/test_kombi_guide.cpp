@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "idrive_language.hpp"
 #include "kombi_client.hpp"
 #include "kombi_guide.hpp"
 #include "kombi_test_util.hpp"
@@ -258,12 +259,32 @@ void distancesAndNames() {
         CHECK(r.count() == 98 && r.lastDistance() == "0.4" && r.out.sent.back().body[22] == 255);
     }
     {
-        // The roundabout exit on the road line.
+        // The roundabout exit on the road line, in iDrive's language: English until the iDrive app tells one.
         Rig r;
         r.tick(0, Step(34, "RUE A").cue("Au rond-point, prenez la 2e sortie").angle(90), 300, "0.2", 5);
-        CHECK(r.lastRoad() == "Sortie 2 - RUE A");
+        CHECK(r.lastRoad() == "Exit 2 - RUE A");
+        setIdriveLanguage(aa::kLanguageFrench);
         r.tick(1, Step(34, "").cue("prenez la 3e sortie").angle(90), 300, "0.2", 5);
         CHECK(r.lastRoad() == "Sortie 3");
+        setIdriveLanguage(aa::kLanguageUnknown);
+    }
+    {
+        // iDrive's language changes while the roundabout shows: the same maneuver goes again with the label of the
+        // moment, in place; nothing more while it stays.
+        Rig r(inPlace());
+        setIdriveLanguage(aa::kLanguageFrench);
+        const Step roundabout = Step(34, "RUE A").cue("prenez la 2e sortie").angle(90);
+        r.tick(0, roundabout, 300, "0.2", 5);
+        CHECK(r.count() == 97 && r.lastRoad() == "Sortie 2 - RUE A");
+        setIdriveLanguage(aa::kLanguageGerman);
+        r.tick(1, roundabout, 300, "0.2", 5);
+        CHECK(r.count() == 97 + 9 && r.shape(97, 106) == kUpdateBlock && r.lastRoad() == "Ausfahrt 2 - RUE A");
+        r.tick(2, roundabout, 300, "0.2", 5);
+        CHECK(r.count() == 97 + 9);
+        setIdriveLanguage(aa::kLanguagePolish);
+        r.tick(3, roundabout, 290, "0.2", 5);
+        CHECK(r.count() == 97 + 9 + 9 && r.lastRoad() == "Zjazd 2 - RUE A");
+        setIdriveLanguage(aa::kLanguageUnknown);
     }
 }
 
@@ -532,6 +553,6 @@ int main() {
     noRoadInLog();
     puts(
         "PASS kombi guide: in place and whole graphs, distances, lanes and positions, grace, approach, refusals, "
-        "no road name in the log");
+        "roundabout exit in iDrive's language, no road name in the log");
     return 0;
 }

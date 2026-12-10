@@ -55,6 +55,7 @@ constexpr char kStateFile[] = "/tmp/entry-aad-state";             // "state pid 
 constexpr char kAppKeyFile[] = "/tmp/entry-aad-appkey";           // NAV/MEDIA/COM/BACK kept Android Auto up
 constexpr char kHardKeyFile[] = "/tmp/entry-aad-hardkey";         // a key left to iDrive: its time is the file's
 constexpr char kDayNightFile[] = "/tmp/entry-aad-daynight";       // day or night, written by the app
+constexpr char kLanguageFile[] = "/tmp/entry-aad-language";       // iDrive's language, written by the app
 constexpr char kControllerFile[] = "/tmp/entry-aad-controller";   // the car's key coding, written by the app
 constexpr char kBrandFile[] = "/tmp/entry-aad-brand";             // "BMW" or "MINI", as iDrive is coded
 constexpr char kDriverSideFile[] = "/tmp/entry-aad-driver-side";  // "left" or "right", as the car is coded

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 
 #include "../platform/atomic_file.hpp"
+#include "../platform/idrive_language.hpp"
 #include "../platform/service_contract.hpp"
 #include "app_log.hpp"
 #include "cds_parse.hpp"
@@ -180,6 +181,48 @@ bool onDayNightChanged(void*, const bmw::BasicString<unsigned short>& value) {
     return true;
 }
 
+// ---- iDrive's language, for the roundabout exit the service writes on the cluster -----------------------------------
+// '{"language":<n>}' (idrive_language.hpp). Written to a file for a service started later, and told to a running one;
+// a value that is not a language changes nothing. A few lines a run: it changes only when the driver changes it.
+const unsigned kLanguageLogs = 8;
+int g_lastLanguage = -1000;
+unsigned g_languageLogs = 0;
+bool onLanguageChanged(void*, const bmw::BasicString<unsigned short>& value) {
+    try {
+        if (!g_hold) {
+            return true;
+        }
+        char text[160];
+        narrow(value, text, sizeof(text));
+        const int language = aa::cdsIntField(text, "language", -1);
+        if (language == g_lastLanguage) {
+            return true;
+        }
+        g_lastLanguage = language;
+        char line[24];
+        const char* file = "not used";
+        const char* service = "";
+        if (aa::formatLanguage(language, line, sizeof(line))) {
+            char fileLine[sizeof(line) + 1];
+            const int n = snprintf(fileLine, sizeof(fileLine), "%s\n", line);
+            const bool written = n > 0 && n < static_cast<int>(sizeof(fileLine)) &&
+                                 writeAtomicFile(contract::kLanguageFile, fileLine, static_cast<size_t>(n));
+            file = written ? "written" : "NOT written";
+            service = sendToService(line) ? ", told to the service" : ", no service to tell";
+        }
+        if (g_languageLogs < kLanguageLogs) {
+            ++g_languageLogs;
+            alog("CDS %s = '%s' -> language %d (%s), %s%s", aa::kLanguageProperty, text, language,
+                 aa::languageName(language), file, service);
+        }
+    } catch (abi::__forced_unwind&) {
+        throw;  // a thread being cancelled
+    } catch (...) {
+        alog("exception in onLanguageChanged");
+    }
+    return true;
+}
+
 // ---- driving mode ---------------------------------------------------------------------------------------------------
 int g_lastDriveMode[2] = {-1000, -1000};
 long g_driveModeSubAt = -1;
@@ -247,6 +290,8 @@ void subscribeCarSignals(bmw::PluginApp* app, HoldMachine& hold) {
     }
     addCdsHandler(app, kDayNightProperty, &onDayNightChanged);
     alog("CDS handler for %s registered", kDayNightProperty);
+    addCdsHandler(app, aa::kLanguageProperty, &onLanguageChanged);
+    alog("CDS handler for %s registered", aa::kLanguageProperty);
     g_driveModeSubAt = monoSeconds();
     for (int i = 0; i < 2; ++i) {
         addCdsHandler(app, kDriveModeProps[i], i == 0 ? &onDriveMode0 : &onDriveMode1);

@@ -582,10 +582,9 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     }
     const int exit = roundaboutExit(m);
     v.street = m.road;
-    if (exit > 0) {
-        char label[24];
-        snprintf(label, sizeof(label), "Exit %d", exit);
-        v.street = m.road.empty() ? std::string(label) : std::string(label) + " - " + m.road;
+    if (exit > 0) {  // in iDrive's language of this moment: a change rewrites the street field at the next step
+        const std::string label = exitLabel(exit, idriveLanguage());
+        v.street = m.road.empty() ? label : label + " - " + m.road;
     }
     v.street = utf8Prefix(v.street, kStreetChars);
     // The distance changes at most every distanceEveryS on the same maneuver.

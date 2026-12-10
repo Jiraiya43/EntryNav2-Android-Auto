@@ -72,6 +72,10 @@ public:
     bool refreshAdvertisementIfIdle(bool service, SppSnapshotReader& reader, unsigned slot);
     // Car day/night (CDS vehicle.dayNightChangeOver via the iDrive app): 1 day, 2 night, 0 no change, 3 invalid.
     void applyDayNight(int v, const char* src);
+    // iDrive's language (CDS vehicle.language via the iDrive app, idrive_language.hpp), for the roundabout exit the
+    // cluster's arrows write: from the control thread, or from the file at start (atStart), which never replaces a
+    // language the app told since. Logged when it changes, a few times a run.
+    static void applyLanguage(int v, bool atStart);
 
     // ---- callbacks, user = this ----
     static void frame(uint32_t, const uint8_t* data, size_t len, uint64_t pts, void* user);
