@@ -12,7 +12,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 |---|---|
 | `usb` | Present: Android Auto over a USB cable instead of wireless (the menu's *USB cable instead of wireless* box). Empty, or the name of the only socket to watch: see [USB](USB.md) |
 | `autostart` | Present: Android Auto starts with iDrive (the menu's *Start automatically* box) |
-| `kombi-off` | Present: nothing is sent to the cluster or the head-up display (Ethernet on the G series or MOST on the F series) |
+| `kombi-off` | Present: nothing is sent to the cluster or the head-up display (Ethernet on the G series or MOST on the F series); on an F series without BMW navigation, the guidance fields the service created on the cluster are removed ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)) |
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's MOST address. A field layout an older version may have written there is still tried first; nothing is learned from a BMW route ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is written again once the cluster is found; damaged, it is ignored then written again |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `larger-text` | Present: Android Auto draws its text and icons larger, the density told to the phone being 160 instead of 140 (the menu's *Larger text and icons* box) |
