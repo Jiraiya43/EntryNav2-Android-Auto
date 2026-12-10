@@ -121,8 +121,9 @@ static void standstillFeed() {
     assert(!feed.next(reader, evo::WheelSpeed(0, evo::monoMs())).valid);  // the first record proves nothing
     usleep(120000);                                                       // the reader looks every 100 ms
     write();
+    assert(!feed.holding());  // no valid fix yet: nothing held, no heading kept (core/car_heading.hpp)
     aa::CarLocation p = feed.next(reader, evo::WheelSpeed(0, evo::monoMs()));
-    assert(p.valid && p.latitudeE6 == 48100000 && p.hasSpeed && p.speedMps == 0 && !p.hasBearing);
+    assert(p.valid && p.latitudeE6 == 48100000 && p.hasSpeed && p.speedMps == 0 && !p.hasBearing && feed.holding());
     usleep(120000);
     lat = 48.1003;  // 33 m of drift while the car stands still
     write();

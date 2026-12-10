@@ -67,7 +67,7 @@ An item is ticked only with proof in a car: a test on PC is not enough.
 |---|---|
 | Sound over Wi-Fi instead of Bluetooth | experimental box, off by default, tested on PC only ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)) |
 | Screen shown by iDrive read directly (alerts, camera, calls) | screen numbers noted in `app.log` since 0.13.0-rc.3 |
-| Compass sent to the phone (map oriented when stopped) | idea |
+| Compass sent to the phone (map oriented when stopped) | the car's course driving forward, kept while it stands still, declared with the car's position from the first connection, tested on PC only ([maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding)); the BMW navigation's own heading (dead reckoning, cars with it coded) not read |
 | Dashboard favorite button that opens Android Auto | idea |
 | The phone's Bluetooth audio picked by itself when Android Auto connects | idea (see [#87](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/87)) |
 | Album art on iDrive | idea |

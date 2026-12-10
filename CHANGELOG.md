@@ -17,6 +17,14 @@ QEMU with the car's libraries).
 
 - [docs/VERSIONING.md](docs/VERSIONING.md): how versions are numbered, tested and released, on a single `main`
   branch with tags; a `release/X.Y` branch only to fix a stable version.
+- At a stop, the map can now point the way the car faces rather than the way the phone lies in it: the car gives the
+  phone its heading as a compass. It is the car's direction while it drives forward, kept while the car stands still;
+  when the car reverses, moves off, or loses its GPS position, it is dropped and the phone uses its own compass again:
+  a heading is never guessed. Only where the car's position goes to the phone (the *Use the phone's GPS* box unticked)
+  and the car gives its gear; it works from the first connection, and until the car has first driven forward with a
+  GPS position the phone keeps its own compass. Google Maps is known to follow a car's compass only after some
+  driving; not yet seen on our cars
+  ([maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding)). Tested on PC.
 
 ### Changed
 

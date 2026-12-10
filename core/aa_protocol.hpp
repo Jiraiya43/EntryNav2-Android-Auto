@@ -126,6 +126,7 @@ const uint32_t kMaxUnacked = 10;    // media frames the phone may send ahead of 
 namespace sensor {
 // Each a type, and the field of its data in a sensor event.
 const uint32_t kLocation = 1;
+const uint32_t kCompass = 2;
 const uint32_t kOdometer = 5;
 const uint32_t kFuel = 6;
 const uint32_t kParkingBrake = 7;

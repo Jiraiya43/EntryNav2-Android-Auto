@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The car's own readings for the phone's sensors besides its position and its day or night: the gear, the parking
 // brake, the outside temperature, the odometer and the fuel (platform/car_vehicle.hpp reads them on the car's
-// network), their sensor messages, and what goes to the phone once it started each.
+// network), the way the car faces (car_heading.hpp takes it from its fixes), their sensor messages, and what goes to
+// the phone once it started each.
 #ifndef ENTRY_AAD_CORE_CAR_SENSORS_HPP
 #define ENTRY_AAD_CORE_CAR_SENSORS_HPP
 
@@ -36,6 +37,9 @@ struct CarReadings {
     uint32_t fuelRangeKm;
     bool hasLowFuel;
     bool lowFuel;  // the tank's reserve
+    bool hasHeading;
+    double headingDeg;      // the way the car faces, degrees clockwise from true north
+    uint64_t headingFixMs;  // the fix it goes with (CarLocation::sampledMs)
     CarReadings()
         : hasGear(false),
           gear(0),
@@ -48,12 +52,15 @@ struct CarReadings {
           hasFuelRange(false),
           fuelRangeKm(0),
           hasLowFuel(false),
-          lowFuel(false) {}
+          lowFuel(false),
+          hasHeading(false),
+          headingDeg(0),
+          headingFixMs(0) {}
 };
 
 // The sensors the car's readings feed, in ascending type; a set of sensor types is a mask of bits 1 << type.
-const uint32_t kCarSensorTypes[] = {sensor::kOdometer, sensor::kFuel, sensor::kParkingBrake, sensor::kGear,
-                                    sensor::kEnvironment};
+const uint32_t kCarSensorTypes[] = {sensor::kCompass,      sensor::kOdometer, sensor::kFuel,
+                                    sensor::kParkingBrake, sensor::kGear,     sensor::kEnvironment};
 const size_t kCarSensorCount = sizeof(kCarSensorTypes) / sizeof(kCarSensorTypes[0]);
 
 // Its index in kCarSensorTypes; kCarSensorCount for any other sensor.
@@ -67,6 +74,8 @@ inline size_t carSensorIndex(uint32_t type) {
 
 inline const char* carSensorName(uint32_t type) {
     switch (type) {
+        case sensor::kCompass:
+            return "compass";
         case sensor::kOdometer:
             return "odometer";
         case sensor::kFuel:
@@ -82,7 +91,14 @@ inline const char* carSensorName(uint32_t type) {
     }
 }
 
+// A heading of 0 to 360 degrees in millionths of a degree, rounded: 360 is north again, 0.
+inline uint32_t compassBearingE6(double degrees) {
+    return static_cast<uint32_t>(degrees * 1000000 + 0.5) % 360000000u;
+}
+
 // SensorEventIndication 0x8003 {type: data}. The data of each, fields as Android Auto numbers them:
+//   COMPASS        {1 bearing_e6: millionths of a degree clockwise from north}; its pitch and roll (2, 3) are left
+//                  out: a course has neither
 //   ODOMETER       {1 kms_e1: tenths of a kilometre}
 //   FUEL           {2 range: metres, 3 low_fuel_warning}; its field 1, the level as a percentage of the tank, is left
 //                  out: the car gives no percentage (platform/car_vehicle.hpp)
@@ -93,6 +109,11 @@ inline const char* carSensorName(uint32_t type) {
 inline std::vector<uint8_t> carSensorEvent(uint32_t type, const CarReadings& r) {
     std::vector<uint8_t> data;
     switch (type) {
+        case sensor::kCompass:
+            if (r.hasHeading && r.headingDeg >= 0 && r.headingDeg <= 360) {
+                pb::appendUint(data, 1, compassBearingE6(r.headingDeg));
+            }
+            break;
         case sensor::kOdometer:
             if (r.hasOdometer && r.odometerKm <= kMaxOdometerKm) {
                 pb::appendUint(data, 1, static_cast<uint64_t>(r.odometerKm) * 10);
@@ -153,15 +174,24 @@ inline std::vector<uint8_t> sensorState(uint32_t type, bool available) {
     return state;
 }
 
+// The fix a value goes with: the compass goes again with each new fix, changed or not, about once a second. The phone
+// takes a compass value as current for a short while only (about 1.5 s of validity in Google Maps, about 1 Hz asked
+// by Android Auto's integration guide): a heading sent once when the car stops would soon count for nothing. 0 for
+// the other sensors, which go on a change only.
+inline uint64_t carSensorFix(uint32_t type, const CarReadings& r) {
+    return type == sensor::kCompass && r.hasHeading ? r.headingFixMs : 0;
+}
+
 // What goes to the phone for each of these sensors once it started it: its event when the value changes, never the
-// same one twice; a transient error when the value goes away (the phone keeps no stale one), OK before the first
-// event once it is back. Guarded by the session's car input lock.
+// same one twice (the compass also at each new fix: carSensorFix); a transient error when the value goes away (the
+// phone keeps no stale one), OK before the first event once it is back. Guarded by the session's car input lock.
 struct CarSensorFeed {
     CarReadings latest;
     uint32_t everGiven;  // the sensors the car gave a value for since the program started: declared to the phone
     bool started[kCarSensorCount];
     int told[kCarSensorCount];  // -1 nothing yet in this session, 0 unavailable, 1 an event
     std::vector<uint8_t> sent[kCarSensorCount];
+    uint64_t sentFix[kCarSensorCount];  // carSensorFix of the event sent
 
     CarSensorFeed() : everGiven(0) { reset(); }
     // A new session: nothing started, the latest readings kept.
@@ -170,6 +200,7 @@ struct CarSensorFeed {
             started[i] = false;
             told[i] = -1;
             sent[i].clear();
+            sentFix[i] = 0;
         }
     }
     // The phone started that sensor: its value, or its absence, goes at the next take. False for another sensor.
@@ -181,6 +212,7 @@ struct CarSensorFeed {
         started[i] = true;
         told[i] = -1;
         sent[i].clear();
+        sentFix[i] = 0;
         return true;
     }
     // New readings. True when take() has something to send.
@@ -193,12 +225,15 @@ struct CarSensorFeed {
         for (size_t i = 0; i < kCarSensorCount; ++i) {
             if (started[i]) {
                 const std::vector<uint8_t> event = carSensorEvent(kCarSensorTypes[i], latest);
-                if (event.empty() ? told[i] != 0 : event != sent[i]) {
+                if (event.empty() ? told[i] != 0 : !alreadySent(i, event)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+    bool alreadySent(size_t i, const std::vector<uint8_t>& event) const {
+        return event == sent[i] && carSensorFix(kCarSensorTypes[i], latest) == sentFix[i];
     }
     std::vector<std::vector<uint8_t>> take() {
         std::vector<std::vector<uint8_t>> out;
@@ -213,10 +248,11 @@ struct CarSensorFeed {
                     out.push_back(sensorState(type, false));
                     told[i] = 0;
                     sent[i].clear();
+                    sentFix[i] = 0;
                 }
                 continue;
             }
-            if (event == sent[i]) {
+            if (alreadySent(i, event)) {
                 continue;
             }
             if (told[i] == 0) {
@@ -225,6 +261,7 @@ struct CarSensorFeed {
             out.push_back(event);
             told[i] = 1;
             sent[i] = event;
+            sentFix[i] = carSensorFix(type, latest);
         }
         return out;
     }

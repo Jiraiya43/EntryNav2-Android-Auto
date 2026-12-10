@@ -25,6 +25,7 @@
 #include "kombi_nav.hpp"
 #include "evo_gps.hpp"
 #include "idrive_language.hpp"
+#include "car_heading.hpp"
 #include "service_app.hpp"
 #include "service_contract.hpp"
 #include "aa_session.hpp"
@@ -424,6 +425,8 @@ int main(int argc, char** argv) {
     evo::CarGpsFeed gpsFeed;
     gpsFeed.keepLogs(logsKept);  // the wheel speed's changes, one line each
     gpsFeed.logSource(evo::codedNavigationVariant());
+    aa::HeadingHold heading;  // the compass: the course of those fixes, kept while the car stands still
+    bool headingNoted = false;
     app.session.postCarLocation(carGps.poll(aa::locationClockMs()));
     if (!usb && !app.server.start()) {
         return 1;
@@ -550,8 +553,14 @@ int main(int argc, char** argv) {
         if (limitSeconds && evo::monoMs() - startedMs >= limitSeconds * 1000) {
             break;
         }
-        app.session.postCarLocation(gpsFeed.next(carGps, app.vehicle.wheelSpeed()));
-        app.session.postCarReadings(app.vehicle.readings());  // nothing known without the controller reader
+        const aa::CarLocation fix = gpsFeed.next(carGps, app.vehicle.wheelSpeed());
+        app.session.postCarLocation(fix);
+        // Nothing known without the controller reader, the compass included: it needs the gear.
+        app.session.postCarReadings(heading.apply(fix, gpsFeed.holding(), app.vehicle.readings()));
+        if (heading.known() && !headingNoted) {
+            headingNoted = true;
+            ELOG("GPS", "compass: the car's heading known (its course driving forward, kept while it stands still)");
+        }
         const evo::ServiceApp::Turn turn = app.turn(service);
         failed = turn.failed;
         // Inputs reach the phone only while its picture covers the screen; otherwise they stay with iDrive.

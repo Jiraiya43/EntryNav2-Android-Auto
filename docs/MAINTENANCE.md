@@ -480,6 +480,22 @@ for the phone, and what iDrive reads of it for its own screens, given to the pho
   comes after a phone connected is declared at its next connection). While a value says nothing, or once the controller
   reader lost its connection, the phone is told the sensor is unavailable, never left on a stale value. The driving
   status stays unrestricted (a project choice).
+- **The way the car faces**, to the phone's COMPASS sensor (`core/car_heading.hpp`). At a standstill Android Auto
+  turns its map with a compass, the phone's own unless the car gives one. Google Maps is known to follow the car's
+  compass at a stop, rather than the way the phone lies in the car, only after some driving; not yet seen on our cars.
+  The position keeps no heading at a standstill: nothing shows the phone would use one at speed 0. On the unit only the BMW navigation knows the way the car faces at a standstill (its dead reckoning, from a
+  gyroscope and the wheel ticks, where it is coded), the receiver's course means nothing below 0.5 m/s, and iDrive's
+  files read no compass from any other unit (a compass mirror included). So the compass is the course of the car's
+  fixes while the gear says drive, and while the wheel speed holds the position at a standstill (above) that course is
+  kept, sent again with each new fix, about once a second (about 1.5 s of validity in Google Maps, about 1 Hz asked by
+  Android Auto's integration guide). BMW's CarPlay also keeps the last valid course in the sentence it gives the iPhone
+  (`cbCourseSend` @0x1c0320). The heading is forgotten, and the phone told the compass is unavailable, when the fix
+  goes, or when the car moves without a course (at each start from a stop for a second or two: it may turn), in
+  reverse (the course points behind the car), in neutral, in park or with its gear unknown. It is declared with the
+  position, whenever the car's GNSS ring is there, so that it works from the first connection: until the car first
+  drives forward with a fix, and whenever the heading is forgotten, the phone is told the compass is unavailable, as
+  it is told for the position before its first fix, and keeps its own. It is from true north: the car knows no
+  magnetic north, which the phone's own compass gives.
 - **The navigation coding**, read by the iDrive app as CarPlay reads it when it starts (the car's persistence key
   `coding/NAVIGATION`, byte 9, low half): variants `1`, `2`, `4`, `6`, `7` and `9` have BMW factory navigation; on any
   other, CarPlay switches the GPS receiver on itself, and the car may have no GPS antenna. Then, if the position
@@ -510,6 +526,8 @@ Service log, always (one line each at most per start, a summary at the end):
 | `[Vehicle] first gear: GearBox 3, ReverseGear none = park (101), for the phone's sensor` | The first status of each kind of value (`gear`, `parking brake`, `outside temperature`, `odometer`, `tank`), and what it gives the phone (`no information, nothing sent`) |
 | `[Vehicle] first tank: reserve 0 (no), range 523 km, level 42 (no unit known: not sent), for the phone's sensor` | The cluster's tank: its reserve, its range and its level as they come |
 | `[Vehicle] 05.00 function 0x621 (wheel speed) answered an error: …` | A block refused a read (one line per function) |
+| `[GPS] compass: the car's heading known (its course driving forward, kept while it stands still)` | The first heading since the start: a course with the gear in drive |
+| `[AASession] car heading (compass) unavailable: no fix, or no course driving forward since the car last moved` | The compass went (`back`: it came back), 20 lines at most per connection: when the phone starts it before the first drive forward, at each start from a stop, and after reversing until the car drives forward |
 | `[SDR] sensor source: fuel diesel (read in the car), no EV connector` | At each session: the fuel told to the phone, and where it came from |
 | `[SDR] sensors: 7 removed, 1 added, day/night + driving status + the car's odometer, fuel, parking brake, gear, outside temperature; car GPS missing (phone GPS)` | At each session: the car's readings declared to the phone (`1 added`: ENVIRONMENT, which the template lacks) |
 | `[AASession] gear: the phone subscribed to the car's reading` | The phone started one of them |
@@ -551,6 +569,12 @@ To be checked in a car first, in this order:
     `level` against the gauge (full, half, near empty): its unit, litres or a share of the tank, decides whether it can
     go to the phone as its fuel level.
 11. Low fuel: `reserve 1 (reserve)` when the cluster warns, and what Google Maps then proposes.
+12. The compass, on a car whose position goes to the phone: at the first connection the `[SDR] sensors` line says
+    `car GPS available: position and compass`, and parked before any drive the phone keeps its own compass (the
+    `[AASession] car heading (compass) unavailable` line). Drive forward 5 to 10 minutes with Google Maps open, the
+    phone lying across the car, then stop: the arrow must point the way the car faces, not the phone. Then reverse into
+    a space: the `unavailable` line again, and the phone's own compass until the car drives forward. Where the magnetic
+    declination is large, how far the map turns from the road at a stop.
 
 ## The volume level
 

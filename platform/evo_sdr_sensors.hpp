@@ -10,8 +10,8 @@
 
 namespace evo {
 // Sensor types kept in the sensor channel, in ascending order: NIGHT_MODE (10) and DRIVING_STATUS (13), plus LOCATION
-// (1) when the car's GNSS ring is there (carGps), plus each of the car's readings in carSensors (bits 1 << type) among
-// ODOMETER (5), FUEL (6), PARKING_BRAKE (7), GEAR (8) and ENVIRONMENT (11) (core/car_sensors.hpp).
+// (1) and COMPASS (2) when the car's GNSS ring is there (carGps), plus each of the car's readings in carSensors (bits
+// 1 << type) among ODOMETER (5), FUEL (6), PARKING_BRAKE (7), GEAR (8) and ENVIRONMENT (11) (core/car_sensors.hpp).
 std::vector<int> keptSensorTypes(bool carGps, uint32_t carSensors = 0);
 // Removes from the ServiceDiscovery body every sensor whose type is not in keep. Returns the number removed;
 // leaves the SDR untouched (returns 0) if it cannot be parsed or keep is empty.
@@ -21,7 +21,8 @@ int filterSdrSensors(std::vector<uint8_t>& sdr, const std::vector<int>& keep);
 // or has no sensor source.
 int addSdrSensors(std::vector<uint8_t>& sdr, const std::vector<int>& add);
 // The trim every program linking this file registers with the core (aa::setDiscoveryTrim): the sensors of this car,
-// LOCATION only when its GNSS ring is there, the car's readings only those it gave a value for (carSensors).
+// LOCATION and COMPASS only when its GNSS ring is there, the car's readings only those it gave a value for
+// (carSensors).
 int trimDiscoverySensors(std::vector<uint8_t>& sdr, uint32_t carSensors = 0);
 }  // namespace evo
 

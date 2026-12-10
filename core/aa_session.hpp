@@ -288,7 +288,7 @@ private:
     uint32_t microphoneChunks_;    // sent since the phone opened the microphone
     // Log throttles, per session.
     unsigned framesSeen_[256];
-    unsigned keysLogged_, movesLogged_, navigationLogged_, pings_;
+    unsigned keysLogged_, movesLogged_, navigationLogged_, compassLogged_, pings_;
     unsigned pingsAsked_, pingAnswers_;  // our own pings, and the phone's answers to them
     uint32_t playbackState_;
     MediaMetadata metadata_;               // the last track details handed to the callback, this session

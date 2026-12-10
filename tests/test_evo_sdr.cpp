@@ -208,8 +208,16 @@ int main() {
     evo::trimDiscoverySensors(withGps);
     std::vector<uint64_t> carSensors;
     channels(withGps, carSensors);
-    CHECK(carSensors.size() == 3 && carSensors[0] == 1);
-    CHECK(evo::keptSensorTypes(true).size() == 3 && evo::keptSensorTypes(false).size() == 2);
+    // With the ring, the compass goes with the position, the template's own entry kept: declared before any heading,
+    // unavailable until the first one (core/car_heading.hpp).
+    CHECK(carSensors == std::vector<uint64_t>({1, 2, 10, 13}));
+    CHECK(evo::keptSensorTypes(true).size() == 4 && evo::keptSensorTypes(false).size() == 2);
+    std::vector<uint8_t> withCompass = orig;
+    aa::removeMediaChannel(withCompass);
+    CHECK(evo::trimDiscoverySensors(withCompass, 1u << 2) == 9);  // a heading given: the same, 13 in the template
+    channels(withCompass, carSensors);
+    CHECK(carSensors == std::vector<uint64_t>({1, 2, 10, 13}));
+    CHECK(evo::keptSensorTypes(true, 1u << 8) == std::vector<int>({1, 2, 8, 10, 13}));
     f = fopen(gpsFile, "wb");
     CHECK(f);
     fclose(f);  // unsupported layouts keep phone GPS
@@ -221,7 +229,7 @@ int main() {
     // since the template lacks it, each in ascending order among the others; any other bit of the mask ignored.
     const uint32_t car = (1u << 5) | (1u << 6) | (1u << 7) | (1u << 8) | (1u << 11);
     CHECK(evo::keptSensorTypes(false, car) == std::vector<int>({5, 6, 7, 8, 10, 11, 13}));
-    CHECK(evo::keptSensorTypes(true, car) == std::vector<int>({1, 5, 6, 7, 8, 10, 11, 13}));
+    CHECK(evo::keptSensorTypes(true, car) == std::vector<int>({1, 2, 5, 6, 7, 8, 10, 11, 13}));
     CHECK(evo::keptSensorTypes(false, (1u << 1) | (1u << 2) | (1u << 10) | (1u << 13) | (1u << 31)) ==
           evo::keptSensorTypes(false));
     CHECK(evo::keptSensorTypes(false, 1u << 8) == std::vector<int>({8, 10, 13}));
@@ -243,6 +251,11 @@ int main() {
     aa::removeMediaChannel(noCar);
     evo::trimDiscoverySensors(noCar, 0);
     CHECK(noCar == sdr);
+    // A heading given while the car's ring was there, which is gone since (the phone's GPS box ticked): no compass.
+    std::vector<uint8_t> compassNoRing = orig;
+    aa::removeMediaChannel(compassNoRing);
+    evo::trimDiscoverySensors(compassNoRing, 1u << 2);
+    CHECK(compassNoRing == sdr);
     // Adding: only what is missing, the rest of the sensor source kept as it was (its fuel types, its connector).
     std::vector<uint8_t> added = orig;
     CHECK(evo::addSdrSensors(added, std::vector<int>({11, 5})) == 1);

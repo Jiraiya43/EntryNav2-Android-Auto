@@ -4,11 +4,12 @@
 
 // The core sends Google's DHU ServiceDiscovery template, whose sensor channel (channel 1) declares 13 sensors
 // (LOCATION, COMPASS, SPEED, ODOMETER, FUEL, PARKING_BRAKE, GEAR, NIGHT_MODE, DRIVING_STATUS and others). Only the
-// implemented ones are announced: day/night, driving status, and LOCATION when the BMW GNSS ring exists. LOCATION sends
-// measured fixes and transient error/recovery events; without the ring the phone keeps its own GPS. The car's own
-// readings (ODOMETER, FUEL, PARKING_BRAKE, GEAR, and ENVIRONMENT, which the template lacks and which is added) are
-// announced only once the car gave a value for them (platform/car_vehicle.hpp): never without the controller reader,
-// nor in the PC's fake-phone test.
+// implemented ones are announced: day/night, driving status, and LOCATION and COMPASS when the BMW GNSS ring exists.
+// They send measured values and transient error/recovery events: the compass stays unavailable until the car first
+// drives forward with a fix (core/car_heading.hpp); without the ring the phone keeps its own GPS and compass. The
+// car's own readings (ODOMETER, FUEL, PARKING_BRAKE, GEAR, and ENVIRONMENT, which the template lacks and which is
+// added) are announced only once the car gave a value for them (platform/car_vehicle.hpp): never without the
+// controller reader, nor in the PC's fake-phone test.
 #include "evo_sdr_sensors.hpp"
 
 #include <cstddef>
@@ -61,8 +62,9 @@ struct Registration {
 };
 const Registration kRegistration;
 
-// The car's readings among carSensors, in ascending type.
+// The car's readings among carSensors, in ascending type; the compass apart, declared with the ring (keptSensorTypes).
 std::vector<int> carSensorTypes(uint32_t carSensors) {
+    carSensors &= ~(1u << aa::sensor::kCompass);
     std::vector<int> types;
     for (size_t i = 0; i < aa::kCarSensorCount; ++i) {
         if (carSensors & (1u << aa::kCarSensorTypes[i])) {
@@ -75,10 +77,12 @@ std::vector<int> carSensorTypes(uint32_t carSensors) {
 }  // namespace
 
 std::vector<int> keptSensorTypes(bool carGps, uint32_t carSensors) {
-    // A supported native GNSS ring can acquire a fix after discovery; transient errors cover that interval.
+    // A supported native GNSS ring can acquire a fix after discovery, and the compass its first heading later still;
+    // transient errors cover that interval.
     std::vector<int> keep;
     if (carGps) {
-        keep.push_back(1);
+        keep.push_back(static_cast<int>(aa::sensor::kLocation));
+        keep.push_back(static_cast<int>(aa::sensor::kCompass));
     }
     const std::vector<int> car = carSensorTypes(carSensors);
     for (size_t i = 0; i < car.size(); ++i) {
@@ -208,17 +212,21 @@ int trimDiscoverySensors(std::vector<uint8_t>& sdr, uint32_t carSensors) {
     const bool carGps = carGpsPresent();
     const int removed = filterSdrSensors(sdr, keptSensorTypes(carGps, carSensors));
     const std::vector<int> car = carSensorTypes(carSensors);
-    const int added = addSdrSensors(sdr, car);
+    std::vector<int> add = car;
+    if (carGps) {
+        add.push_back(static_cast<int>(aa::sensor::kCompass));  // in the template: kept, nothing added
+    }
+    const int added = addSdrSensors(sdr, add);
+    const char* gps = carGps ? "available: position and compass" : "missing (phone GPS)";
     if (removed && car.empty()) {
-        printf("[SDR] sensors: %d removed, day/night + driving status; car GPS %s\n", removed,
-               carGps ? "available" : "missing (phone GPS)");
+        printf("[SDR] sensors: %d removed, day/night + driving status; car GPS %s\n", removed, gps);
     } else if (removed || added) {
         std::string names;
         for (size_t i = 0; i < car.size(); ++i) {
             names += (i ? ", " : "") + std::string(aa::carSensorName(static_cast<uint32_t>(car[i])));
         }
         printf("[SDR] sensors: %d removed, %d added, day/night + driving status + the car's %s; car GPS %s\n", removed,
-               added, names.c_str(), carGps ? "available" : "missing (phone GPS)");
+               added, names.c_str(), gps);
     }
     return removed;
 }

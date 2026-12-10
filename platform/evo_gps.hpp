@@ -394,6 +394,8 @@ public:
         ELOG("GPS", "car GNSS source (BMW navigation, CarPlay): %s, read only; %s",
              carGpsPresent() ? "present" : "missing or turned off", navigationText(navigationVariant).c_str());
     }
+    // The car stood still at the last next(), its position held: the compass keeps its heading (core/car_heading.hpp).
+    bool holding() const { return hold_.holding(); }
     aa::CarLocation next(CarGpsReader& reader, const WheelSpeed& wheel = WheelSpeed()) {
         const uint32_t now = monoMs();
         const aa::CarLocation gps = hold_.apply(reader.poll(aa::locationClockMs()), wheel);
