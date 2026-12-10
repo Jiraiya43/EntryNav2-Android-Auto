@@ -83,6 +83,7 @@ AASession::AASession()
       carMake_(nullptr),
       codedSide_(DriverPosition::kLeft),
       codedModel_(nullptr),
+      vehicleId_(nullptr),
       audioPath_(nullptr),
       audioTaken_(nullptr),
       longestSilenceMs_(0),

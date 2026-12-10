@@ -217,7 +217,8 @@ reboot
 ```
 
 If `/opt/hmi/data/ro/Plugins` did not exist before the installation and is empty, `rmdir /opt/hmi/data/ro/Plugins`
-removes it too (before `sync`). Keeping `/var/local/data/AA` keeps the settings for a later installation.
+removes it too (before `sync`). Keeping `/var/local/data/AA` keeps the settings for a later installation, and the
+identity the phone knows the car by (`vehicle-id`): removed, the phone meets the car as a new car after a reinstallation.
 
 ## Troubleshooting
 

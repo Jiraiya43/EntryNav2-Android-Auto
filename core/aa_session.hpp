@@ -113,6 +113,9 @@ public:
     void setCodedDriverSide(DriverPosition side) { codedSide_ = side; }
     // The model as the car is coded (its series, "G20"); kept by the caller. Null: "iDrive".
     void setCodedModel(const char* model) { codedModel_ = model; }
+    // The id the phone files this car under, this installation's own (platform/vehicle_id.hpp); kept by the caller.
+    // Null: the id every installation shared.
+    void setVehicleId(const char* id) { vehicleId_ = id; }
     // The fuel as the car says it. Without a query, or when it says nothing: petrol.
     void setCarFuel(CarFuelQuery query, void* user_data) {
         carFuel_.fn = query;
@@ -251,6 +254,7 @@ private:
     const char* carMake_;
     DriverPosition codedSide_;
     const char* codedModel_;
+    const char* vehicleId_;
     Callback<CarFuelQuery> carFuel_;
     Callback<CarGuidanceStop> carStop_;
     AudioPathQuery audioPath_;

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Symlink-safe atomic file writes and non-blocking regular-file reads for runtime state in /tmp (no heap allocation).
+// Symlink-safe atomic file writes and non-blocking regular-file reads for runtime state in /tmp, and for what the data
+// partition keeps (no heap allocation).
 #ifndef ENTRY_AAD_PLATFORM_ATOMIC_FILE_HPP
 #define ENTRY_AAD_PLATFORM_ATOMIC_FILE_HPP
 
@@ -14,8 +15,10 @@
 namespace evo {
 
 // Writes `len` bytes into a private temporary file next to `path` (never following symlinks) and renames it into
-// place. Returns false and removes the temporary file on any write/close/rename error.
-inline bool writeAtomicFile(const char* path, const void* data, size_t len, mode_t mode = 0644) {
+// place. synced, for what a power cut must not lose: the file flushed to the flash before the rename, and its folder
+// after it (at best, as the update does: the file is in place by then). Returns false and removes the temporary file on
+// any write/flush/close/rename error.
+inline bool writeAtomicFile(const char* path, const void* data, size_t len, mode_t mode = 0644, bool synced = false) {
     if (!path || !*path || (!data && len > 0)) {
         return false;
     }
@@ -44,12 +47,29 @@ inline bool writeAtomicFile(const char* path, const void* data, size_t len, mode
         p += w;
         left -= static_cast<size_t>(w);
     }
+    if (ok && synced && fsync(fd) != 0) {
+        ok = false;
+    }
     if (close(fd) != 0) {
         ok = false;
     }
     if (!ok || rename(tmp, path) != 0) {
         unlink(tmp);
         return false;
+    }
+    const char* const slash = synced ? strrchr(path, '/') : nullptr;
+    if (slash) {
+        char folder[256];
+        const size_t n = slash == path ? 1 : static_cast<size_t>(slash - path);
+        if (n < sizeof(folder)) {
+            memcpy(folder, path, n);
+            folder[n] = '\0';
+            const int dir = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            if (dir >= 0) {
+                fsync(dir);
+                close(dir);
+            }
+        }
     }
     return true;
 }

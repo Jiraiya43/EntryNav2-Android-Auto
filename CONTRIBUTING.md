@@ -38,8 +38,10 @@ git config core.hooksPath .githooks
 - Any new write to the car or on its network is stated in the pull request, then in the changelog and the installation
   guide.
 - The compatibility check writes nothing to the flash memory: only to `/tmp`.
-- Don't change `vehicleId` in `core/sdr_builder.cpp`: the phone files its settings for the car under it.
-  `tests/test_sdr_g20.cpp` freezes the bytes sent to the phone.
+- Don't change the shared `vehicleId` in `core/sdr_builder.cpp`, nor the `vehicle-id` file each installation keeps
+  (`platform/vehicle_id.cpp`): the phone files its settings for the car under that id, and a new id is a new car for
+  it. `tests/test_sdr_g20.cpp` freezes the bytes sent to the phone. Never compute the id from the car's VIN or
+  chassis number: anyone could get them back from it.
 - Never regenerate a frozen capture in `tests/fixtures/` to make a test pass: `test_session_phone`,
   `test_wireless_phone` and `test_kombi_golden` compare every byte sent to the phone and to the cluster. A capture only
   changes with a wanted change of behaviour, explained in the commit.

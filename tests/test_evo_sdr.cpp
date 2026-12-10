@@ -531,6 +531,30 @@ int main() {
     CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, nullptr, false, nullptr) == unversioned);
     puts("PASS fuel: the car's engine type told to the phone, electric as 10");
+    // This installation's vehicle id (platform/vehicle_id.hpp), in place of the shared one at the top level (field 5)
+    // and in the head unit info (17, its field 4); nothing else moves. None given: the shared one, the bytes of before.
+    const std::string sharedId = "3b9e7d52-1c4f-4a8e-b6d0-5f2a9c81e4b3";
+    const std::string ownId = "00010203-0405-4607-8809-0a0b0c0d0e0f";
+    const std::vector<uint8_t> ownBytes(ownId.begin(), ownId.end());
+    const std::vector<uint8_t> owned =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
+                                     aa::DriverPosition::kLeft, nullptr, false, nullptr, 0, ownId.c_str());
+    std::vector<uint8_t> headUnit, told;
+    CHECK(sub(owned, 5, told) && told == ownBytes);
+    CHECK(sub(owned, 17, headUnit) && sub(headUnit, 4, told) && told == ownBytes);
+    std::string ownedText(owned.begin(), owned.end());
+    CHECK(ownedText.find(sharedId) == std::string::npos && plain.find(ownId) == std::string::npos);
+    size_t swapped = 0;
+    for (size_t at = ownedText.find(ownId); at != std::string::npos; at = ownedText.find(ownId, at + 1)) {
+        ownedText.replace(at, ownId.size(), sharedId);
+        ++swapped;
+    }
+    CHECK(swapped == 2 && ownedText == plain);
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
+                                       aa::DriverPosition::kLeft, nullptr, false, nullptr, 0, nullptr) == unversioned);
+    CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
+                                       aa::DriverPosition::kLeft, nullptr, false, nullptr, 0, "") == unversioned);
+    puts("PASS vehicle id: this installation's own, at the top level and for the head unit; the shared one without");
     // BMW's factory navigation as CarPlay reads the car's coding (nav_coding.hpp): "coding/NAVIGATION", byte 9's low
     // nibble; 1, 2, 4, 6, 7 and 9 are a car with it.
     uint8_t block[100];

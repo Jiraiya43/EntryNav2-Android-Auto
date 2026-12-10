@@ -27,8 +27,9 @@ struct SdrIdentity {
     std::string huMake, huModel, swBuild, swVersion;
     DriverPosition driverPosition;
     FuelType fuel;
-    // A left-hand drive petrol BMW "iDrive" of 2019 on an EntryNav2, swVersion "0.0.0": what is announced until the
-    // car's coding, its own readings and the program give their own.
+    // A left-hand drive petrol BMW "iDrive" of 2019 on an EntryNav2, swVersion "0.0.0", under the vehicle id every
+    // installation shared before each got its own: what is announced until the car's coding, its own readings and
+    // the program give their own.
     SdrIdentity();
 };
 // Accepted model: 1 to 24 of A-Z a-z 0-9 space . _ -.
@@ -70,12 +71,15 @@ void setDiscoveryTrim(DiscoveryTrim trim);
 // guidance sink (channel 8) stay as they are, instead of removeMediaChannel and retypeGuidanceSink; false, the default,
 // is the description of every car so far, byte for byte.
 // carFuel: the fuel the car says it runs on; null keeps petrol. carSensors: the sensors the car's readings gave a value
-// for (DiscoveryTrim), handed to the platform's trim; 0, the default, declares none of them.
+// for (DiscoveryTrim), handed to the platform's trim; 0, the default, declares none of them. vehicleId: the id the
+// phone files this car under, this installation's own (platform/vehicle_id.hpp); null or empty keeps the shared one, so
+// that a unit that could keep none of its own stays the car its phone already knows.
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* softwareVersion,
                                               const DisplayPlan& display = DisplayPlan(), const char* make = nullptr,
                                               DriverPosition codedSide = DriverPosition::kLeft,
                                               const char* codedModel = nullptr, bool audioOverAa = false,
-                                              const FuelType* carFuel = nullptr, uint32_t carSensors = 0);
+                                              const FuelType* carFuel = nullptr, uint32_t carSensors = 0,
+                                              const char* vehicleId = nullptr);
 
 }  // namespace aa
 

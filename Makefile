@@ -46,7 +46,7 @@ DAEMON_SRC = platform/alps_spp.cpp platform/alps_spp_codec.cpp platform/evo_ap.c
              platform/vmost_client.cpp platform/evo_control.cpp platform/evo_sdr_sensors.cpp platform/evo_mic.cpp \
              platform/car_audio.cpp platform/carplay_source.cpp platform/evo_audio_out.cpp \
              $(KOMBI_SRC) platform/evo_bmw_guidance.cpp platform/evo_pill.cpp platform/peek_timing.cpp platform/wireless_loop.cpp platform/service_app.cpp \
-             platform/main.cpp platform/wifi_link.cpp platform/car_vehicle.cpp $(USB_SRC)
+             platform/main.cpp platform/wifi_link.cpp platform/car_vehicle.cpp platform/vehicle_id.cpp $(USB_SRC)
 DAEMON_OBJ = $(CORE_OBJ) $(DAEMON_SRC:.cpp=.o)
 SUPERVISOR_OBJ = tools/aa_supervisor.o platform/evo_spp_snapshot.o platform/alps_spp.o platform/alps_spp_codec.o \
             platform/evo_ilm.o platform/evo_process.o platform/evo_ap.o platform/evo_ap_config.o platform/evo_wlan.o \
@@ -187,6 +187,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp -ldl \
 	    -o tests/test-car-vehicle
 	./tests/test-car-vehicle
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_vehicle_id.cpp platform/vehicle_id.cpp -o tests/test-vehicle-id
+	./tests/test-vehicle-id
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_sensors.cpp core/car_inbox.cpp -o tests/test-car-sensors
 	./tests/test-car-sensors
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_control.cpp platform/evo_control.cpp -o tests/test-evo-control
@@ -308,6 +310,8 @@ test-unit-sanitizers:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp -ldl \
 	    -o tests/test-car-vehicle
 	./tests/test-car-vehicle
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_vehicle_id.cpp platform/vehicle_id.cpp -o tests/test-vehicle-id
+	./tests/test-vehicle-id
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_sensors.cpp core/car_inbox.cpp -o tests/test-car-sensors
 	./tests/test-car-sensors
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_control.cpp platform/evo_control.cpp -o tests/test-evo-control
@@ -532,12 +536,15 @@ test-gps-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_evo_gps.cpp -o tests/test-evo-gps-arm $(LDSHLIB) -lrt
 
 # What the car says of itself (Vehicle 0x05.00, Climate 0x71.00, the cluster 0xE0.00) read on a fake vMOST connection,
-# and its readings for the phone's sensors (core/car_sensors.hpp).
+# and its readings for the phone's sensors (core/car_sensors.hpp); the id the phone files the car under, with the
+# car's glibc.
 test-vehicle-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_vehicle.cpp platform/car_vehicle.cpp platform/vmost_client.cpp \
 	    -o tests/test-car-vehicle-arm $(LDSHLIB) -lpthread -ldl -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_sensors.cpp core/car_inbox.cpp -o tests/test-car-sensors-arm \
 	    $(LDSHLIB) -lpthread -lrt
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_vehicle_id.cpp platform/vehicle_id.cpp -o tests/test-vehicle-id-arm \
+	    $(LDSHLIB)
 
 test-supervisor-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_spp_snapshot.cpp platform/evo_spp_snapshot.cpp -o tests/test-spp-snapshot-arm $(LDSHLIB)

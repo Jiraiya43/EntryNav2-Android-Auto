@@ -60,6 +60,15 @@ QEMU with the car's libraries).
   ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). app.log says when
   (`iDrive touchscreen: given back to iDrive`, `iDrive touchscreen: off again`). Tested on PC, then tried in
   an F45 with a test build (1.0.1-alpha.1).
+- A phone used in two cars that both have Android Auto installed no longer takes them for one car. Every installation
+  introduced its car to the phone under the same identity, so the phone mixed up the settings it keeps for each car.
+  Each installation now has its own: drawn at random the first time Android Auto starts after the update, kept in
+  `/var/local/data/AA/vehicle-id`, and the same at every start after that. Nothing about the car is in it: not its
+  VIN, nothing read from the car. **After this update the phone meets your car as a new car, once**: it may ask on
+  the phone to allow Android Auto in it, as for any car it has never seen, and the car may then show twice in the
+  phone's list of previously connected cars, where the old entry can be removed. With a single equipped car, writing
+  the old identity in that file keeps the car the phone already knows ([maintenance](docs/MAINTENANCE.md#settings)).
+  Tested on PC.
 
 ## [1.0.0] - 2026-12-08 · car
 

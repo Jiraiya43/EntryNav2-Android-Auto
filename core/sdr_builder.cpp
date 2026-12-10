@@ -154,7 +154,8 @@ SdrIdentity::SdrIdentity()
       // one.
       carModel("iDrive"),
       carYear("2019"),
-      // The phone keeps its per-car settings under this id: never change it.
+      // The phone keeps its per-car settings under this id: never change it. Every installation sent it until each got
+      // its own (platform/vehicle_id.hpp); still sent by one that could keep none, and the one a phone knows them by.
       vehicleId("3b9e7d52-1c4f-4a8e-b6d0-5f2a9c81e4b3"),
       huMake("BMW"),
       huModel("EntryNav2"),
@@ -338,7 +339,7 @@ void setDiscoveryTrim(DiscoveryTrim trim) {
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* softwareVersion,
                                               const DisplayPlan& display, const char* make, DriverPosition codedSide,
                                               const char* codedModel, bool audioOverAa, const FuelType* carFuel,
-                                              uint32_t carSensors) {
+                                              uint32_t carSensors, const char* vehicleId) {
     SdrIdentity identity;
     identity.driverPosition = codedSide;
     if (codedModel && validCarModel(codedModel)) {
@@ -354,10 +355,15 @@ std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLe
     if (softwareVersion && *softwareVersion) {
         identity.swVersion = softwareVersion;
     }
+    const bool ownId = vehicleId && *vehicleId;
+    if (ownId) {
+        identity.vehicleId = vehicleId;
+    }
     std::vector<uint8_t> sdr = buildServiceDiscovery(base, baseLen, identity);
-    printf("[SDR] ServiceDiscovery identity: %s %s %s, %s-hand drive (BT channel: none)\n", identity.carMake.c_str(),
-           identity.carModel.c_str(), identity.carYear.c_str(),
-           identity.driverPosition == DriverPosition::kRight ? "right" : "left");
+    // Which id, never the id itself: the logs end up in public issues, and the phone files the car under it.
+    printf("[SDR] ServiceDiscovery identity: %s %s %s, %s-hand drive, %s vehicle id (BT channel: none)\n",
+           identity.carMake.c_str(), identity.carModel.c_str(), identity.carYear.c_str(),
+           identity.driverPosition == DriverPosition::kRight ? "right" : "left", ownId ? "own" : "shared");
     declareFuel(sdr, identity.fuel, fuelFromCar);
     tuneMainDisplay(sdr, display);
     declareTouchscreen(sdr, display);

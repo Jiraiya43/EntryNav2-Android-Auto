@@ -30,6 +30,7 @@
 #include "aa_session.hpp"
 #include "tcp_server.hpp"
 #include "usb_accessory.hpp"
+#include "vehicle_id.hpp"
 #include "crash_handler.hpp"
 #include <atomic>
 #include <csignal>
@@ -361,6 +362,10 @@ int main(int argc, char** argv) {
     static char series[6];  // kept for the session's whole life
     readCarSeries(series);
     app.session.setCodedModel(series[0] ? series : nullptr);
+    // This installation's own id for the phone, drawn at the first start and kept; none kept, the shared one.
+    static char vehicleId[evo::kVehicleIdSize];  // kept for the session's whole life
+    const bool ownId = evo::loadVehicleId(evo::contract::kVehicleIdFile, vehicleId) != evo::VehicleIdOrigin::kNone;
+    app.session.setVehicleId(ownId ? vehicleId : nullptr);
     app.usbPort = usbPort ? usbPort : "";
     app.session.setTouchForwarding(input == evo::INPUT_FORWARD);
     app.session.setCarFuel(evo::CarVehicle::fuelQuery, &app.vehicle);  // its engine type
