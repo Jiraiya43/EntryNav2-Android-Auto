@@ -8,7 +8,11 @@
  *     (7F 11 78 then 51 01), alt_inst (51 01 on FD.41), nrc22 (7F 11 22), most_error (operation 0xF), silent,
  *     other_tester (51 01 for tester F1), other_address (51 01 from address 0x0200), echo (a copy of the request),
  *     send_refused (the write of the request fails: see below). Unset: ok.
+ *   - the AudioMaster (20.00) as every car of our service logs answers for its volume level, VisibleVolumeIndicator
+ *     0xC08 (#288): a Get -> error 0x03 (FktID not available), three times; Notification.Set, SetFunction, for 0xC08
+ *     with this unit's address -> Status [01 00 30 00 100] at once; with another address, nothing.
  * $FAKE_VMOST_FAIL_REGISTER=1: vmostd refuses vmostFblockShadowRegister (an answer, the connection stays).
+ * vmostOwnAddrGet gives this unit's address, 0x0100, or $FAKE_VMOST_OWN_ADDR (hex); "none": vmostd answers an error.
  *
  * Like the car's library (libvmostclient.so.1.6.0, platform/vmost_client.hpp):
  *   - it exports 'connected', 1 from vmostConnect to vmostDisconnect;
@@ -188,6 +192,39 @@ int vmostFileDescriptorGet(int* fd) {
     *fd = g_fd;
     return 0;
 }
+static uint16_t ownAddress(void) {
+    const char* a = getenv("FAKE_VMOST_OWN_ADDR");
+    return (uint16_t)(a && strcmp(a, "none") != 0 ? strtoul(a, 0, 16) : 0x0100);
+}
+/* An exchange with vmostd, as a registration; the car's library copies its answer to *addr whatever it was. */
+int vmostOwnAddrGet(uint16_t* addr) {
+    const char* a = getenv("FAKE_VMOST_OWN_ADDR");
+    logLine("own address");
+    if (g_queue == 2 || g_gone) {
+        dropConnection("the own address");
+        return -1;
+    }
+    if (a && strcmp(a, "none") == 0) {
+        *addr = 0xFFFF;
+        return 3;
+    }
+    *addr = ownAddress();
+    return 0;
+}
+/* The AudioMaster, for its volume level (VisibleVolumeIndicator 0xC08). */
+static void answerAudioMaster(const struct out_msg* m) {
+    static const uint8_t notAvailable = 0x03;
+    static const uint8_t level[5] = {0x01, 0x00, 30, 0, 100};
+    const uint16_t own = ownAddress();
+    if (m->fkt == 0xC08 && m->op == 1) {
+        for (int i = 0; i < 3; ++i) {
+            enqueue(0x20, 0x00, 0xC08, 0xF, &notAvailable, 1);
+        }
+    } else if (m->fkt == 0x001 && m->op == 0 && m->len == 5 && m->data[0] == 1 && m->data[1] == (own >> 8) &&
+               m->data[2] == (own & 0xFF) && m->data[3] == 0x0C && m->data[4] == 0x08) {
+        enqueue(0x20, 0x00, 0xC08, 0xC, level, 5);
+    }
+}
 // The M4's answer to ECUReset, as $FAKE_ECURESET_MODE says.
 static void answerEcuReset(const struct out_msg* m) {
     static const uint8_t ok[4] = {0xF4, 0x63, 0x51, 0x01};
@@ -254,6 +291,8 @@ int vmostMostMsgSend(void* msg) {
         enqueue(0xA0, 1, 0xC10, 0xC, &one, 1);
     } else if (isEcuReset(m)) {
         answerEcuReset(m);
+    } else if (m->fblock == 0x20 && m->inst == 0) {
+        answerAudioMaster(m);
     }
     return 0;
 }

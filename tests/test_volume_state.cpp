@@ -34,8 +34,9 @@ void atClock(uint32_t t) {
         CHECK(!v.level(level(25, 25, 100), t + 300 * i).show);
     }
     CHECK(!v.known());
-    // The first level of the knob's volume shows; the same one again, nothing having changed, does not.
-    CHECK(shows(v.level(level(3, 0, 100), t + 4000), 3, 0, 100));
+    // The first level of the knob's volume, the car's answer at the start (#288): known, not shown; the same one again,
+    // nothing having changed, does not show either.
+    CHECK(!v.level(level(3, 0, 100), t + 4000).show && v.known());
     CHECK(!v.level(level(3, 0, 100), t + 4300).show);
     // A change shows.
     CHECK(shows(v.level(level(5, 0, 100), t + 5000), 5, 0, 100));
@@ -57,12 +58,16 @@ void atClock(uint32_t t) {
     evo::VolumeState fresh;
     CHECK(!fresh.audioButton(t).show && fresh.muted());
     CHECK(shows(fresh.level(level(8, 0, 40), t + 100), 0, 0, 40));
+    // A first level right after a key (a car that gave none at the start): the knob turned, it shows.
+    evo::VolumeState turned;
+    turned.volumeKey(t);
+    CHECK(shows(turned.level(level(9, 0, 40), t + 20), 9, 0, 40) && turned.known());
 }
 
 // A call on the MINI F56 of #88 (service log): the knob's volume at 33, then the call's volume between 25 and 100.
 void duringCall(uint32_t t) {
     evo::VolumeState v;
-    CHECK(shows(v.level(level(33, 0, 100), t), 33, 0, 100));
+    CHECK(!v.level(level(33, 0, 100), t).show && v.known());
     // The call starts: its volume comes by itself and does not show; the knob and the wheel then move it.
     v.call(true);
     CHECK(!v.level(level(53, 25, 100), t + 250).show);
@@ -93,7 +98,9 @@ int main() {
     atClock(0);            // a key at time 0 still counts
     duringCall(1000);
     duringCall(0xFFFFF000u);
-    puts("PASS volume state: another source's level ignored, repeats held back, keys, mute by the audio knob");
+    puts(
+        "PASS volume state: another source's level ignored, the first one and repeats held back, keys, mute by the "
+        "audio knob");
     puts("PASS volume state: during a call, the call's volume shows after a key or on a change (#88)");
     return 0;
 }

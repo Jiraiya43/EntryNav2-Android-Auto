@@ -6,6 +6,7 @@
 //   vmostConnect(cb, user, 0)            no GLib thread: the caller runs vmostProcessMessages itself
 //   vmostFblockShadowRegister(fb, inst)  / Deregister; vmostFileDescriptorGet(&fd); vmostDisconnect()
 //   vmostMostMsgSend(msg)                a message laid out as VmostMsgOut
+//   vmostOwnAddrGet(&addr)               this unit's address on the ring, when the library has it (optional)
 //   cb(msg, user); msg: +0 u16 address, +2 u8 FBlock, +3 u8 instance, +4 u16 function, +8 u32 OpType,
 //                       +12 u16 length, +16 data pointer (the library sets it to msg+0x18).
 // vmostConnect retries forever when the daemon's socket is missing: load() never opens the library without one.
@@ -65,6 +66,19 @@ struct VmostMsgOut {
 // Read-only request (Get, OpType 1). data/len: its parameters (none for a plain property).
 void buildVmostGet(VmostMsgOut& m, uint8_t fblock, uint8_t inst, uint16_t fkt, const uint8_t* data, uint16_t len = 0);
 
+// MOST's Notification function, which every function block has: a device asks a block for a property's Status
+// messages, sent to its own address from then on, the first one in answer (the volume level, evo_knob.hpp).
+const uint16_t kMostFktNotification = 0x001;
+// Notification.Set with SetFunction for one property: [1, the device's address (2 bytes), the property (2 bytes)], as
+// iDrive's own proxies build it (libhmiservices.so CPxyBase::CNotification::set, from CSvcFunctionProxy::
+// sendSetNotification) and as vmostd reads it to open its filter for that property. data holds the 5 bytes until sent.
+void buildVmostNotificationSet(VmostMsgOut& m, uint8_t fblock, uint8_t inst, uint16_t device, uint16_t fkt,
+                               uint8_t (&data)[5]);
+// An address a device can have on the ring: not 0, not 0xFFFF (none), not a group or the broadcast (0x0300 to 0x03FF).
+inline bool isMostNodeAddress(uint16_t a) {
+    return a != 0 && a != 0xFFFF && (a < 0x0300 || a > 0x03FF);
+}
+
 // The library and every function this program calls, which the compatibility check looks for (aa-supervisor --compat).
 const char kVmostLibrary[] = "libvmostclient.so.1";
 const char* const kVmostFunctions[] = {
@@ -77,6 +91,10 @@ using VmostCallback = void (*)(void* msg, void* user);
 
 // The library's state, read by VmostClient when it is there (top of this file).
 const char kVmostConnectedSymbol[] = "connected";
+// This unit's own address on the ring, as BMW's own vMOST framework reads it when it connects (libvmostcpp.so
+// VMOSTDispatcher::connect): vmostOwnAddrGet(&address), an exchange with vmostd like a registration, 0 when answered.
+// Optional, so not in kVmostFunctions: without it, the volume level comes as before (evo_knob.hpp).
+const char kVmostOwnAddressFunction[] = "vmostOwnAddrGet";
 
 // libvmostclient with its functions resolved. The library keeps static state and GLib objects: only a short session
 // unloads it (evo_wlan); the controller reader keeps it until the process exits. Nothing is unloaded on destruction.
@@ -94,10 +112,15 @@ public:
     void unload();
     bool loaded() const { return lib_ != nullptr; }
 
-    // The library's functions: as they are, except register, deregister and disconnect (top of this file).
+    // The library's functions: as they are, except register, deregister, own address and disconnect (top of this
+    // file).
     int connect(VmostCallback cb, void* user, int flags);
     int shadowRegister(uint8_t fblock, uint8_t inst);
     int shadowDeregister(uint8_t fblock, uint8_t inst);
+    // kVmostOwnAddressFunction, only while the library holds its connection, as a registration; kNoFunction when the
+    // library lacks it. *addr is set only on 0.
+    enum { kNoFunction = -1 };
+    int ownAddress(uint16_t* addr);
     int fileDescriptorGet(int* fd);
     int processMessages();
     int send(void* msg);
@@ -117,6 +140,7 @@ private:
     int (*processMessages_)();
     int (*disconnect_)();
     int (*send_)(void*);
+    int (*ownAddress_)(uint16_t*);          // optional, or null
     const volatile int* libraryConnected_;  // the library's 'connected', or null
     bool open_;                             // between a successful connect() and disconnect()
     bool skipNoted_;                        // once per connection

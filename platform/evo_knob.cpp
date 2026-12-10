@@ -135,6 +135,7 @@ EvoKnob::EvoKnob()
       audioButtonUser_(nullptr),
       levelRegistered_(false),
       levels_(0),
+      levelRefusalLogged_(false),
       keyCb_(nullptr),
       keyUser_(nullptr),
       volUser_(nullptr),
@@ -167,6 +168,7 @@ EvoKnob::EvoKnob()
     nHeld_ = 0;
     memset(held_, 0, sizeof(held_));
     memset(pushPrev_, 0, sizeof(pushPrev_));
+    memset(levelAskData_, 0, sizeof(levelAskData_));
     pthread_mutex_init(&gateMu_, nullptr);
     configureHardKeys(decoder_);
 }
@@ -263,8 +265,8 @@ void EvoKnob::stop() {
 void EvoKnob::summary() const {
     ELOG("Knob",
          "summary: mode=%s vmost_messages=%u e5_messages=%u events=%u sent_to_aa=%u registrations=%d "
-         "filter_opening_reads=%u volume_levels=%u",
-         inputModeName(mode_), messages_, e5_, events_, sent_, nRegistered_, gets_, levels_);
+         "filter_opening_reads=%u volume_levels=%u volume_level_asks=%u",
+         inputModeName(mode_), messages_, e5_, events_, sent_, nRegistered_, gets_, levels_, levelAsk_.sends());
 }
 
 void* EvoKnob::threadMain(void* self) {
@@ -462,11 +464,21 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
     if (m.fblock == kAudioMasterFblock) {  // volume level (copy of what the AudioMaster tells HmiMain3D)
         VolumeLevel level;
         if (decodeVolumeLevel(m, level)) {
+            levelAsk_.answered();
             if (++levels_ <= 50) {
                 ELOG("Knob", "volume level: %u (%u to %u)", level.value, level.min, level.max);
             }
             if (levelCb_) {
                 levelCb_(level, levelUser_);
+            }
+        } else if (m.op == 0xF && (m.fkt == kMostFktNotification || m.fkt == kVolumeLevelFkt)) {
+            // An error to our Notification.Set or read, or to one of iDrive's own subscriptions to the AudioMaster,
+            // which go to the same address: nothing tells them apart, so it ends nothing; the sends left are few. The
+            // car repeats an error three times: one line.
+            if (!levelRefusalLogged_) {
+                levelRefusalLogged_ = true;
+                ELOG("Knob", "volume level: the AudioMaster answered function 0x%03x with error 0x%02x (%u byte(s))",
+                     m.fkt, m.data && m.len ? m.data[0] : 0, m.len);
             }
         } else if (levels_ < 50 && m.fkt == kVolumeLevelFkt) {
             ELOG("Knob", "volume level message not recognised: operation 0x%x, %u byte(s), first 0x%02x", m.op, m.len,
@@ -677,6 +689,45 @@ void EvoKnob::readOlderProtocol() {
     }
 }
 
+void EvoKnob::askLevel() {
+    uint16_t own = 0;
+    const int ar = vmost_.ownAddress(&own);
+    const bool subscribe = ar == 0 && isMostNodeAddress(own);
+    VmostMsgOut m;
+    static const uint8_t record[2] = {0x01, 0x00};
+    if (subscribe) {
+        buildVmostNotificationSet(m, kAudioMasterFblock, kAudioMasterInstance, own, kVolumeLevelFkt, levelAskData_);
+    } else {
+        // Without this unit's address, the read of before (record PosX 1, PosY 0): the car answers it with an error,
+        // but it opens vmostd's filter, so the level comes at its first change. It counts as a send: the next one may
+        // have the address.
+        buildVmostGet(m, kAudioMasterFblock, kAudioMasterInstance, kVolumeLevelFkt, record, sizeof(record));
+    }
+    const unsigned before = levelAsk_.sends();
+    const int rc = vmost_.send(&m);
+    levelAsk_.sent(monoMs());
+    char when[64] = "shadow OK";
+    if (before) {
+        snprintf(when, sizeof(when), "none %u s after asking, asked again (%u of %u)",
+                 (NotificationRetry::kFirstWaitMs << (before - 1)) / 1000, before + 1,
+                 static_cast<unsigned>(NotificationRetry::kMaxSends));
+    }
+    if (subscribe) {
+        ELOG(
+            "Knob",
+            "volume level 20.%02x function 0x%03x: %s; Notification.Set for this unit (0x%04x), as iDrive asks for it: "
+            "%s (%d)",
+            kAudioMasterInstance, kVolumeLevelFkt, when, own, rc == 0 ? "sent" : "not sent", rc);
+    } else {
+        ELOG("Knob",
+             "volume level 20.%02x function 0x%03x: %s; this unit's address %s (%d, 0x%04x): read (Get) %s (%d), the "
+             "level comes at its first change",
+             kAudioMasterInstance, kVolumeLevelFkt, when,
+             ar == VmostClient::kNoFunction ? "not in the library" : "not given", ar, own,
+             rc == 0 ? "sent" : "not sent", rc);
+    }
+}
+
 int EvoKnob::send(VmostMsgOut& m) {
     return vmost_.send(&m);
 }
@@ -822,17 +873,16 @@ void EvoKnob::run() {
         if (trackQuery_) {
             readOtherSkipInputs();
         }
-        // Volume level: same passive copy; the Get (record PosX 1, PosY 0, read-only) opens vmostd's filter for it.
+        // Volume level: the same passive copy, then asked for as iDrive asks for it (evo_knob.hpp).
         {
             const int lr = vmost_.shadowRegister(kAudioMasterFblock, kAudioMasterInstance);
             levelRegistered_ = lr == 0;
-            static const uint8_t record[2] = {0x01, 0x00};
-            VmostMsgOut lm;
-            buildVmostGet(lm, kAudioMasterFblock, kAudioMasterInstance, kVolumeLevelFkt, record, sizeof(record));
-            const int gr = levelRegistered_ ? vmost_.send(&lm) : -1;
-            ELOG("Knob", "volume level 20.%02x function 0x%03x: shadow %s (%d), read (Get) %s (%d)",
-                 kAudioMasterInstance, kVolumeLevelFkt, levelRegistered_ ? "OK" : "refused", lr,
-                 gr == 0 ? "sent" : "not sent", gr);
+            if (levelRegistered_) {
+                askLevel();
+            } else {
+                ELOG("Knob", "volume level 20.%02x function 0x%03x: shadow refused (%d), not asked",
+                     kAudioMasterInstance, kVolumeLevelFkt, lr);
+            }
         }
         fd_ = fd;
         while (running_) {
@@ -872,6 +922,9 @@ void EvoKnob::run() {
             }
             if (protocol_.olderDue(monoMs())) {
                 readOlderProtocol();
+            }
+            if (levelAsk_.due(monoMs())) {
+                askLevel();
             }
             for (int i = 0; i < nPeers_; ++i) {
                 peers_[i]->tick(monoMs(), *this);

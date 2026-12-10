@@ -13,6 +13,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <string>
 
 #include "evo_knob.hpp"
@@ -293,11 +294,11 @@ static void trackRockerRead(const char* lib) {
                     knob.setTrackKeys(&musicPlays, nullptr);
                 }
                 if (knob.start(evo::INPUT_OBSERVE, &ignoreKey, nullptr)) {
-                    // The volume level's read comes last among the reads at the start.
-                    for (int i = 0; i < 500 && readText(log).find("20.00.c08") == std::string::npos; ++i) {
+                    // The volume level's Notification.Set comes last among the requests at the start.
+                    for (int i = 0; i < 500 && readText(log).find("20.00.001") == std::string::npos; ++i) {
                         usleep(10000);
                     }
-                    code = readText(log).find("20.00.c08") == std::string::npos ? 4 : 0;
+                    code = readText(log).find("20.00.001") == std::string::npos ? 4 : 0;
                     knob.stop();
                 }
             }
@@ -326,10 +327,111 @@ static void trackRockerRead(const char* lib) {
         "through Android Auto)");
 }
 
+// The volume level at the start (#288), the stand-in library answering as the car's AudioMaster: a read (Get) of
+// 20.00.C08 with error 0x03 three times, Notification.Set for 0xC08 with this unit's address with the level's Status.
+static std::atomic<unsigned> g_levels(0), g_lastLevel(0);
+static void onLevel(const evo::VolumeLevel& l, void*) {
+    g_lastLevel = l.value;
+    ++g_levels;
+}
+static void volumeLevelAtStart(const char* lib) {
+    char dir[] = "/tmp/entry-knob-level-XXXXXX";
+    CHECK(mkdtemp(dir));
+    const std::string sock = std::string(dir) + "/vmost_sockstream", log = std::string(dir) + "/vmost.log",
+                      out = std::string(dir) + "/reader.out";
+    const int s = socket(AF_UNIX, SOCK_STREAM, 0);
+    CHECK(s >= 0);
+    sockaddr_un a;
+    memset(&a, 0, sizeof(a));
+    a.sun_family = AF_UNIX;
+    strncpy(a.sun_path, sock.c_str(), sizeof(a.sun_path) - 1);
+    CHECK(bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+    // 0: as before, without this unit's address: the read only. 1: the Notification.Set, as iDrive.
+    for (int subscribe = 0; subscribe < 2; ++subscribe) {
+        unlink(log.c_str());
+        fflush(stdout);
+        fflush(stderr);
+        const pid_t pid = fork();
+        if (pid == 0) {
+            const int fd = open(out.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            if (fd >= 0) {
+                dup2(fd, STDOUT_FILENO);
+                close(fd);
+            }
+            setenv("FAKE_VMOST_LOG", log.c_str(), 1);
+            if (subscribe) {
+                unsetenv("FAKE_VMOST_OWN_ADDR");
+            } else {
+                setenv("FAKE_VMOST_OWN_ADDR", "none", 1);
+            }
+            evo::setVmostForTest(sock.c_str(), lib);
+            int code = 3;
+            {
+                evo::EvoKnob knob;
+                knob.setVolumeLevelCallback(&onLevel, nullptr);
+                if (knob.start(evo::INPUT_OBSERVE, &ignoreKey, nullptr)) {
+                    // Up to 5 s for the level; without the subscription, for the read's error, then 300 ms more for a
+                    // level that must not come.
+                    const char* error = "AudioMaster answered";
+                    for (int i = 0;
+                         i < 500 && (subscribe ? g_levels == 0 : readText(out).find(error) == std::string::npos); ++i) {
+                        usleep(10000);
+                    }
+                    if (!subscribe) {
+                        usleep(300000);
+                    }
+                    code = subscribe ? (g_levels == 1 && g_lastLevel == 30 ? 0 : 4) : (g_levels == 0 ? 0 : 5);
+                    knob.stop();
+                }
+            }
+            fflush(stdout);
+            _exit(code);
+        }
+        int status = -1;
+        while (pid > 0 && waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+        const std::string l = readText(log), o = readText(out);
+        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            fprintf(
+                stderr, "FAIL volume level at the start (%s): exit %d\n--- stand-in library ---\n%s--- reader ---\n%s",
+                subscribe ? "subscribed" : "read", WIFEXITED(status) ? WEXITSTATUS(status) : -1, l.c_str(), o.c_str());
+        }
+        CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        // The copy of 20.00 taken at the start and given back at the stop; this unit's address asked once.
+        CHECK(countOf(l, "\nregister 20.00\n") == 1 && countOf(l, "deregister 20.00\n") == 1);
+        CHECK(countOf(l, "own address\n") == 1);
+        if (subscribe) {
+            // Asked once as iDrive asks, with this unit's address; never read; the level came with no key.
+            CHECK(countOf(l, "send addr=ffff 20.00.001 op=0 len=5 : 01 01 00 0c 08\n") == 1);
+            CHECK(countOf(l, "20.00.c08") == 0);
+            CHECK(countOf(o, "Notification.Set for this unit (0x0100), as iDrive asks for it: sent (0)\n") == 1);
+            CHECK(countOf(o, "[Knob] volume level: 30 (0 to 100)\n") == 1 && countOf(o, "AudioMaster answered") == 0);
+        } else {
+            // The read of before, answered as the car answers it: the error, logged once, and no level.
+            CHECK(countOf(l, "send addr=ffff 20.00.c08 op=1 len=2 : 01 00\n") == 1 && countOf(l, "20.00.001") == 0);
+            CHECK(countOf(o,
+                          "this unit's address not given (3, 0x0000): read (Get) sent (0), the level comes at its "
+                          "first change\n") == 1);
+            CHECK(countOf(o, "volume level: the AudioMaster answered function 0xc08 with error 0x03 (1 byte(s))\n") ==
+                  1);
+            CHECK(countOf(o, "[Knob] volume level: 30") == 0);
+        }
+    }
+    close(s);
+    unlink(sock.c_str());
+    unlink(log.c_str());
+    unlink(out.c_str());
+    rmdir(dir);
+    puts(
+        "PASS controller reader: the volume level, refused to a read as on every car (error 0x03), known at the start "
+        "once asked as iDrive asks for it (Notification.Set with this unit's address) (#288)");
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) {
         vmostLinkLost(argv[1]);
         trackRockerRead(argv[1]);
+        volumeLevelAtStart(argv[1]);
     }
     evo::InputMode mode;
     CHECK(evo::parseInputMode(nullptr, mode) && mode == evo::INPUT_OFF);
@@ -1199,7 +1301,8 @@ int main(int argc, char** argv) {
         CHECK(q.lastRelease(nullptr));
         puts("PASS track rocker: its last release kept, short or long, not after no information");
     }
-    // Volume level, AudioMaster 20.00.C08 Status [PosX, PosY, value, min, max], and the Get that opens the filter.
+    // Volume level, AudioMaster 20.00.C08 Status [PosX, PosY, value, min, max], the Get the car refuses, and the
+    // Notification.Set iDrive asks for it with.
     {
         evo::VmostMsgView lv;
         evo::VolumeLevel level = {0, 0, 0};
@@ -1261,6 +1364,54 @@ int main(int argc, char** argv) {
         lv.op = 0xF;
         lk.onMessage(lv);
         CHECK(sink.n == 1);
+        // The car's answer to that read on every car (#288): error 0x03, three times; and an error to a Notification.
+        uint8_t notAvailable[1] = {0x03};
+        lv.data = notAvailable;
+        lv.len = 1;
+        for (int i = 0; i < 3; ++i) {
+            lk.onMessage(lv);
+        }
+        lv.fkt = evo::kMostFktNotification;
+        lk.onMessage(lv);
+        CHECK(sink.n == 1);
+        lv.fkt = 0xC08;
+        lv.op = 0xC;
+        lv.len = 5;
+        lv.data = ok;
+        // How iDrive asks for it instead: Notification.Set (fkt 0x001), SetFunction, this unit's address, 0xC08.
+        uint8_t ns[5] = {0, 0, 0, 0, 0};
+        evo::VmostMsgOut ln;
+        evo::buildVmostNotificationSet(ln, 0x20, 0x00, 0x0100, 0xC08, ns);
+        CHECK(ln.addr == 0xFFFF && ln.fblock == 0x20 && ln.inst == 0x00 && ln.fkt == 0x001 && ln.op == 0 &&
+              ln.len == 5 && ln.data == ns);
+        CHECK(ns[0] == 1 && ns[1] == 0x01 && ns[2] == 0x00 && ns[3] == 0x0C && ns[4] == 0x08);
+        evo::buildVmostNotificationSet(ln, 0x20, 0x00, 0x0A42, 0xC08, ns);
+        CHECK(ns[1] == 0x0A && ns[2] == 0x42);
+        // Only a device's own address can take the Status messages.
+        CHECK(evo::isMostNodeAddress(0x0100) && evo::isMostNodeAddress(0x0101) && evo::isMostNodeAddress(0x0500));
+        CHECK(!evo::isMostNodeAddress(0x0000) && !evo::isMostNodeAddress(0xFFFF) && !evo::isMostNodeAddress(0x03C8) &&
+              !evo::isMostNodeAddress(0x0300) && !evo::isMostNodeAddress(0x03FF));
+    }
+    // The Notification.Set sent again as iDrive's proxies do: 16 s without the level, then 32 s, three in all; the
+    // level's Status ends it; the millisecond clock may wrap.
+    {
+        const uint32_t starts[] = {1000u, 0xFFFFF000u};
+        for (size_t k = 0; k < sizeof(starts) / sizeof(starts[0]); ++k) {
+            const uint32_t t = starts[k];
+            evo::NotificationRetry r;
+            CHECK(!r.due(t) && !r.due(t + 100000) && r.sends() == 0);  // nothing sent yet: nothing to send again
+            r.sent(t);
+            CHECK(!r.due(t + 15999) && r.due(t + 16000));
+            r.sent(t + 16000);
+            CHECK(!r.due(t + 16000 + 31999) && r.due(t + 16000 + 32000));
+            r.sent(t + 48000);
+            CHECK(r.sends() == 3 && !r.due(t + 48000 + 64000) && !r.due(t + 48000 + 1000000));
+            evo::NotificationRetry answered;
+            answered.sent(t);
+            answered.answered();
+            CHECK(answered.over() && !answered.due(t + 16000) && !answered.due(t + 100000));
+        }
+        puts("PASS volume level: asked as iDrive asks for it, again after 16 then 32 s, three times at most (#288)");
     }
     // Volume buttons (HmiMain3D CDevVolumeControl): CECenterStack 15.0C.C01 [AudioVolume, Steps],
     // ControlElementsMFL 15.02.401 [UWord, AudioVolume, Steps]; AudioVolume 1/2 = a step, 0/3 = nothing.

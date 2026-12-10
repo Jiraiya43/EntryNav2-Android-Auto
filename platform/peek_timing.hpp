@@ -44,6 +44,9 @@ public:
     // A level reported by the car. True when the pill shows it now (the picture is visible and the pill ready): a dim
     // started by the key just before gives way to it.
     bool volumeLevel(bool pillReady);
+    // The car's level is known though not shown (its first one, which comes by itself at the start: volume_state.hpp):
+    // from now on a volume key leaves the picture to the pill, as after a level shown.
+    void levelKnown() { levelSeen_ = true; }
     // A hard key iDrive acts on: every peek ends. False when Android Auto was not on screen (nothing to do).
     bool hardKey();
     // Driving mode change: the picture steps aside after a delay. False when Android Auto is not on screen.

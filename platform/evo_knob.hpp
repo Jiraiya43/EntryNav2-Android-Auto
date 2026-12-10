@@ -133,11 +133,56 @@ int decodeVolumeButton(const VmostMsgView& m, unsigned* steps);
 // Volume level, read where HmiMain3D's own volume bar reads it: CHmiVolumeIndicatorService watches CPxyAudioMaster
 // instance 0, whose init binds fkt 0xC08 (libhmil6services). Array property (volume_state.hpp): Status = PosX, PosY,
 // then records of value, min, max, one byte each (e.g. 01 00 LEVEL 00 MAX). Only the front display's record, the
-// first one (PosX 0: the whole array, its first record; PosX 1: that record alone). Our copy needs vmostd's filter
-// opened by one Get, as for E5: nothing is ever set on the AudioMaster.
+// first one (PosX 0: the whole array, its first record; PosX 1: that record alone).
+//
+// The AudioMaster refuses a read of it: every service log we have (the F45 of #288 and every other car, at each start,
+// 40 s or 18 minutes after the unit woke up alike) shows the Get of record 1 answered three times with error 0x03,
+// "FktID not available". Neither the moment, the instance nor the parameters are the cause: iDrive's proxy looks the
+// AudioMaster up at exactly 20.00 in the registry (libhmiservices CSvcProxyManager::processCentralRegistry, through
+// CSvcFBlockInfoArray::find), and its own CVisibleVolumeIndicator::get writes the same two bytes (writeSvcPosXY). But
+// HmiMain3D never calls that get: it subscribes, CVisibleVolumeIndicator::setNotification, and the framework sends
+// MOST's Notification.Set (fkt 0x001, SetFunction, this unit's address, 0xC08: CSvcFunctionProxy::sendSetNotification
+// -> CPxyBase::CNotification::set), which it expects answered by the property's Status, then one at each change.
+// Without a Status 16 s later it sends it again, the wait doubled up to 64 s (CSvcFunctionProxy::
+// onNotificationTimeout). The level that came "at the first turn of the knob" was such a Status, sent to this unit for
+// iDrive and copied to us once vmostd's filter was open.
+//
+// So we subscribe the same way, with this unit's address (vmostOwnAddrGet): the AudioMaster already sends 0xC08 to that
+// address (iDrive's subscription), so nothing new is asked of it; the Status that answers reaches iDrive too, which
+// only refreshes its bar's values with it (CHmiVolumeIndicatorService::onVisibleVolumeIndicatorChange: the bar opens on
+// a volume key, not on a Status). vmostd opens our filter for 0xC08 on that Set as it does on a Get. Nothing is ever
+// cleared: a Notification.Clear would end iDrive's subscription, the address being the same. Without this unit's
+// address, the Get of before, which opens the filter: the level comes at its first change.
 const uint8_t kAudioMasterFblock = 0x20, kAudioMasterInstance = 0x00;
 const uint16_t kVolumeLevelFkt = 0xC08;
 bool decodeVolumeLevel(const VmostMsgView& m, VolumeLevel& out);
+
+// When the volume level is asked for again, as iDrive's proxies send their Notification.Set again (above), kMaxSends
+// in all (the read of before, without this unit's address, counts as one): a first wait of kFirstWaitMs, then twice as
+// long. A Status of the level ends it. Past the last send without one, the level comes at its first change, as before.
+// Knob thread only; monotonic milliseconds, compared across the wrap.
+class NotificationRetry {
+public:
+    static const uint32_t kFirstWaitMs = 16000;
+    static const unsigned kMaxSends = 3;
+
+    NotificationRetry() : sends_(0), sentMs_(0), over_(false) {}
+    void sent(uint32_t nowMs) {
+        ++sends_;
+        sentMs_ = nowMs;
+    }
+    void answered() { over_ = true; }
+    bool due(uint32_t nowMs) const {
+        return sends_ && !over_ && sends_ < kMaxSends && nowMs - sentMs_ >= kFirstWaitMs << (sends_ - 1);
+    }
+    unsigned sends() const { return sends_; }
+    bool over() const { return over_; }
+
+private:
+    unsigned sends_;
+    uint32_t sentMs_;
+    bool over_;
+};
 
 // The audio knob's push button (CECenterStack 0x15.0C, fkt 0xC04 PushButtonAudio, bound by CPxyCECenterStack::init):
 // Status = one enum byte, 1 pressed. iDrive mutes or unmutes on the press. Returns 1 for a press.
@@ -253,6 +298,9 @@ private:
     bool dropped();
     // Reads C10 and C20 on E5.01 once, which opens vmostd's filter for the older controller protocol.
     void readOlderProtocol();
+    // Asks the AudioMaster for the volume level as iDrive does (kVolumeLevelFkt above), or reads it as before without
+    // this unit's address. One line each time, NotificationRetry::kMaxSends at most.
+    void askLevel();
     InputMode mode_;
     Callback cb_;
     void* user_;
@@ -276,6 +324,9 @@ private:
     void* audioButtonUser_;
     bool levelRegistered_;
     unsigned levels_;
+    NotificationRetry levelAsk_;  // knob thread only
+    uint8_t levelAskData_[5];     // the Notification.Set's bytes, until the library took them
+    bool levelRefusalLogged_;     // knob thread only
     HardKeyCallback keyCb_;
     void* keyUser_;
     void* volUser_;

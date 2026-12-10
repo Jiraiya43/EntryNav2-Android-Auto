@@ -538,6 +538,44 @@ To be checked in a car first, in this order:
     go to the phone as its fuel level.
 11. Low fuel: `reserve 1 (reserve)` when the cluster warns, and what Google Maps then proposes.
 
+## The volume level
+
+**Tested on PC only**: never tried in a car yet. The volume pill over Android Auto shows what iDrive's own volume bar
+shows: the AudioMaster's `VisibleVolumeIndicator` (block `0x20` instance `0`, function `0xC08`), the front screen's
+record. The car refuses to have it read: a `Get` is answered with error `0x03` (*function not available*), three times,
+at each start of every car whose log we have
+([#288](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/288)). iDrive never reads it either: it subscribes
+to it, with its own address on the bus, and expects the level in answer, then at each change. The service asks for it
+the same way, on the controller reader's connection, so that the first turn of the knob shows the pill; until the
+service has a level, a turn dims Android Auto's picture for a moment instead.
+
+What it sends on the car's network, nothing else, and no BMW file is changed:
+
+| Message | When |
+|---|---|
+| Shadow registration of block `0x20` instance `0` (a copy of its messages) | When the controller reader starts; removed when it stops |
+| `20.00.001` Set `[01][the unit's address][0C 08]` (Notification, SetFunction for `0xC08`: the level sent to the unit, as iDrive already asked) | When the controller reader starts; again 16 s, then 32 s, later while no level came, three times in all. Never cleared: that would end iDrive's own |
+| `20.00.C08` Get `[01 00]` (the level's first record, read only) | Instead, only when the car's vMOST library does not give the unit's address (`vmostOwnAddrGet`), as before: refused, it still lets the level's changes through, the first one at the first turn of the knob |
+
+Service log:
+
+| Line | Meaning |
+|---|---|
+| `[Knob] volume level 20.00 function 0xc08: shadow OK; Notification.Set for this unit (0x0100), as iDrive asks for it: sent (0)` | The level asked at the start |
+| `[Knob] volume level: 30 (0 to 100)` | A level came: right after the line above, then at each change, 50 lines at most |
+| `[ServiceApp] volume level received from the car: pill on` | The first one: from then on a turn of the knob shows the pill (`pill unavailable`: the pill could not be drawn) |
+| `[Knob] volume level 20.00 function 0xc08: none 16 s after asking, asked again (2 of 3); …` | No level yet: asked again |
+| `[Knob] volume level 20.00 function 0xc08: shadow OK; this unit's address not in the library (-1, 0x0000): read (Get) sent (0), the level comes at its first change` | The read of before, without the unit's address |
+| `[Knob] volume level: the AudioMaster answered function 0xc08 with error 0x03 (1 byte(s))` | The car's answer to that read, once; with function `0x001`, an error to a `Notification.Set`, the service's or iDrive's own |
+| `[Knob] summary: … volume_levels=12 volume_level_asks=1` | At the end: the levels received, and how many times the level was asked for |
+
+To be checked in a car first:
+
+1. Android Auto started, no key touched: the `Notification.Set` line, then within a second a `volume level:` line and
+   `pill on`; `volume_level_asks=1` in the summary.
+2. The first turn of the knob with Android Auto on screen: the pill, the picture not dimmed.
+3. iDrive's own screens: its volume bar as before, and no bar opening by itself when Android Auto starts.
+
 ## Logs
 
 Without the `maintenance` file, nothing is logged, neither to the flash memory nor to RAM. To look for a

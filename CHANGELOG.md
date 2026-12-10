@@ -43,6 +43,13 @@ QEMU with the car's libraries).
   other languages it stays in English, as the Android Auto menu does (Russian included), and so it does until the app
   has read the language. A language changed in iDrive's settings shows from the next arrow, on the same roundabout too
   ([maintenance](docs/MAINTENANCE.md#the-roundabout-exit-on-the-cluster)). Tested on PC.
+- Volume: the first turn of the knob after Android Auto comes up shows the volume pill, as the next ones do. Until
+  now the service learned the car's volume level only at the first turn or press of the knob, so that first turn
+  darkened Android Auto's picture for a moment instead. The car refuses the read the service asked it with, on every
+  car; the service now asks for the level the way iDrive asks for its own volume bar, and gets it as soon as it
+  starts ([#288](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/288)). The knob's press and turn stay
+  iDrive's: the volume and the mute work as before. The service log shows the level right after the start
+  (`[Knob] volume level: 30 (0 to 100)`). Tested on PC.
 - Arrows on the F-series cluster over MOST: when the cluster does not give the sizes of its six guidance fields, the
   service log no longer says that a BMW route will teach the service its fields. That cannot work, and was never
   seen to: the BMW navigation's calls to the cluster never reach the service. The log now says plainly that no

@@ -72,6 +72,17 @@ void buildVmostGet(VmostMsgOut& m, uint8_t fblock, uint8_t inst, uint16_t fkt, c
     m.channel = 0;
 }
 
+void buildVmostNotificationSet(VmostMsgOut& m, uint8_t fblock, uint8_t inst, uint16_t device, uint16_t fkt,
+                               uint8_t (&data)[5]) {
+    data[0] = 1;  // SetFunction
+    data[1] = static_cast<uint8_t>(device >> 8);
+    data[2] = static_cast<uint8_t>(device);
+    data[3] = static_cast<uint8_t>(fkt >> 8);
+    data[4] = static_cast<uint8_t>(fkt);
+    buildVmostGet(m, fblock, inst, kMostFktNotification, data, sizeof(data));
+    m.op = kMostOpSet;
+}
+
 VmostClient::VmostClient()
     : connect_(nullptr),
       shadowRegister_(nullptr),
@@ -80,6 +91,7 @@ VmostClient::VmostClient()
       processMessages_(nullptr),
       disconnect_(nullptr),
       send_(nullptr),
+      ownAddress_(nullptr),
       libraryConnected_(nullptr),
       open_(false),
       skipNoted_(false),
@@ -109,6 +121,7 @@ VmostClient::Load VmostClient::load() {
     }
     // A data symbol: the library's own state, read only. Without it, linked() follows our calls alone.
     libraryConnected_ = static_cast<const volatile int*>(dlsym(lib_, kVmostConnectedSymbol));
+    resolve(lib_, kVmostOwnAddressFunction, ownAddress_);  // optional
     open_ = false;
     skipNoted_ = false;
     return kLoaded;
@@ -126,6 +139,7 @@ void VmostClient::unload() {
     processMessages_ = nullptr;
     disconnect_ = nullptr;
     send_ = nullptr;
+    ownAddress_ = nullptr;
     libraryConnected_ = nullptr;
     open_ = false;
 }
@@ -165,6 +179,21 @@ int VmostClient::shadowRegister(uint8_t fblock, uint8_t inst) {
 
 int VmostClient::shadowDeregister(uint8_t fblock, uint8_t inst) {
     return usable("vmostFblockShadowDeregister") ? shadowDeregister_(fblock, inst) : static_cast<int>(kNotConnected);
+}
+
+int VmostClient::ownAddress(uint16_t* addr) {
+    if (!ownAddress_) {
+        return kNoFunction;
+    }
+    if (!usable(kVmostOwnAddressFunction)) {
+        return kNotConnected;
+    }
+    uint16_t a = 0;
+    const int rc = ownAddress_(&a);
+    if (rc == 0 && addr) {
+        *addr = a;
+    }
+    return rc;
 }
 
 int VmostClient::fileDescriptorGet(int* fd) {

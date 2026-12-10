@@ -246,12 +246,16 @@ void ServiceApp::volumeEvent(unsigned steps, void* user) {
 
 // Volume level from the car (vMOST thread): the pill over Android Auto, which stays opaque. Only a change, or a level
 // right after a volume key, shows; another source's level only during a call, as the call's volume (volume_state.hpp).
+// The first one, the car's answer at the start, shows nothing but makes the pill take the first key's place.
 void ServiceApp::volumeLevel(const VolumeLevel& level, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);
     const bool first = !a->peek.levelSeen();
     const bool ready = a->pill.ready();
     const VolumeState::Shown shown = a->volume.level(level, monoMs());
+    if (a->volume.known()) {
+        a->peek.levelKnown();
+    }
     if (shown.show && a->peek.volumeLevel(ready)) {
         a->pill.show(shown.level.value, shown.level.min, shown.level.max);  // only takes the pill's own short lock
     }

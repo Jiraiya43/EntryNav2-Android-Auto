@@ -18,6 +18,10 @@
 //    level of the call, which comes by itself, does not.
 //  - The same level comes again without anything changing; iDrive's bar opens on a change or a volume key, so does
 //    the pill.
+//  - The knob's first level comes by itself too: the AudioMaster's answer when the service asks for the level at its
+//    start (evo_knob.hpp). It is the level as it stands, not a change, and iDrive's bar does not open on that Status
+//    (CHmiVolumeIndicatorService::onVisibleVolumeIndicatorChange only refreshes the bar's values): it is kept, and
+//    shows only within a key's window, like the call's first level.
 //  - Mute is iDrive's own: pressing the audio knob (CECenterStack 0x15.0C fkt 0xC04 PushButtonAudio, value 1) toggles
 //    it (CDevVolumeControl::onPushButtonAudio, then onMuteTriggered); a volume step ends it. The AudioMaster's level
 //    does not change, so the pill shows the speaker crossed out from the button alone.
@@ -54,7 +58,7 @@ public:
         if (reported.min != 0) {
             return inCall_ ? callLevel(reported, now) : none();
         }
-        const bool changed = !known_ || reported.value != level_.value || reported.max != level_.max;
+        const bool changed = known_ && (reported.value != level_.value || reported.max != level_.max);
         level_ = reported;
         known_ = true;
         if (!changed && !recentKey(now)) {

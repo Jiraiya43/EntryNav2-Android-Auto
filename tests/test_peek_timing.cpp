@@ -46,6 +46,10 @@ bool volumePill(uint32_t t) {
     CHECK(!p.volumeLevel(true));  // picture gone: no pill over iDrive
     evo::PeekTiming fresh = shownAt(t);
     CHECK(fresh.volumeKey(t, true));  // no level seen yet: dimmed even with the pill ready
+    // The car's level known at the start, not shown (#288): the first key already leaves the picture to the pill.
+    evo::PeekTiming started = shownAt(t);
+    started.levelKnown();
+    CHECK(started.levelSeen() && !started.volumeKey(t, true) && !started.dimUntil() && !started.hideUntil());
     return true;
 }
 
