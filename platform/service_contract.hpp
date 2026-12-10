@@ -18,8 +18,10 @@ constexpr char kService[] = "/opt/aa/entry-aad";
 
 // ---- settings and logs, on the data partition (kept across restarts) ----------------------------------------------
 constexpr char kDataDir[] = "/var/local/data/AA";
-constexpr char kAutostart[] = "/var/local/data/AA/autostart";         // present: Android Auto starts with iDrive
-constexpr char kMaintenance[] = "/var/local/data/AA/maintenance";     // present: the app and the service keep logs
+constexpr char kAutostart[] = "/var/local/data/AA/autostart";      // present: Android Auto starts with iDrive
+constexpr char kMaintenance[] = "/var/local/data/AA/maintenance";  // present: the app and the service keep logs
+constexpr char kKombiCreate[] =
+    "/var/local/data/AA/kombi-create";  // present: create the cluster's fields on a car without BMW navigation
 constexpr char kKombiOff[] = "/var/local/data/AA/kombi-off";          // present: nothing is sent to the cluster
 constexpr char kKombiShown[] = "/var/local/data/AA/kombi-nav.shown";  // an arrow may still be on the cluster
 constexpr char kPhoneGps[] = "/var/local/data/AA/gps-telephone";      // present: the phone keeps its own GPS
