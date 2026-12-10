@@ -63,6 +63,7 @@ void put16(std::vector<uint8_t>& out, uint16_t v) {
 // Creating the fields (create()): as the BMW navigation does, read in the head unit's software by the maintainer
 // and tried on an F20 with the 6WA cluster and no navigation (#370).
 const uint16_t kHudCreate = 0x200, kHudRelease = 0x203, kHudFrameAdd = 0x22B;
+const uint8_t kFrameAddKind = 0x14;
 const uint32_t kMostOpStartResult = 0x2;
 const uint32_t kPacketChannel = 2;
 const uint16_t kCreateHandles[6] = {0x0100, 0x0102, 0x0103, 0x0104, 0x0105, 0x0106};
@@ -71,7 +72,13 @@ const uint16_t kCreateContexts[6] = {0, 3, 5, 2, 4, 4};  // FrameAddItem's last 
 const char* const kCreateNames[6] = {"TopFrame", "ComingStreet", "Distance", "Unit", "1.GuidingIcon", "2.GuidingIcon"};
 const uint8_t kPacketFblock = 0xF1, kPacketInstance = 0x05;
 const uint16_t kHeadUnitAddress = 0x0100;
-const uint32_t kCreateCffMs = 5000, kCreateOpenMs = 800, kCreateAnswerMs = 12000, kCreateAddMs = 1500;
+// The cluster's offer may come seconds late after a cold iDrive start; the answers too (1.1 to 7.5 s).
+const uint32_t kCreateCffMs = 10000, kCreateOpenMs = 800, kCreateAnswerMs = 12000;
+const uint32_t kReleaseMs = 300, kCloseMs = 200;  // the undo's steps: releases answered, then the connection closed
+// 52/00 is given back as soon as the objects are in the frame: the less time it is up, the better (#381).
+const bool kGuidanceOnlyToCreate = true;
+const unsigned kCreatesLogged = 8;   // creation and undo lines per run
+const unsigned kFailuresLogged = 3;  // calls vmostd did not take, flushes refused
 
 uint16_t get16(const uint8_t* p) {
     return static_cast<uint16_t>((p[0] << 8) | p[1]);
@@ -660,7 +667,6 @@ MostHudConfig::MostHudConfig()
       layoutFile(evo::contract::kKombiMostLayout),
       clusterAddress("160.48.199.96"),
       navigationFile(evo::contract::kNavigationFile),
-      createFile(evo::contract::kKombiCreate),
       ethernetFirstS(5.0) {}
 
 MostHud::MostHud(const MostHudConfig& config)
@@ -737,20 +743,33 @@ MostHud::MostHud(const MostHudConfig& config)
       firstAcked_(false),
       visible_(config.layout.pictureB),  // the stock navigation leaves the second buffer visible
       drawn_(0),
+      registryGuidance_(false),
+      guidanceCopy_(false),
       createStep_(0),
       createAt_(0),
+      createSentAt_(0),
+      createTried_(false),
+      createUndone_(false),
       registered_(false),
+      packetCopies_(false),
       packetOpen_(false),
       cffPending_(false),
       cffAnswered_(false),
       fieldsCreated_(false),
-      createFailed_(false),
-      cffAddr_(0),
-      cffInst_(0),
+      tearing_(false),
+      tearStep_(0),
+      tearAt_(0),
+      released_(0),
+      createSent_(false),
+      addsSent_(false),
       channel_(0),
-      createdLayout_(config.layout) {
+      createdLayout_(config.layout),
+      createsLogged_(0),
+      sendFailures_(0),
+      flushFailures_(0) {
     memset(createdId_, 0, sizeof(createdId_));
     memset(createdState_, 0, sizeof(createdState_));
+    memset(addState_, 0, sizeof(addState_));
     pthread_mutex_init(&mu_, nullptr);
     memset(&keptPicture_, 0, sizeof(keptPicture_));
     memset(&drawnPicture_, 0, sizeof(drawnPicture_));
@@ -813,6 +832,14 @@ void MostHud::readInputs(uint32_t now) {
     if (generation != seenGeneration_) {
         seenGeneration_ = generation;
         presenter_.reset();
+        createTried_ = false;  // a creation that failed is tried again once per session
+        if (phase_ == kAbsent && createUndone_ && address_ != 0xFFFF && !tearing_) {
+            createUndone_ = false;
+            lookupTries_ = 0;
+            retryArmed_ = false;
+            sixWaFailed_ = false;
+            phase_ = kIdle;  // looked up again once Android Auto guides
+        }
         if (phase_ == kStopped) {
             missed_ = 0;
             // The last session's calls no longer count against this one.
@@ -1008,33 +1035,55 @@ void MostHud::onMessage(const VmostMsgView& m) {
         return;
     }
     if (m.fblock == kGuidanceFblock) {
-        if (registered_ && m.fkt == kGuidanceMovedFkt && m.op == kMostOpStartResult) {
-            cffPending_ = true;  // answered on the next tick (Result [00]: the display is taken)
-            cffAddr_ = m.addr;
-            cffInst_ = m.inst;
+        // The offer to our 52/00: from the cluster's own address and instance only, answered on the next tick.
+        if (registered_ && m.fkt == kGuidanceMovedFkt && m.op == kMostOpStartResult && m.addr == address_ &&
+            m.inst == kGuidanceInstance) {
+            cffPending_ = true;
+            return;
         }
         if (phase_ != kCreate) {
             onGuidanceMoved(m);
         }
         return;
     }
-    if (phase_ == kCreate && m.fkt == kHudFrameAdd) {
-        return;  // the answers to adding the fields to the frame (create()): echoes of its parameters
-    }
-    if (phase_ == kCreate && m.fkt == kHudCreate && m.inst == kHudInstance && m.len >= 2) {
-        const uint16_t handle = get16(m.data);
+    const bool answer = m.op == kMostOpResultAck || m.op == kMostOpErrorAck || m.op == kMostOpError;
+    if (m.fkt == kHudCreate && answer && createSent_ && m.inst == kHudInstance) {
+        // An object created (its sender handle, then the ID the cluster gave), or refused; late ones too: teardown()
+        // releases whatever is created once it is not wanted.
+        const uint16_t handle = m.len >= 2 ? get16(m.data) : 0;
         for (size_t i = 0; i < kHudFields; ++i) {
-            if (handle != kCreateHandles[i] || createdState_[i] != 0) {
+            if (handle != kCreateHandles[i] || createdState_[i] != kObjSent) {
                 continue;
             }
             if (m.op == kMostOpResultAck && m.len >= 4) {
                 createdId_[i] = get16(m.data + 2);
-                createdState_[i] = 1;
-            } else if (m.op == kMostOpErrorAck || m.op == kMostOpError) {
-                createdState_[i] = -1;
+                createdState_[i] = kObjCreated;
+            } else if (m.op != kMostOpResultAck) {
+                createdState_[i] = kObjRefused;
+            }
+            break;
+        }
+        return;
+    }
+    if (m.fkt == kHudFrameAdd && answer && addsSent_ && m.inst == kHudInstance) {
+        // An object added to the frame: the answer echoes [frame][child]...; a refusal, the oldest add still waiting.
+        for (size_t i = 1; i < kHudFields; ++i) {
+            if (addState_[i] != kObjSent) {
+                continue;
+            }
+            if (m.op != kMostOpResultAck) {
+                addState_[i] = kObjRefused;
+                break;
+            }
+            if (m.len >= 4 && get16(m.data) == createdId_[0] && get16(m.data + 2) == createdId_[i]) {
+                addState_[i] = kObjCreated;
+                break;
             }
         }
         return;
+    }
+    if (m.fkt == kHudRelease && answer && createSent_) {
+        return;  // our releases: not waited for
     }
     if (m.inst != kHudInstance) {
         return;
@@ -1118,14 +1167,29 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
     readInputs(now);
     expire(now);
     learn(now);
-    if (cffPending_ && registered_) {
+    if (cffPending_) {
         cffPending_ = false;
-        static const std::vector<uint8_t> taken(1, 0x00);
-        sendTo(port, cffAddr_, kGuidanceFblock, cffInst_, kGuidanceMovedFkt, kMostOpStatus, taken, 0);
-        if (!cffAnswered_) {
-            ELOG(kTag, "the cluster offered its guidance display (0x%04x 52/%02x 0xCFF): taken", cffAddr_, cffInst_);
+        if (registered_) {
+            // Result [00]: the display is taken, as the navigation answers it (every offer)
+            static const std::vector<uint8_t> taken(1, 0x00);
+            if (sendTo(port, address_, kGuidanceFblock, kGuidanceInstance, kGuidanceMovedFkt, kMostOpStatus, taken,
+                       0) == 0) {
+                cffAnswered_ = true;
+            }
         }
-        cffAnswered_ = true;
+    }
+    if (!settingOn_ && started_ && (fieldsCreated_ || phase_ == kCreate) && !tearing_) {
+        // kombi-off turns everything off: what was created goes, as it does at the service's stop.
+        queue_.clear();
+        shown_ = false;
+        unsure_ = false;
+        layoutVerified_ = false;
+        undoCreate("removed: the arrows were turned off");
+        layout_ = config_.layout;
+        phase_ = kAbsent;
+    }
+    if (tearing_) {
+        teardown(now, port);
     }
     // Size reads are not waited for: a size is taken whenever it comes, and checkSizes() judges them.
     if (refused_) {
@@ -1185,6 +1249,9 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
             break;
         case kCreate:
             create(now, port);
+            if (phase_ == kAbsent) {
+                unshadow(port);
+            }
             break;
         case kSizes:
             checkSizes(now);
@@ -1214,7 +1281,11 @@ void MostHud::shadowAll(VmostPort& port) {
     }
     const int a = port.shadow(kRegistryFblock, kRegistryInstance, true);
     const int b = port.shadow(kHudFblock, kHudInstance, true);
-    const int c = port.shadow(kGuidanceFblock, kGuidanceInstance, true);
+    int c = 0;
+    if (!registered_ && !guidanceCopy_) {  // never a copy of our own 52/00
+        c = port.shadow(kGuidanceFblock, kGuidanceInstance, true);
+        guidanceCopy_ = true;
+    }
     ELOG(kTag,
          "copies of the MOST registry, the cluster's guidance fields (82/00) and the navigation (52/00): %s (%d), "
          "%s (%d), %s (%d)",
@@ -1265,6 +1336,9 @@ void MostHud::onRegistry(uint32_t now) {
         return;
     }
     address_ = address;
+    uint16_t guidance;
+    registryGuidance_ =
+        registryAddress(registry_.data(), registry_.size(), kGuidanceFblock, kGuidanceInstance, &guidance);
     uint16_t hud;
     const bool separateHud = registryAddress(registry_.data(), registry_.size(), kHudFblock, 0x02, &hud);
     ELOG(kTag, "MOST registry: %u entries; HUD_Terminal 82/00 at 0x%04x%s: reading its fields' sizes", devices,
@@ -1273,31 +1347,30 @@ void MostHud::onRegistry(uint32_t now) {
         kept_.cluster = address_;  // written as older versions did; nothing here acts on it any more
         keep();
     }
+    (void)now;
     if (learnedReady_ && !learnedTried_) {
         tryLearned();
-    } else if (!fieldsCreated_ && !createFailed_ && access(config_.createFile.c_str(), F_OK) == 0) {
-        ELOG(kTag, "%s present (navigation variant %d): creating the guidance fields as the BMW navigation does",
-             config_.createFile.c_str(), navigationVariant_);
-        createStep_ = 0;
-        createAt_ = now;
-        phase_ = kCreate;
     } else {
         try6wa();
     }
 }
 
-// The 6WA's fields: all six sizes read.
+// The 6WA's fields (those created here, once they are): all six sizes read.
 void MostHud::try6wa() {
+    to6wa();
+    sizeTries_ = 0;
+    sizeRefusals_ = 0;
+    askSizes(false);
+    phase_ = kSizes;
+}
+
+void MostHud::to6wa() {
     trial_ = kTry6wa;
     layout_ = fieldsCreated_ ? createdLayout_ : config_.layout;
     layoutVerified_ = false;  // another set of fields: not drawn on, nothing to clear
     const HudLayout& l = layout_;
     const uint16_t fields[kHudFields] = {l.frame, l.street, l.distance, l.unit, l.pictureA, l.pictureB};
     reads_.assign(fields, fields + kHudFields);
-    sizeTries_ = 0;
-    sizeRefusals_ = 0;
-    askSizes(false);
-    phase_ = kSizes;
 }
 
 // The fields of the kept layout (kombi_most_layout.hpp): the pictures' sizes read, the texts written under the frame.
@@ -1426,6 +1499,20 @@ void MostHud::onSizes(uint32_t now) {
         phase_ = kReady;
         return;
     }
+    if (fieldsCreated_) {
+        // The objects created here do not answer as the 6WA's: undone, and the cluster's own fields tried as before.
+        undoCreate("removed, their sizes unusable: " + why);
+        to6wa();
+    } else if (mayCreate()) {
+        startCreate(now);
+        return;
+    }
+    sizesFailed(now, why);
+}
+
+// The sizes judged unusable (or the creation failed): asked again 30 s later, three tries in all, then the kept layout
+// if there is one, or nothing this run.
+void MostHud::sizesFailed(uint32_t now, const std::string& why) {
     if (++sizeTries_ < kSizeTries) {
         ELOG(kTag, "these fields are not the ones drawn here yet (%s): asked again in %u s", why.c_str(),
              kRetryMs / 1000);
@@ -1493,8 +1580,14 @@ void MostHud::onLearnedSizes() {
         try6wa();
         return;
     }
-    ELOG(kTag, "the fields kept in the file are not usable (%s): no Android Auto picture on the cluster this run", why);
     layout_ = config_.layout;
+    if (mayCreate()) {
+        ELOG(kTag, "the fields kept in the file are not usable (%s)", why);
+        to6wa();
+        startCreate(clock_);
+        return;
+    }
+    ELOG(kTag, "the fields kept in the file are not usable (%s): no Android Auto picture on the cluster this run", why);
     phase_ = kAbsent;  // the copies are dropped (tick)
 }
 
@@ -1637,9 +1730,14 @@ void MostHud::sendNext(uint32_t now, VmostPort& port) {
     lastSendAt_ = now;
     sentOnce_ = true;
     m.channel = channel_;
-    int rc = port.send(m);
+    const int rc = port.send(m);
     if (rc == 0 && channel_ == kPacketChannel) {
-        rc = port.flush(address_, kHudFblock, kHudInstance);
+        // A call taken stays in the packetizer and goes out with the next flush when this one fails: waited for all
+        // the same, so that its answer finds it.
+        const int flushed = port.flush(address_, kHudFblock, kHudInstance);
+        if (flushed != 0) {
+            sendFailed("a flush of the packetizer", flushed);
+        }
     }
     if (rc == 0) {
         if (call.fkt == kHudSize) {
@@ -1725,8 +1823,11 @@ void MostHud::mark(bool up) {
 }
 
 void MostHud::unshadow(VmostPort& port) {
-    if (shadowed_) {
+    if (guidanceCopy_) {
         port.shadow(kGuidanceFblock, kGuidanceInstance, false);
+        guidanceCopy_ = false;
+    }
+    if (shadowed_) {
         port.shadow(kHudFblock, kHudInstance, false);
         port.shadow(kRegistryFblock, kRegistryInstance, false);
         shadowed_ = false;
@@ -1816,8 +1917,8 @@ void MostHud::learn(uint32_t now, bool closing) {
     }
 }
 
-void MostHud::sendTo(VmostPort& port, uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt, uint32_t op,
-                     const std::vector<uint8_t>& data, uint32_t channel) {
+int MostHud::sendTo(VmostPort& port, uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt, uint32_t op,
+                    const std::vector<uint8_t>& data, uint32_t channel) {
     VmostMsgOut m;
     memset(&m, 0, sizeof(m));
     m.addr = addr;
@@ -1830,25 +1931,54 @@ void MostHud::sendTo(VmostPort& port, uint16_t addr, uint8_t fblock, uint8_t ins
     m.channel = channel;
     const int rc = port.send(m);
     if (rc != 0) {
-        ELOG(kTag, "0x%04x %02x/%02x function 0x%03x not handed to vmostd (%d)", addr, fblock, inst, fkt, rc);
+        sendFailed("a call", rc);
+    }
+    return rc;
+}
+
+// vmostd did not take a call, or the packetizer a flush: said a few times per run.
+void MostHud::sendFailed(const char* what, int rc) {
+    unsigned& n = strcmp(what, "a call") == 0 ? sendFailures_ : flushFailures_;
+    if (++n <= kFailuresLogged) {
+        ELOG(kTag, "%s not taken by vmostd (%d)%s", what, rc,
+             n == kFailuresLogged ? "; not logged again this run" : "");
     }
 }
 
-// A car without the BMW navigation (opt-in, config_.createFile): the fields the navigation would create.
+// A car coded without the BMW navigation, no navigation of its own in the registry, the 6WA's fields not usable: the
+// objects the navigation would create. Once per Android Auto session, and never while something is being undone.
+bool MostHud::mayCreate() const {
+    return withoutNavigation() && !registryGuidance_ && address_ != 0xFFFF && !createTried_ && !fieldsCreated_ &&
+           !tearing_ && !registered_ && settingOn_;
+}
+
+void MostHud::startCreate(uint32_t now) {
+    createTried_ = true;
+    createStep_ = 0;
+    createAt_ = now;
+    cffAnswered_ = false;
+    cffPending_ = false;
+    phase_ = kCreate;
+}
+
 //   0  the navigation's FBlock 52/00 registered (our copy of it dropped first)
 //   1  the cluster offers its guidance display (0xCFF StartResult), answered in tick() with Result [00]
 //   2  the packet connection to the cluster opened (F1/05, function 0x000, [cluster][82 00][03 00][00])
-//   3  the six objects created on channel 2 and flushed: a frame, three texts, two pictures
-//   4  their IDs in: the five added to the frame (0x22B); from then on every call goes through the packetizer
-//   5  the sizes read as for the 6WA's own fields (try6wa), with the IDs the cluster gave
+//   3  the six objects created on channel 2, flushed as one 0x300: a frame, three texts, two pictures
+//   4  all six in: the five added to the frame (0x22B)
+//   5  all five added: 52/00 given back, the sizes read as for the 6WA's own fields (try6wa), with the IDs given
 void MostHud::create(uint32_t now, VmostPort& port) {
     switch (createStep_) {
         case 0: {
-            port.shadow(kGuidanceFblock, kGuidanceInstance, false);
+            if (guidanceCopy_) {
+                port.shadow(kGuidanceFblock, kGuidanceInstance, false);
+                guidanceCopy_ = false;
+            }
             const int rc = port.fblock(kGuidanceFblock, kGuidanceInstance, true);
-            ELOG(kTag, "the navigation's FBlock 52/00 registered: %s (%d)", rc == 0 ? "OK" : "refused", rc);
             if (rc != 0) {
-                undoCreate(port, "the FBlock was refused");
+                char why[64];
+                snprintf(why, sizeof(why), "FBlock 52/00 refused (%d)", rc);
+                failCreate(now, why);
                 return;
             }
             registered_ = true;
@@ -1860,20 +1990,23 @@ void MostHud::create(uint32_t now, VmostPort& port) {
             if (cffAnswered_) {
                 createStep_ = 2;
             } else if (now - createAt_ >= kCreateCffMs) {
-                undoCreate(port, "the cluster did not offer its guidance display (0xCFF)");
+                failCreate(now, "the cluster did not offer its guidance display (0xCFF)");
             }
             break;
         case 2: {
-            const int a = port.shadow(kPacketFblock, 0x06, true);
-            const int b = port.shadow(kPacketFblock, 0x00, true);
+            port.shadow(kPacketFblock, 0x06, true);
+            port.shadow(kPacketFblock, 0x00, true);
+            packetCopies_ = true;
             std::vector<uint8_t> open;
             put16(open, address_);
             open.push_back(kHudFblock);
             open.push_back(kHudInstance);
             put16(open, 0x300);
             open.push_back(0x00);
-            sendTo(port, kHeadUnitAddress, kPacketFblock, kPacketInstance, 0x000, kMostOpStatus, open, 0);
-            ELOG(kTag, "packet connection to the cluster opened (copies of F1/06 %d, F1/00 %d)", a, b);
+            if (sendTo(port, kHeadUnitAddress, kPacketFblock, kPacketInstance, 0x000, kMostOpStatus, open, 0) != 0) {
+                failCreate(now, "the packet connection could not be asked for");
+                return;
+            }
             packetOpen_ = true;
             createAt_ = now;
             createStep_ = 3;
@@ -1884,6 +2017,8 @@ void MostHud::create(uint32_t now, VmostPort& port) {
                 break;
             }
             channel_ = kPacketChannel;
+            createSent_ = true;
+            int failed = 0;
             for (size_t i = 0; i < kHudFields; ++i) {
                 std::vector<uint8_t> d;
                 put16(d, kCreateHandles[i]);
@@ -1894,11 +2029,20 @@ void MostHud::create(uint32_t now, VmostPort& port) {
                     put16(d, static_cast<uint8_t>(*c));
                 }
                 put16(d, 0);
-                createdState_[i] = 0;
-                sendTo(port, address_, kHudFblock, kHudInstance, kHudCreate, kMostOpStartResultAck, d, channel_);
+                const int rc =
+                    sendTo(port, address_, kHudFblock, kHudInstance, kHudCreate, kMostOpStartResultAck, d, channel_);
+                createdState_[i] = rc == 0 ? kObjSent : kObjNone;
+                failed += rc != 0 ? 1 : 0;
             }
+            createSentAt_ = now;
             const int rc = port.flush(address_, kHudFblock, kHudInstance);
-            ELOG(kTag, "creating the guidance fields: six objects sent, flush %s (%d)", rc == 0 ? "OK" : "refused", rc);
+            if (rc != 0 || failed) {
+                if (rc != 0) {
+                    sendFailed("a flush of the packetizer", rc);
+                }
+                failCreate(now, "the objects could not be sent");
+                return;
+            }
             createAt_ = now;
             createStep_ = 4;
             break;
@@ -1906,28 +2050,58 @@ void MostHud::create(uint32_t now, VmostPort& port) {
         case 4: {
             size_t in = 0;
             for (size_t i = 0; i < kHudFields; ++i) {
-                if (createdState_[i] < 0) {
-                    ELOG(kTag, "the cluster refused to create %s", kCreateNames[i]);
-                    undoCreate(port, "an object was refused");
+                if (createdState_[i] == kObjRefused) {
+                    failCreate(now, std::string("the cluster refused to create ") + kCreateNames[i]);
                     return;
                 }
-                in += createdState_[i] > 0 ? 1 : 0;
+                in += createdState_[i] == kObjCreated ? 1 : 0;
             }
             if (in < kHudFields) {
                 if (now - createAt_ >= kCreateAnswerMs) {
-                    undoCreate(port, "the cluster did not answer every creation");
+                    failCreate(now, "the cluster did not answer every creation");
                 }
                 break;
             }
+            addsSent_ = true;
+            int failed = 0;
             for (size_t i = 1; i < kHudFields; ++i) {
                 std::vector<uint8_t> d;
                 put16(d, createdId_[0]);
                 put16(d, createdId_[i]);
-                d.push_back(0x14);
+                d.push_back(kFrameAddKind);
                 put16(d, kCreateContexts[i]);
-                sendTo(port, address_, kHudFblock, kHudInstance, kHudFrameAdd, kMostOpStartResultAck, d, channel_);
+                const int rc =
+                    sendTo(port, address_, kHudFblock, kHudInstance, kHudFrameAdd, kMostOpStartResultAck, d, channel_);
+                addState_[i] = rc == 0 ? kObjSent : kObjNone;
+                failed += rc != 0 ? 1 : 0;
             }
-            port.flush(address_, kHudFblock, kHudInstance);
+            const int rc = port.flush(address_, kHudFblock, kHudInstance);
+            if (rc != 0 || failed) {
+                if (rc != 0) {
+                    sendFailed("a flush of the packetizer", rc);
+                }
+                failCreate(now, "the objects could not be added to the frame");
+                return;
+            }
+            createAt_ = now;
+            createStep_ = 5;
+            break;
+        }
+        case 5: {
+            size_t in = 0;
+            for (size_t i = 1; i < kHudFields; ++i) {
+                if (addState_[i] == kObjRefused) {
+                    failCreate(now, std::string("the cluster refused to add ") + kCreateNames[i] + " to the frame");
+                    return;
+                }
+                in += addState_[i] == kObjCreated ? 1 : 0;
+            }
+            if (in < kHudFields - 1) {
+                if (now - createAt_ >= kCreateAnswerMs) {
+                    failCreate(now, "the cluster did not answer every addition to the frame");
+                }
+                break;
+            }
             createdLayout_ = config_.layout;
             createdLayout_.frame = createdId_[0];
             createdLayout_.street = createdId_[1];
@@ -1935,46 +2109,77 @@ void MostHud::create(uint32_t now, VmostPort& port) {
             createdLayout_.unit = createdId_[3];
             createdLayout_.pictureA = createdId_[4];
             createdLayout_.pictureB = createdId_[5];
-            ELOG(kTag, "guidance fields created: frame %u, street %u, distance %u, unit %u, pictures %u and %u",
-                 createdId_[0], createdId_[1], createdId_[2], createdId_[3], createdId_[4], createdId_[5]);
             fieldsCreated_ = true;
-            createAt_ = now;
-            createStep_ = 5;
+            if (kGuidanceOnlyToCreate) {
+                giveGuidanceBack(port);
+            }
+            if (++createsLogged_ <= kCreatesLogged) {
+                ELOG(kTag,
+                     "no BMW navigation (coding variant %d): guidance fields created on the cluster as the navigation "
+                     "does, frame %u, street %u, distance %u, unit %u, pictures %u and %u; FBlock 52/00 %s",
+                     navigationVariant_, createdId_[0], createdId_[1], createdId_[2], createdId_[3], createdId_[4],
+                     createdId_[5], registered_ ? "kept" : "given back");
+            }
+            visible_ = createdLayout_.pictureB;
+            try6wa();
             break;
         }
-        case 5:
-            if (now - createAt_ >= kCreateAddMs) {
-                visible_ = createdLayout_.pictureB;
-                try6wa();
-            }
-            break;
     }
 }
 
-// Back to how the car was: what was created released, the packet connection closed, the FBlock given back.
-void MostHud::undoCreate(VmostPort& port, const char* why) {
-    if (phase_ == kCreate) {
-        ELOG(kTag, "creating the guidance fields stopped: %s", why);
-        createFailed_ = true;
-        phase_ = kAbsent;
+// A step failed: undone on the following ticks, the 6WA's own fields tried as before (sizesFailed counts a try).
+void MostHud::failCreate(uint32_t now, const std::string& why) {
+    undoCreate("not created: " + why);
+    to6wa();
+    phase_ = kSizes;
+    sizesWaiting_ = false;
+    sizesFailed(now, why);
+}
+
+void MostHud::undoCreate(const std::string& why) {
+    fieldsCreated_ = false;
+    createUndone_ = true;
+    if (!tearing_) {
+        tearing_ = true;
+        tearStep_ = 0;
+        tearAt_ = clock_;
+        tearWhy_ = why;
+        released_ = 0;
     }
+}
+
+bool MostHud::creationAnswersDue() const {
+    for (size_t i = 0; i < kHudFields; ++i) {
+        if (createdState_[i] == kObjSent) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The objects created, released through the packetizer.
+void MostHud::releaseCreated(VmostPort& port) {
     bool any = false;
     for (size_t i = kHudFields; i-- > 0;) {
-        if (createdState_[i] != 1) {
+        if (createdState_[i] != kObjCreated) {
             continue;
         }
         std::vector<uint8_t> d;
         put16(d, createdId_[i]);
-        sendTo(port, address_, kHudFblock, kHudInstance, kHudRelease, kMostOpStartResultAck, d, channel_);
-        createdState_[i] = 0;
+        sendTo(port, address_, kHudFblock, kHudInstance, kHudRelease, kMostOpStartResultAck, d, kPacketChannel);
+        createdState_[i] = kObjNone;
+        ++released_;
         any = true;
     }
-    if (any && channel_ == kPacketChannel) {
-        port.flush(address_, kHudFblock, kHudInstance);
-    }
     if (any) {
-        port.pump(300);
+        const int rc = port.flush(address_, kHudFblock, kHudInstance);
+        if (rc != 0) {
+            sendFailed("a flush of the packetizer", rc);
+        }
     }
+}
+
+void MostHud::closePacket(VmostPort& port) {
     if (packetOpen_) {
         std::vector<uint8_t> close;
         put16(close, address_);
@@ -1983,18 +2188,89 @@ void MostHud::undoCreate(VmostPort& port, const char* why) {
         put16(close, 0x300);
         close.push_back(0x00);
         sendTo(port, kHeadUnitAddress, kPacketFblock, kPacketInstance, 0x001, kMostOpStatus, close, 0);
-        port.pump(200);
-        port.shadow(kPacketFblock, 0x00, false);
-        port.shadow(kPacketFblock, 0x06, false);
         packetOpen_ = false;
     }
+}
+
+// 52/00 given back, and our copy of it taken again while the others are up (the cluster's 0xCFF, onGuidanceMoved).
+void MostHud::giveGuidanceBack(VmostPort& port) {
     if (registered_) {
-        const int rc = port.fblock(kGuidanceFblock, kGuidanceInstance, false);
-        ELOG(kTag, "the navigation's FBlock 52/00 given back (%d)%s", rc, any ? ", created fields released" : "");
+        port.fblock(kGuidanceFblock, kGuidanceInstance, false);
         registered_ = false;
     }
-    fieldsCreated_ = false;
+    if (shadowed_ && !guidanceCopy_ && phase_ != kAbsent) {
+        port.shadow(kGuidanceFblock, kGuidanceInstance, true);
+        guidanceCopy_ = true;
+    }
+}
+
+// The undo, one step per tick, never pumping on the reader's thread: the objects released as their creation answers
+// come (late ones waited for), then the connection closed, then the copies dropped and 52/00 given back.
+void MostHud::teardown(uint32_t now, VmostPort& port) {
+    switch (tearStep_) {
+        case 0:
+            releaseCreated(port);
+            if (creationAnswersDue() && now - createSentAt_ < kCreateAnswerMs) {
+                return;
+            }
+            for (size_t i = 0; i < kHudFields; ++i) {
+                createdState_[i] = kObjNone;  // never answered: nothing to release
+                addState_[i] = kObjNone;
+            }
+            tearAt_ = now;
+            tearStep_ = 1;
+            return;
+        case 1:
+            if (now - tearAt_ < kReleaseMs) {
+                return;
+            }
+            closePacket(port);
+            tearAt_ = now;
+            tearStep_ = 2;
+            return;
+        default:
+            if (now - tearAt_ < kCloseMs) {
+                return;
+            }
+            break;
+    }
+    if (packetCopies_) {
+        port.shadow(kPacketFblock, 0x00, false);
+        port.shadow(kPacketFblock, 0x06, false);
+        packetCopies_ = false;
+    }
+    giveGuidanceBack(port);
     channel_ = 0;
+    tearing_ = false;
+    if (phase_ == kAbsent) {
+        unshadow(port);
+    }
+    if (!shown_ && !unsure_ && !staleMarker_) {
+        mark(false);
+    }
+    if (++createsLogged_ <= kCreatesLogged) {
+        ELOG(kTag, "guidance fields on the cluster %s; %u object(s) released, nothing of ours left on the bus",
+             tearWhy_.c_str(), released_);
+    }
+}
+
+// The service stops: the same at once, the port pumped (only while closing), creation answers still to come waited for.
+void MostHud::teardownNow(VmostPort& port) {
+    if (!tearing_) {
+        undoCreate("removed: the service stops");
+    }
+    for (uint32_t waited = 0; creationAnswersDue() && clock_ - createSentAt_ + waited < kCreateAnswerMs;
+         waited += 100) {
+        port.pump(100);
+    }
+    releaseCreated(port);
+    port.pump(static_cast<int>(kReleaseMs));
+    closePacket(port);
+    port.pump(static_cast<int>(kCloseMs));
+    tearStep_ = 2;
+    tearAt_ = clock_ - kCloseMs;
+    phase_ = kAbsent;  // the copies all dropped
+    teardown(clock_, port);
 }
 
 void MostHud::finish(VmostPort& port) {
@@ -2039,8 +2315,8 @@ void MostHud::finish(VmostPort& port) {
             mark(false);
         }
     }
-    if (registered_ || packetOpen_ || fieldsCreated_) {
-        undoCreate(port, "service stopping");
+    if (registered_ || packetOpen_ || packetCopies_ || fieldsCreated_ || tearing_ || creationAnswersDue()) {
+        teardownNow(port);
     }
     unshadow(port);
 }

@@ -15,12 +15,6 @@ QEMU with the car's libraries).
 
 ### Added
 
-- Turn arrows on the MOST cluster of a car **without the BMW navigation** (opt-in, off by default): with the file
-  `/var/local/data/AA/kombi-create`, the service creates the cluster's guidance fields itself, as the BMW navigation
-  does (FBlock 52/00 registered, the cluster's 0xCFF display offer answered, a frame and five fields created through
-  vmostd's packetizer), then draws on them as on a car with the navigation; everything is released and 52/00 given
-  back when the service stops. Tried in a car: F20 with the 6WA cluster and no navigation (#370).
-
 - [docs/VERSIONING.md](docs/VERSIONING.md): how versions are numbered, tested and released, on a single `main`
   branch with tags; a `release/X.Y` branch only to fix a stable version.
 
