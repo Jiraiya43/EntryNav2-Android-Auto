@@ -1511,6 +1511,59 @@ int main(int argc, char** argv) {
         assert(d.feed(0xE5, 0x01, 0xC20, 0xC, menu, 7, ev, 8) == 1 && ev[0].keycode == aa::AAK_HOME && ev[0].down);
         assert(d.feed(0xE5, 0x03, 0xC10, 0xC, detent, 7, ev, 8) == 0);  // not on the CCS35up instance
     }
+    {  // CCS35up: the G20 answers the first read of C46 with a record that says nothing. No press, no base.
+        aa::CcsDecoder d;
+        aa::CcsEvent ev[8];
+        const uint8_t none[8] = {0xFF, 0xFF, 0xFF, 0x0F, 0x0F, 0x03, 0x03, 0xFF};
+        CHECK(d.feed(0xE5, 0x03, 0xC46, 0xC, none, 8, ev, 8) == 0);
+        const uint8_t first[8] = {0x00, 0x7F, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF};
+        CHECK(d.feed(0xE5, 0x03, 0xC46, 0xC, first, 8, ev, 8) == 0);  // the base; no release, nothing was pressed
+        const uint8_t right[8] = {0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF};
+        CHECK(d.feed(0xE5, 0x03, 0xC46, 0xC, right, 8, ev, 8) == 1 && ev[0].kind == 2 &&
+              ev[0].keycode == aa::AAK_ROTARY_CONTROLLER && ev[0].delta == 1);  // was -32768
+        const uint8_t left[8] = {0x02, 0x7F, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF};
+        CHECK(d.feed(0xE5, 0x03, 0xC46, 0xC, left, 8, ev, 8) == 1 && ev[0].kind == 2 && ev[0].delta == -1);
+        // Pushed and tilted left, then values that say nothing: the record as a whole, then push and tilt alone.
+        const uint8_t held[8] = {0x03, 0x7F, 0xFF, 0x01, 0x0A, 0x00, 0x00, 0xFF};
+        CHECK(d.feed(0xE5, 0x03, 0xC46, 0xC, held, 8, ev, 8) == 2 && ev[0].keycode == aa::AAK_DPAD_LEFT && ev[0].down &&
+              ev[1].keycode == aa::AAK_DPAD_CENTER && ev[1].down);
+        CHECK(d.feed(0xE5, 0x03, 0xC46, 0xC, none, 8, ev, 8) == 0);
+        const uint8_t unknown[8] = {0x04, 0x7F, 0xFF, 0x0F, 0x0F, 0x00, 0x00, 0xFF};
+        CHECK(d.feed(0xE5, 0x03, 0xC46, 0xC, unknown, 8, ev, 8) == 0);
+        const uint8_t released[8] = {0x05, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF};  // the base was kept
+        CHECK(d.feed(0xE5, 0x03, 0xC46, 0xC, released, 8, ev, 8) == 3 && ev[0].kind == 2 && ev[0].delta == 1 &&
+              ev[1].keycode == aa::AAK_DPAD_LEFT && !ev[1].down && ev[2].keycode == aa::AAK_DPAD_CENTER && !ev[2].down);
+        // The reader, Android Auto on screen, as in the car's log: the reply, the first record, one notch.
+        struct Got {
+            static void ev(const aa::CcsEvent& e, void* u) {
+                Got* g = static_cast<Got*>(u);
+                if (g->n < 8) {
+                    g->e[g->n++] = e;
+                }
+            }
+            aa::CcsEvent e[8];
+            int n;
+        } got;
+        memset(&got, 0, sizeof(got));
+        evo::EvoKnob k;
+        k.attachForTest(evo::INPUT_FORWARD, &Got::ev, &got);
+        k.setOwned(true);
+        evo::VmostMsgView v;
+        v.addr = 0x0100;
+        v.fblock = 0xE5;
+        v.inst = 0x03;
+        v.fkt = 0xC46;
+        v.op = 0xC;
+        v.len = 8;
+        v.data = none;
+        k.onMessage(v);
+        CHECK(got.n == 0 && k.protocol() == aa::CcsProtocol::kCcs35up);  // it still tells the protocol
+        v.data = first;
+        k.onMessage(v);
+        v.data = right;
+        k.onMessage(v);
+        CHECK(got.n == 1 && got.e[0].kind == 2 && got.e[0].keycode == aa::AAK_ROTARY_CONTROLLER && got.e[0].delta == 1);
+    }
     {  // Which protocol is read: the older one only on a car whose controller is silent on CCS35up.
         using aa::CcsProtocol;
         CcsProtocol never;

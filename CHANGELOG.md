@@ -92,6 +92,13 @@ QEMU with the car's libraries).
   connection to the car's network is lost; nothing more is read on the car's network
   ([maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding)). Tested on PC.
 
+- Controller (G20 and other cars with the newer controller): the first turn of the knob after the service started
+  reached Android Auto as 32768 notches the other way instead of one, and with Android Auto already on screen the
+  start pressed the knob's centre, released only when the knob was next used. When the service starts, the car
+  first answers that it has no information on the knob yet; that answer was taken for a press and a position.
+  Like iDrive, the service now ignores it, and turns are counted from the knob's first real position: the first
+  notch moves one step. Tested on PC.
+
 ## [1.0.0] - 2026-12-08 · car
 
 First stable version, tried in the reference G20 with a test build of 1.0.0; the files set by hand were taken out

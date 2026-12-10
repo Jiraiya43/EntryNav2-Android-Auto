@@ -7,7 +7,10 @@
 // CCS35up, the G20's controller (instance 0x03, Status op 0xC), as seen on the car:
 //   0xC46 RotaryEncoderState, 8 bytes: [0] message counter, [1..2] BE16 detent position (+1 per clockwise detent,
 //         wraps), [3] centre push (1 pressed, 0 released, no held value), [4] tilt on a 12-step clock (0 centred,
-//         1 up, 4 right, 7 down, 10 left; seen 1, 7, 4, 10 for up, down, right, left), [5..6] 0, [7] 0xff.
+//         1 up, 4 right, 7 down, 10 left; seen 1, 7, 4, 10 for up, down, right, left), [5] position overflow and
+//         [6] acceleration (0 on the car, not used), [7] 0xff. The car answers the first read with a record that
+//         says nothing: ff ff ff 0f 0f 03 03 ff. HmiMain3D drops any record whose counter is 0xFF
+//         (CDevCCS35up::onRotaryEncoderState) and acts on no push above 3 nor tilt above 12 (0x0F: no information).
 //   0xC47 PushButtonsState (7 bytes) and 0xC4F PushButtonsState2 (8 bytes, [7] = 7): the same state, one byte per hard
 //         key, 0 released or 1 pressed (a 1.5 s MEDIA hold stayed 1): the change between messages makes one event.
 //         Bytes in BMW key order on a G controller: 0 MENU, 1 BACK, 2 OPTIONS, 3 COM, 4 MEDIA, 5 NAV, 6 MAP (BACK
@@ -111,14 +114,23 @@ public:
             return 0;
         }
         if (fkt == 0xC46 && n >= 5) {
+            // What says nothing (counter 0xFF: the whole record; push above 3; tilt above 12) is no press, no release
+            // and no position. Read as values, the reply to our first read pressed the centre and made 0xFFFF the
+            // base, and the first turn reached the phone as -32768 detents. The base stays the last real position,
+            // as in iDrive: the first real record sets it. A counted 0xFFFF is a real position: the count wraps.
+            if (d[0] == 0xFF) {
+                return 0;
+            }
             const int position = (d[1] << 8) | d[2];
             if (position_ >= 0 && position != position_) {
                 rotate(steps(position, position_), events);
             }
             position_ = position;
-            setTilt(clockTilt(d[4]), tilt_, events);
+            if (d[4] <= 12) {
+                setTilt(clockTilt(d[4]), tilt_, events);
+            }
             const bool push = d[3] != 0;
-            if (push != push_) {
+            if (d[3] <= 3 && push != push_) {
                 events.add(1, AAK_DPAD_CENTER, push, 0, "PUSH");
                 push_ = push;
             }
@@ -154,7 +166,7 @@ private:
         }
     }
 
-    // CCS35up tilt on the 12-step clock; 0 centred or unknown.
+    // CCS35up tilt on the 12-step clock; 0 centred (above 12, no information: not called).
     static uint32_t clockTilt(unsigned hour) {
         if (hour == 0 || hour > 12) {
             return 0;
