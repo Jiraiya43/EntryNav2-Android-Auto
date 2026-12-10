@@ -24,7 +24,7 @@ struct Message {
 
 class FakePort : public evo::VmostPort {
 public:
-    FakePort() : refuseSends(false), now(0), ackTarget(nullptr), ackSent(0) {}
+    FakePort() : refuseSends(false), refuseFblock(false), now(0), ackTarget(nullptr), ackSent(0) {}
     int send(evo::VmostMsgOut& m) override {
         if (refuseSends) {
             return -1;
@@ -38,6 +38,15 @@ public:
     }
     int shadow(uint8_t fblock, uint8_t inst, bool on) override {
         shadows.push_back((on ? 0x10000 : 0) | (fblock << 8) | inst);
+        return 0;
+    }
+    int fblock(uint8_t fblock, uint8_t inst, bool on) override {
+        fblocks.push_back((on ? 0x10000 : 0) | (fblock << 8) | inst);
+        return refuseFblock ? -1 : 0;
+    }
+    int flush(uint16_t addr, uint8_t fblock, uint8_t inst) override {
+        flushes.push_back(std::make_pair(addr, static_cast<int>((fblock << 8) | inst)));
+        flushedAt.push_back(sent.size());
         return 0;
     }
     void pump(int) override {
@@ -60,7 +69,11 @@ public:
     std::vector<Message> sent;
     std::vector<uint32_t> at;  // when each was sent
     std::vector<int> shadows;
+    std::vector<int> fblocks;                       // FBlocks of our own: 0x10000 | fblock << 8 | inst on, without off
+    std::vector<std::pair<uint16_t, int>> flushes;  // packetizer flushes: address, fblock << 8 | inst
+    std::vector<size_t> flushedAt;                  // how many messages were sent at each flush
     bool refuseSends;
+    bool refuseFblock;
     uint32_t now;
     evo::kombi::MostHud* ackTarget;
     size_t ackSent;
@@ -146,6 +159,16 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
             const Message& m = port.sent[answered++];
             Bytes keep;
             if (m.out.fblock == kRegistryFblock ? car.silent : car.hudSilent) {
+                continue;
+            }
+            if (m.out.fblock != kRegistryFblock && m.out.fblock != kHudFblock) {
+                continue;  // our answers to the cluster (0x52) and the packet connection (F1): nothing comes back here
+            }
+            if (m.out.fblock == kHudFblock && m.out.fkt == 0x200 && m.data.size() >= 2) {
+                // CreateInstance: the cluster gives the IDs of the 6WA's own fields, by the sender handle
+                const uint8_t handle = m.data[1];
+                keep = Bytes({m.data[0], handle, 0x00, static_cast<uint8_t>(handle == 0x00 ? 1 : handle)});
+                hud.onMessage(answer(kHudFblock, 0x200, kMostOpResultAck, keep));
                 continue;
             }
             if (m.out.fblock == kRegistryFblock) {

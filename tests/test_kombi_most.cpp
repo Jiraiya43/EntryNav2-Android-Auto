@@ -288,7 +288,7 @@ size_t countFkt(const FakePort& port, uint16_t fkt, size_t from = 0) {
 
 struct Place {
     char dir[64];
-    std::string marker, off, layout, navigation;
+    std::string marker, off, layout, navigation, create;
     Place() {
         snprintf(dir, sizeof(dir), "/tmp/kombi-most-XXXXXX");
         CHECK(mkdtemp(dir));
@@ -296,6 +296,7 @@ struct Place {
         off = std::string(dir) + "/kombi-off";
         layout = std::string(dir) + "/kombi-most-layout";
         navigation = std::string(dir) + "/navigation";  // none: the coding not known, as before
+        create = std::string(dir) + "/kombi-create";    // none: the fields are never created here
     }
     ~Place() {
         unlink(marker.c_str());
@@ -303,6 +304,7 @@ struct Place {
         unlink(layout.c_str());
         unlink((layout + ".new").c_str());
         unlink(navigation.c_str());
+        unlink(create.c_str());
         unlink((std::string(dir) + "/log").c_str());
         rmdir(dir);
     }
@@ -312,6 +314,7 @@ struct Place {
         c.offFile = off;
         c.layoutFile = layout;
         c.navigationFile = navigation;
+        c.createFile = create;
         c.clusterAddress = "160.48.199.96";  // never a neighbour of the PC
         c.ethernetFirstS = ethernetFirstS;
         c.guide.graceS = 0;
@@ -1349,6 +1352,110 @@ void unusableFields() {
 
 }  // namespace
 
+size_t countSent(const FakePort& port, uint8_t fblock, uint16_t fkt, size_t from = 0) {
+    size_t n = 0;
+    for (size_t i = from; i < port.sent.size(); ++i) {
+        n += port.sent[i].out.fblock == fblock && port.sent[i].out.fkt == fkt ? 1 : 0;
+    }
+    return n;
+}
+
+// A car without the BMW navigation, the opt-in file present: the fields are created as the navigation does (#370).
+void createsFields() {
+    const Bytes offer({0x01, 0x00, 0xa0, 0x00, 0xe2, 0x02});  // the F20's 0xCFF StartResult
+    {
+        Place place;
+        place.touch(place.create);
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 1000;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 300);
+        CHECK(hud.phase() == MostHud::kCreate);
+        CHECK(port.fblocks.size() == 1 && port.fblocks[0] == (0x10000 | 0x5200));  // 52/00 registered
+        CHECK(countSent(port, kHudFblock, 0x200) == 0);  // nothing created before the cluster offers its display
+        hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, offer));
+        run(hud, port, car, now, 3000);
+        // The offer taken: Result [00] back to the cluster's 52/00.
+        size_t taken = 0;
+        for (size_t i = 0; i < port.sent.size(); ++i) {
+            const Message& m = port.sent[i];
+            if (m.out.fblock == kGuidanceFblock && m.out.fkt == kGuidanceMovedFkt) {
+                CHECK(m.out.op == kMostOpStatus && m.data == Bytes({0x00}) && m.out.addr == 0x0101);
+                ++taken;
+            }
+        }
+        CHECK(taken == 1);
+        // The packet connection opened to the head unit's F1/05, then six objects created on channel 2.
+        CHECK(countSent(port, 0xF1, 0x000) == 1);
+        for (size_t i = 0; i < port.sent.size(); ++i) {
+            if (port.sent[i].out.fblock == 0xF1) {
+                CHECK(port.sent[i].out.addr == 0x0100 && port.sent[i].out.inst == 0x05 &&
+                      port.sent[i].data == Bytes({0x01, 0x01, 0x82, 0x00, 0x03, 0x00, 0x00}));
+            }
+        }
+        CHECK(countSent(port, kHudFblock, 0x200) == 6 && countSent(port, kHudFblock, 0x22B) == 5);
+        const Bytes topFrame({0x01, 0x00, 0x08, 0x00, 0x00, 0x00, 'T', 0x00, 'o', 0x00, 'p', 0x00,
+                              'F',  0x00, 'r',  0x00, 'a',  0x00, 'm', 0x00, 'e', 0x00, 0x00});
+        bool frameSeen = false;
+        for (size_t i = 0; i < port.sent.size(); ++i) {
+            const Message& m = port.sent[i];
+            if (m.out.fblock == kHudFblock && m.out.fkt == 0x200) {
+                CHECK(m.out.channel == 2 && m.out.op == kMostOpStartResultAck);
+                frameSeen |= m.data == topFrame;
+            }
+            if (m.out.fblock == kHudFblock && m.out.fkt == 0x22B) {
+                CHECK(m.data.size() == 7 && m.data[0] == 0x00 && m.data[1] == 0x01 && m.data[4] == 0x14);
+            }
+        }
+        CHECK(frameSeen);
+        // Then drawn as on a car with the navigation, every call through the packetizer, each flushed.
+        CHECK(hud.phase() == MostHud::kReady && hud.showing());
+        CHECK(countFkt(port, kHudSize) == 6 && countFkt(port, kHudSwap) == 1);
+        for (size_t i = 0; i < port.sent.size(); ++i) {
+            if (port.sent[i].out.fblock == kHudFblock) {
+                CHECK(port.sent[i].out.channel == 2);
+            }
+        }
+        CHECK(port.flushes.size() >= countFkt(port, kHudSize) + 2);
+        for (size_t i = 0; i < port.flushes.size(); ++i) {
+            CHECK(port.flushes[i].first == 0x0101 && port.flushes[i].second == 0x8200);
+        }
+        // Stopping: cleared, the six released, the connection closed, 52/00 given back.
+        hud.finish(port);
+        CHECK(countSent(port, kHudFblock, 0x203) == 6 && countSent(port, 0xF1, 0x001) == 1);
+        CHECK(port.fblocks.size() == 2 && port.fblocks[1] == 0x5200 && !place.marked());
+    }
+    {
+        // The cluster never offers its display: 52/00 given back after 5 s, nothing created, not tried again.
+        Place place;
+        place.touch(place.create);
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 1000;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 7000);
+        CHECK(hud.phase() == MostHud::kAbsent);
+        CHECK(port.fblocks.size() == 2 && port.fblocks[1] == 0x5200);
+        CHECK(countSent(port, kHudFblock, 0x200) == 0 && countSent(port, 0xF1, 0x000) == 0);
+        hud.finish(port);
+        CHECK(port.fblocks.size() == 2);
+    }
+    {
+        // Without the file: the 6WA's own fields only, as before; no FBlock of our own.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 1000;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 2000);
+        CHECK(hud.phase() == MostHud::kReady && port.fblocks.empty() && port.flushes.empty());
+    }
+}
+
 int main() {
     registryAndSizes();
     calls();
@@ -1376,10 +1483,12 @@ int main() {
     learnedWithoutTheirSizes();
     sixWaStaysSixWa();
     unusableFields();
+    createsFields();
     printf(
         "PASS kombi most: registry, sizes, calls, pictures, views, presenter, neighbours, drawing and clearing, "
         "pacing, Ethernet and BMW navigation first, cold cluster, late answers, silent cluster, head-up display, "
         "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields deduced from "
-        "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation\n");
+        "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation, "
+        "fields created without BMW navigation\n");
     return 0;
 }

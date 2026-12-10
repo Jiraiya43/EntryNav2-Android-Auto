@@ -685,6 +685,14 @@ int EvoKnob::shadow(uint8_t fblock, uint8_t inst, bool on) {
     return on ? vmost_.shadowRegister(fblock, inst) : vmost_.shadowDeregister(fblock, inst);
 }
 
+int EvoKnob::fblock(uint8_t fblock, uint8_t inst, bool on) {
+    return on ? vmost_.fblockRegister(fblock, inst) : vmost_.fblockDeregister(fblock, inst);
+}
+
+int EvoKnob::flush(uint16_t addr, uint8_t fblock, uint8_t inst) {
+    return vmost_.packetizerFlush(addr, fblock, inst, 0x300);
+}
+
 // The other inputs iDrive skips with (kMflOtherFkts on the wheel, kSkipButtonFkt on the centre console): one read
 // (Get) each, only to open vmostd's filter for their statuses, which logWheel shows; on the copies taken above.
 void EvoKnob::readOtherSkipInputs() {

@@ -36,7 +36,13 @@
 // and the F56 and the F20 above have none. As read in the head unit's software, the BMW navigation's cluster adapter
 // answers the cluster's KombiResolutionChange (FBlock 0x52, function 0xCFF) and only then sets its frames up on the
 // cluster (0x200, with handles of its own: the 6WA's 1 to 6 are very likely those). On such a car, the log says so
-// once the six reads failed for good.
+// once the six reads failed for good. With the opt-in file (MostHudConfig::createFile), the service does it itself
+// (create(), tried on an F20 with the 6WA cluster, #370): it registers 52/00, answers the cluster's 0xCFF offer with
+// Result [00], opens the packet connection (head unit F1/05, function 0x000), creates TopFrame, ComingStreet,
+// Distance, Unit, 1.GuidingIcon and 2.GuidingIcon (0x200 on channel 2, flushed as 0x300), adds them to the frame
+// (0x22B) and reads their sizes; from then on every call goes through the packetizer. On stopping, the objects are
+// released (0x203), the connection closed (function 0x001) and 52/00 given back. While 52/00 is ours, the head unit's
+// own services ask it for GPS data (0x440, 0xC17), left unanswered: nothing made up reaches the clock or telematics.
 //
 // Seen on F-series cars (F20/F30 with the 6WA cluster): for minutes after a cold iDrive
 // start the cluster answers every call, but 1.1 to 7.5 s late. So a call waits 10 s for its answer, and one that came
@@ -175,6 +181,7 @@ struct MostHudConfig {
     std::string layoutFile;      // the cluster's address, and a layout an earlier version may have kept
     std::string clusterAddress;  // the Ethernet KOMBI, looked for in the neighbour table
     std::string navigationFile;  // the car's navigation coding variant (nav_coding.hpp); missing: not known
+    std::string createFile;      // present: the fields are created here, as the BMW navigation does (opt-in)
     double ethernetFirstS;       // the guidance wants a picture this long before the MOST registry is asked
     GuideSettings guide;
     HudLayout layout;
@@ -183,7 +190,7 @@ struct MostHudConfig {
 
 class MostHud : public VmostPeer {
 public:
-    enum Phase { kIdle, kLookup, kSizes, kReady, kAbsent, kStopped };
+    enum Phase { kIdle, kLookup, kCreate, kSizes, kReady, kAbsent, kStopped };
 
     explicit MostHud(const MostHudConfig& config = MostHudConfig());
     ~MostHud();
@@ -264,6 +271,11 @@ private:
     void learn(uint32_t now, bool closing = false);
     void try6wa();
     void tryLearned();
+    // Creating the fields, on a car whose cluster has none (no BMW navigation): see kombi_most.cpp, create().
+    void create(uint32_t now, VmostPort& port);
+    void sendTo(VmostPort& port, uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt, uint32_t op,
+                const std::vector<uint8_t>& data, uint32_t channel);
+    void undoCreate(VmostPort& port, const char* why);
 
     const MostHudConfig config_;
 
@@ -339,6 +351,16 @@ private:
     HudView shownView_;
     uint16_t visible_;
     unsigned drawn_;
+    // Created fields
+    int createStep_;
+    uint32_t createAt_;
+    bool registered_, packetOpen_, cffPending_, cffAnswered_, fieldsCreated_, createFailed_;
+    uint16_t cffAddr_;
+    uint8_t cffInst_;
+    uint32_t channel_;  // 0: calls go out one by one; 2: through the packetizer, flushed after each
+    uint16_t createdId_[kHudFields];
+    int createdState_[kHudFields];  // 0 waiting, 1 created, -1 refused
+    HudLayout createdLayout_;
 };
 
 }  // namespace kombi
