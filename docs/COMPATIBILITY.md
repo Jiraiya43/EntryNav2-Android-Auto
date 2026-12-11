@@ -229,14 +229,19 @@ the 6WA cluster, another tester sees Google Maps guidance with 0.13.0-rc.10 ([#1
   ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). In the head unit's software, the BMW
   navigation sets the cluster's guidance fields up itself, after an exchange with the cluster.
 - On a car coded without the BMW navigation (an unknown coding counts as a car with it), whose MOST registry has no
-  navigation (`0x52/00`) and whose six size reads fail, the service sets the fields up as the navigation does: it
+  navigation (`0x52`, any instance) and whose six size reads fail, the service sets the fields up as the navigation does: it
   registers `0x52/00`, answers the cluster's offer (`0xCFF`), opens the packet connection (function block `0xF1`
   instance 5 of the head unit), creates `TopFrame`, `ComingStreet`, `Distance`, `Unit`, `1.GuidingIcon` and
-  `2.GuidingIcon` (`0x200`), adds them to the frame (`0x22B`), gives `0x52/00` back at once and draws on them. Tried
-  on an F20 with the 6WA cluster: the arrow showed
-  ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). A step that fails, or objects whose sizes
-  do not fit, undo it all; it is tried once per Android Auto session. When Android Auto stops, the objects are
-  released, the connection closed and `0x52/00` given back: so far seen on a PC only, not in a car.
+  `2.GuidingIcon` (`0x200`), adds them to the frame (`0x22B`) and draws on them, keeping `0x52/00` registered
+  meanwhile: given back right after the creation, the cluster kept the objects but showed nothing on them. Tried on an
+  F20 with the 6WA cluster: the arrow and the street showed, the street changed with a new destination, nothing of
+  the cluster's or iDrive's own came up ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370),
+  [#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)). A step that fails, objects whose sizes do not
+  fit, or a drawing call refused later undo it all; the next Android Auto session tries again. When Android Auto
+  stops, the objects are released, the connection closed and `0x52/00` given back: seen on the F20 over three stop and
+  start rounds. Its cluster takes the releases but keeps the objects, so the next start finds them and uses them
+  again (`0x52/00` registered, nothing created). Not tried yet: a drive with several turns (every arrow seen so far
+  was the same, the car parked).
 - The `kombi-off` file also turns these arrows off.
 
 The service log's `[KombiMost]` lines say what happened: MOST registry, field sizes (read, late, refused), first

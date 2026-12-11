@@ -1421,15 +1421,16 @@ void createsAndDraws() {
     CHECK(hud.phase() == MostHud::kSizes && c.port.fblocks.empty());  // the 6WA's own sizes first
     run(hud, c.port, c.car, c.now, 6000);
     CHECK(hud.phase() == MostHud::kReady && hud.showing());
-    // 52/00 registered, then given back once the five were in the frame; the offer taken once.
-    CHECK(c.port.fblocks.size() == 2 && c.port.fblocks[0] == (0x10000 | 0x5200) && c.port.fblocks[1] == 0x5200);
+    // 52/00 registered and kept while the fields are used (the cluster shows nothing on them without it); the offer
+    // taken once.
+    CHECK(c.port.fblocks.size() == 1 && c.port.fblocks[0] == (0x10000 | 0x5200));
     CHECK(offersTaken(c.port) == 1);
     // The packet connection opened to the head unit's F1/05, the copies of F1/06 and F1/00 taken.
     CHECK(countSent(c.port, 0xF1, 0x000) == 1 && countSent(c.port, 0xF1, 0x001) == 0);
     const Message& open = c.port.sent[firstSent(c.port, 0xF1, 0x000)];
     CHECK(open.out.addr == 0x0100 && open.out.inst == 0x05 && open.out.channel == 0 &&
           open.data == Bytes({0x01, 0x01, 0x82, 0x00, 0x03, 0x00, 0x00}));
-    CHECK(shadowOn(c.port, 0xF1) && shadowOn(c.port, kGuidanceFblock));  // our 52/00 copy back once it was given back
+    CHECK(shadowOn(c.port, 0xF1) && !shadowOn(c.port, kGuidanceFblock));  // no copy of our own 52/00
     // Six objects, on channel 2, flushed as one: no flush between the first and the last, one right after.
     const size_t first = firstSent(c.port, kHudFblock, 0x200), last = lastSent(c.port, kHudFblock, 0x200);
     CHECK(countSent(c.port, kHudFblock, 0x200) == 6 && last - first == 5);
@@ -1460,7 +1461,7 @@ void createsAndDraws() {
     for (size_t i = 0; i < c.port.flushes.size(); ++i) {
         CHECK(c.port.flushes[i].first == 0x0101 && c.port.flushes[i].second == 0x8200);
     }
-    // Stopping: cleared, the six released, the connection closed, the copies dropped; 52/00 already given back.
+    // Stopping: cleared, the six released, the connection closed, the copies dropped, 52/00 given back.
     hud.finish(c.port);
     CHECK(countSent(c.port, kHudFblock, 0x203) == 6 && countSent(c.port, 0xF1, 0x001) == 1);
     CHECK(firstSent(c.port, 0xF1, 0x001) > lastSent(c.port, kHudFblock, 0x203));
@@ -1528,7 +1529,7 @@ void createFailures() {
         c.car.offer = true;
         tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
         run(hud, c.port, c.car, c.now, 20000);
-        CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 4);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 3);
         hud.finish(c.port);
     }
     {
@@ -1665,8 +1666,94 @@ void createdFieldsTurnedOff() {
     CHECK(c.port.sent.size() == before && c.port.fblocks.size() == 2);
 }
 
+// Fields an earlier run left on the cluster (their release not taken): read fine on a car without the navigation, so
+// 52/00 is registered for them and nothing is created; they are released at the stop.
+void adoptsLeftFields() {
+    NoNavigation c;
+    c.car.objects = true;
+    Capture log(std::string(c.place.dir) + "/log");
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 6000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing());
+    CHECK(c.port.fblocks.size() == 1 && c.port.fblocks[0] == (0x10000 | 0x5200) && offersTaken(c.port) == 1);
+    CHECK(countSent(c.port, kHudFblock, 0x200) == 0 && countSent(c.port, kHudFblock, 0x22B) == 0);
+    CHECK(countSent(c.port, 0xF1, 0x000) == 1 && shadowOn(c.port, 0xF1) && !shadowOn(c.port, kGuidanceFblock));
+    hud.finish(c.port);
+    CHECK(countSent(c.port, kHudFblock, 0x203) == 6 && countSent(c.port, 0xF1, 0x001) == 1);
+    CHECK(c.port.fblocks.size() == 2 && c.port.fblocks[1] == 0x5200 && !shadowOn(c.port, 0xF1));
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "guidance fields left on the cluster by an earlier run") == 1);
+    CHECK(occurrences(text, "removed: the service stops; 6 object(s) released (") == 1);
+}
+
+// The stop never waits long for a silent cluster: 52/00 given back before anything is waited for, the creation
+// answers waited for 2 s at most (the supervisor kills the service 10 s after SIGTERM).
+void stopsQuicklyOnSilentCluster() {
+    NoNavigation c;
+    c.car.createSilent = true;
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    runUntil(hud, c.port, c.car, c.now, MostHud::kCreate, 15000);
+    while (countSent(c.port, kHudFblock, 0x200) < 6) {
+        run(hud, c.port, c.car, c.now, 5);
+    }
+    int pumped = 0;
+    size_t fblocksAtFirstPump = 0;
+    c.port.onPump = [&pumped, &fblocksAtFirstPump, &c](int ms) {
+        if (pumped == 0) {
+            fblocksAtFirstPump = c.port.fblocks.size();
+        }
+        pumped += ms;
+    };
+    hud.finish(c.port);
+    CHECK(fblocksAtFirstPump == 2 && c.port.fblocks[1] == 0x5200);
+    CHECK(pumped <= 2000 + 300 + 200 && pumped >= 2000);
+    CHECK(countSent(c.port, 0xF1, 0x001) == 1 && !shadowOn(c.port, 0xF1) && !shadowOn(c.port, kGuidanceFblock));
+}
+
+// A call refused on fields we created (the cluster restarted, say): undone, and the next session creates them again.
+void createdFieldsLost() {
+    NoNavigation c;
+    Capture log(std::string(c.place.dir) + "/log");
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 15000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && countSent(c.port, kHudFblock, 0x200) == 6);
+    c.car.refuseFkt = kHudSwap;
+    tell(hud, 2, "Rue B", 900, "900", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 10000);
+    CHECK(hud.phase() == MostHud::kAbsent && countSent(c.port, kHudFblock, 0x203) == 6);
+    CHECK(c.port.fblocks.size() == 2 && !shadowOn(c.port, 0xF1));
+    c.car.refuseFkt = 0;
+    hud.onSessionEnded();
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 20000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && countSent(c.port, kHudFblock, 0x200) == 12);
+    hud.finish(c.port);
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "removed: the cluster refused a call") == 1);
+}
+
+// kombi-off while a picture is being drawn: nothing counts as shown afterwards.
+void turnedOffWhileDrawing() {
+    NoNavigation c;
+    c.car.answerDelayMs = 2000;
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 14000);
+    c.place.touch(c.place.off);
+    run(hud, c.port, c.car, c.now, 6000);
+    CHECK(hud.phase() == MostHud::kAbsent && !hud.showing());
+    hud.finish(c.port);
+}
+
 void createsFields() {
     createsAndDraws();
+    adoptsLeftFields();
+    stopsQuicklyOnSilentCluster();
+    createdFieldsLost();
+    turnedOffWhileDrawing();
     createsOnlyWithoutNavigation();
     createFailures();
     createsAfterKeptLayout();

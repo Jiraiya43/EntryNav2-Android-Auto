@@ -37,18 +37,23 @@
 // and the F56 and the F20 above have none. As read in the head unit's software, the BMW navigation's cluster adapter
 // registers FBlock 0x52/00, answers the cluster's StartResult on function 0xCFF and only then creates its objects on
 // the cluster (0x200, with handles of its own; the 6WA's 1 to 6 are very likely those). So, on a car coded without the
-// navigation (an unknown coding counts as one with it), whose registry has no 0x52 entry and whose 6WA size reads
-// failed, the service does the same (create(), tried on an F20 with the 6WA cluster, #370): it registers 52/00 (our
-// copy of it dropped), answers the cluster's 0xCFF offer (from the cluster's address, instance 0) with Result [00],
-// opens the packet connection (head unit F1/05, function 0x000, copies of F1/06 and F1/00 taken), creates TopFrame,
-// ComingStreet, Distance, Unit, 1.GuidingIcon and 2.GuidingIcon (0x200 on channel 2, flushed as one 0x300), adds the
-// five to the frame (0x22B, each answer matched, a refusal a failure), gives 52/00 back at once (the head unit's own
-// services poll it, 0x440 and 0xC17, left unanswered: nothing made up reaches the clock or telematics), and reads the
-// sizes of the objects it was given; from then on every call goes through the packetizer. Any failure, or those sizes
-// unusable, undoes it on the following ticks (no pump during the run): the objects released (0x203, late creation
-// answers waited for, those that still come released too), the packet connection closed (function 0x001), the copies
-// dropped, 52/00 given back; the 6WA's own fields are then tried as before. One attempt per Android Auto session; the
-// service's stop (finish()) undoes it too, waiting for creation answers still to come.
+// navigation (an unknown coding counts as one with it), whose registry has no 0x52 entry (any instance) and whose 6WA
+// size reads failed, the service does the same (create(), tried on an F20 with the 6WA cluster, #370): it registers
+// 52/00 (our copy of it dropped), answers the cluster's 0xCFF offer (from the cluster's address, instance 0) with
+// Result [00], opens the packet connection (head unit F1/05, function 0x000, copies of F1/06 and F1/00 taken), creates
+// TopFrame, ComingStreet, Distance, Unit, 1.GuidingIcon and 2.GuidingIcon (0x200 on channel 2, flushed as one 0x300),
+// adds the five to the frame (0x22B, each answer matched, a refusal a failure), and reads the sizes of the objects it
+// was given; from then on every call goes through the packetizer. 52/00 stays registered while they are drawn on: given
+// back right after the creation, the F20's cluster kept the objects but showed nothing on them (#381). Meanwhile the
+// head unit's own services poll it (0x440, 0xC17), left unanswered: nothing made up reaches the clock or telematics.
+// Any failure, those sizes unusable, or a drawing call refused later (the cluster may have lost them), undoes it on the
+// following ticks (no pump during the run): the objects released (0x203, late creation answers waited for, those that
+// still come released too), the packet connection closed (function 0x001), the copies dropped, 52/00 given back; the
+// 6WA's own fields are then tried as before, and the next Android Auto session looks again. The service's stop
+// (finish()) undoes it too: 52/00 given back first, creation answers still to come waited for 2 s at most. The F20's
+// cluster takes the releases (ResultAck) but keeps the objects: at the next start their sizes read fine on a car that
+// cannot have them. Those are taken as ours (mayAdopt()): 52/00 registered, the offer answered, the packet connection
+// opened, nothing created, released again at the stop. Seen on the F20 over three stop and start rounds.
 //
 // Seen on F-series cars (F20/F30 with the 6WA cluster): for minutes after a cold iDrive
 // start the cluster answers every call, but 1.1 to 7.5 s late. So a call waits 10 s for its answer, and one that came
@@ -280,7 +285,8 @@ private:
     void to6wa();  // the 6WA's own fields, not asked yet
     // Creating the fields, on a car whose cluster has none (no BMW navigation): see kombi_most.cpp, create().
     bool mayCreate() const;
-    void startCreate(uint32_t now);
+    void startCreate(uint32_t now, bool adopt = false);
+    bool mayAdopt() const;
     void create(uint32_t now, VmostPort& port);
     void failCreate(uint32_t now, const std::string& why);
     void undoCreate(const std::string& why);  // done by teardown() on the following ticks
@@ -385,7 +391,10 @@ private:
     int tearStep_;
     uint32_t tearAt_;
     std::string tearWhy_;
-    unsigned released_;           // objects released by the undo under way
+    unsigned released_;                      // objects released by the undo under way
+    unsigned releasesOk_, releasesRefused_;  // their answers
+    bool adopting_;        // fields an earlier run left on the cluster: 52/00 registered for them, nothing created
+    bool retryAfterUndo_;  // a session started during an undo
     bool createSent_, addsSent_;  // ever this run: their late answers are ours
     uint32_t channel_;            // 0: calls go out one by one; 2: through the packetizer, flushed after each
     uint16_t createdId_[kHudFields];
