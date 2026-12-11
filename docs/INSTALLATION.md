@@ -135,11 +135,15 @@ it plays CarPlay's, instead of over Bluetooth. The sound then travels uncompress
 
 On an F series coded without BMW's factory navigation, whose MOST cluster has no guidance fields, the service creates
 them on the cluster while Android Auto guides, as the navigation would: it registers the navigation's MOST function
-block `0x52/00` for a few seconds (the head unit's own services poll it meanwhile, unanswered), opens a packet
-connection from the head unit to the cluster, creates six objects there (a frame, three texts, two pictures) and adds
-them to the frame. All of it is released when Android Auto stops, or as soon as a step fails. Tried on an F20 with the
-6WA cluster ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)); the release when Android Auto
-stops has been tried on a PC only. The `kombi-off` file turns it off with the rest of the cluster guidance
+block `0x52/00` while Android Auto runs (the cluster shows nothing on the fields without it; the head unit's own
+services poll it meanwhile, unanswered), opens a packet connection from the head unit to the cluster, creates six
+objects there (a frame, three texts, two pictures) and adds them to the frame. When Android Auto stops, or as soon as a
+step fails, the objects are released, the connection closed and `0x52/00` given back. The F20's cluster keeps the
+objects even so: the next start finds them and uses them again rather than creating more. Tried on an F20 with the
+6WA cluster, with three stop and start rounds
+([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370),
+[#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)). After a cold iDrive start the first arrow can
+take up to about 35 s (the cluster's offer, then its answers, come late). The `kombi-off` file turns it off with the rest of the cluster guidance
 ([maintenance](MAINTENANCE.md)).
 
 ## Updating
