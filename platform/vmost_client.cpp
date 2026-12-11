@@ -80,6 +80,9 @@ VmostClient::VmostClient()
       processMessages_(nullptr),
       disconnect_(nullptr),
       send_(nullptr),
+      register_(nullptr),
+      deregister_(nullptr),
+      flush_(nullptr),
       libraryConnected_(nullptr),
       open_(false),
       skipNoted_(false),
@@ -107,6 +110,9 @@ VmostClient::Load VmostClient::load() {
         unload();
         return kNoSymbols;
     }
+    resolve(lib_, "vmostFblockRegister", register_);
+    resolve(lib_, "vmostFblockDeregister", deregister_);
+    resolve(lib_, "vmostMostPacketizerFlush", flush_);
     // A data symbol: the library's own state, read only. Without it, linked() follows our calls alone.
     libraryConnected_ = static_cast<const volatile int*>(dlsym(lib_, kVmostConnectedSymbol));
     open_ = false;
@@ -126,6 +132,9 @@ void VmostClient::unload() {
     processMessages_ = nullptr;
     disconnect_ = nullptr;
     send_ = nullptr;
+    register_ = nullptr;
+    deregister_ = nullptr;
+    flush_ = nullptr;
     libraryConnected_ = nullptr;
     open_ = false;
 }
@@ -177,6 +186,27 @@ int VmostClient::processMessages() {
 
 int VmostClient::send(void* msg) {
     return send_(msg);
+}
+
+int VmostClient::fblockRegister(uint8_t fblock, uint8_t inst) {
+    if (!register_) {
+        return -1;
+    }
+    return usable("vmostFblockRegister") ? register_(fblock, inst) : static_cast<int>(kNotConnected);
+}
+
+int VmostClient::fblockDeregister(uint8_t fblock, uint8_t inst) {
+    if (!deregister_) {
+        return -1;
+    }
+    return usable("vmostFblockDeregister") ? deregister_(fblock, inst) : static_cast<int>(kNotConnected);
+}
+
+int VmostClient::packetizerFlush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) {
+    if (!flush_) {
+        return -1;
+    }
+    return linked() ? flush_(addr, fblock, inst, fkt, 0) : static_cast<int>(kNotConnected);
 }
 
 int VmostClient::disconnect() {
