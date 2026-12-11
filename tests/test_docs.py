@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGLISH = ROOT / "docs/INSTALLATION.md"
 CODE = re.compile(r"^```.*?^```|`[^`\n]*`", re.M | re.S)  # code blocks and spans: their * are not italics
 ITALIC = re.compile(r"(?<![*\w])\*([^*\n]+)\*(?![*\w])")
-# Names in italics that are not menu rows: iDrive's own menus and buttons.
-IDRIVE_NAMES = {"Media", "Android Auto"}
+# Names in italics that are not menu rows: iDrive's own menus, buttons and Bluetooth settings.
+IDRIVE_NAMES = {"Media", "Android Auto", "Apps"}
 
 
 def english_texts():
