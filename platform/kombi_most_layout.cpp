@@ -550,7 +550,9 @@ std::string HudObserver::describe() const {
 
 // ---- the file ----
 
-KeptLayout::KeptLayout() : cluster(0), hasLayout(false) {}
+KeptLayout::KeptLayout() : cluster(0), hasLayout(false), hasCreated(false) {
+    memset(created, 0, sizeof(created));
+}
 
 LearnedLayout mergeLearned(const KeptLayout& kept, const LearnedLayout& fresh) {
     if (!kept.hasLayout) {
@@ -578,9 +580,9 @@ LearnedLayout mergeLearned(const KeptLayout& kept, const LearnedLayout& fresh) {
 
 bool parseKeptLayout(const std::string& text, KeptLayout& out) {
     KeptLayout k;
-    const char* const keys[] = {"cluster", "frame", "street", "distance", "unit", "pictures", "picture"};
+    const char* const keys[] = {"cluster", "frame", "street", "distance", "unit", "pictures", "picture", "created"};
     const size_t kKeys = sizeof(keys) / sizeof(keys[0]);
-    bool seen[kKeys] = {false, false, false, false, false, false, false};
+    bool seen[kKeys] = {false, false, false, false, false, false, false, false};
     HudLayout l;
     l.frame = l.street = l.distance = l.unit = l.pictureA = l.pictureB = 0;
     size_t pos = 0;
@@ -633,10 +635,31 @@ bool parseKeptLayout(const std::string& text, KeptLayout& out) {
                      parseHandle(value.substr(comma + 1), l.pictureB);
                 break;
             }
-            default: {
+            case 6: {
                 const size_t x = value.find('x');
                 ok = x != std::string::npos && parseSide(value.substr(0, x), k.learned.picture.w) &&
                      parseSide(value.substr(x + 1), k.learned.picture.h);
+                break;
+            }
+            default: {
+                size_t start = 0;
+                for (int i = 0; i < 6 && ok; ++i) {
+                    const size_t comma = value.find(',', start);
+                    if (i < 5 ? comma == std::string::npos : comma != std::string::npos) {
+                        ok = false;
+                        break;
+                    }
+                    const std::string part = i < 5 ? value.substr(start, comma - start) : value.substr(start);
+                    ok = parseHandle(part, k.created[i]);
+                    start = comma + 1;
+                }
+                for (int i = 0; i < 6 && ok; ++i) {
+                    for (int j = i + 1; j < 6; ++j) {
+                        if (k.created[i] == k.created[j]) {
+                            ok = false;
+                        }
+                    }
+                }
                 break;
             }
         }
@@ -648,10 +671,11 @@ bool parseKeptLayout(const std::string& text, KeptLayout& out) {
     if (layoutKeys && (!seen[5] || !distinct(l))) {
         return false;  // a layout without its pictures, or a handle named twice
     }
-    if (!layoutKeys && !seen[0]) {
+    if (!layoutKeys && !seen[0] && !seen[7]) {
         return false;  // nothing in it
     }
     k.hasLayout = layoutKeys;
+    k.hasCreated = seen[7];
     l.frameFirst = false;
     k.learned.layout = l;
     out = k;
@@ -677,6 +701,13 @@ std::string keptLayoutText(const KeptLayout& kept) {
         if (known(kept.learned.picture)) {
             appendf(out, "picture=%ux%u\n", kept.learned.picture.w, kept.learned.picture.h);
         }
+    }
+    if (kept.hasCreated) {
+        out += "created=";
+        for (int i = 0; i < 6; ++i) {
+            appendf(out, i ? ",0x%02x" : "0x%02x", kept.created[i]);
+        }
+        out += '\n';
     }
     return out;
 }

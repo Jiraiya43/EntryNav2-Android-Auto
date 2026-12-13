@@ -129,6 +129,7 @@ struct Car {
     uint32_t createDelayMs;  // CreateInstance answered this late
     bool refuseAdd;          // FrameAddItem refused
     bool objects;            // objects were created
+    bool keepObjects;        // like the F20: 0x203 returns ResultAck yet the objects stay
     size_t fblocksSeen;
     std::vector<uint32_t> offersAt;
     Car()
@@ -153,6 +154,7 @@ struct Car {
           createDelayMs(0),
           refuseAdd(false),
           objects(false),
+          keepObjects(false),
           fblocksSeen(0) {}
     static Car withoutNavigation() {
         Car c;
@@ -244,7 +246,7 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
             if (m.out.fblock == kHudFblock && (m.out.fkt == 0x22B || m.out.fkt == 0x203)) {
                 // FrameAddItem and ReleaseInstance: their parameters echoed
                 const bool refused = m.out.fkt == 0x22B && car.refuseAdd;
-                if (m.out.fkt == 0x203) {
+                if (m.out.fkt == 0x203 && !car.keepObjects) {
                     car.objects = false;
                 }
                 hud.onMessage(answer(kHudFblock, m.out.fkt, refused ? kMostOpErrorAck : kMostOpResultAck,
