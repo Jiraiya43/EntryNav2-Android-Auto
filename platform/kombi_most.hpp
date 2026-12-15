@@ -39,25 +39,25 @@
 // the cluster (0x200, with handles of its own; the 6WA's 1 to 6 are very likely those). So, on a car coded without the
 // navigation (an unknown coding counts as one with it), whose registry has no 0x52 entry (any instance) and whose 6WA
 // size reads failed, the service does the same (create(), tried on an F20 with the 6WA cluster, #370): it reads the
-// registry again right before registering 52/00 (giving up if any 0x52 appeared), registers 52/00 (our copy of it
-// dropped), answers the cluster's 0xCFF offer (from the cluster's address, instance 0) with Result [00], opens the
-// packet connection (head unit F1/05, function 0x000, copies of F1/06 and F1/00 taken), creates TopFrame,
-// ComingStreet, Distance, Unit, 1.GuidingIcon and 2.GuidingIcon (0x200 on channel 2, flushed as one 0x300), adds the
-// five to the frame (0x22B, each answer matched, a refusal a failure), keeps the created handles in kombi-most-layout,
-// and reads the sizes of the objects it was given; from then on every call goes through the packetizer. 52/00 stays
-// registered while they are drawn on: given back right after the creation, the F20's cluster kept the objects but
-// showed nothing on them (#381). Meanwhile the head unit's own services poll it (0x440, 0xC17), left unanswered:
-// nothing made up reaches the clock or telematics.
+// registry again right before registering 52/00 (giving up if any 0x52 appeared, with one retry on timeout), registers
+// 52/00 (our copy of it dropped), answers the cluster's 0xCFF offer (from the cluster's address, instance 0) with
+// Result [00] (or [01] if the offer's display byte is 4 or more), opens the packet connection (head unit F1/05,
+// function 0x000, copies of F1/06 and F1/00 taken), creates TopFrame, ComingStreet, Distance, Unit, 1.GuidingIcon
+// and 2.GuidingIcon (0x200 on channel 2, flushed as one 0x300), adds the five to the frame (0x22B, each answer matched,
+// a refusal a failure), keeps the created handles in kombi-most-layout, and reads the sizes of the objects it was
+// given; from then on every call goes through the packetizer. 52/00 stays registered while they are drawn on: given
+// back right after the creation, the F20's cluster kept the objects but showed nothing on them (#381). Meanwhile the
+// head unit's own services poll it (0x440, 0xC17), left unanswered: nothing made up reaches the clock or telematics.
 // Any failure, those sizes unusable, or a drawing call refused later (the cluster may have lost them), undoes it on
 // the following ticks (no pump during the run): the objects released (0x203, late creation answers waited for, those
 // that still come released too), the packet connection closed (function 0x001), the copies dropped, 52/00 given back;
-// the service moves to kAbsent so the next Android Auto session looks again. When the Android Auto session ends, on
-// kombi-off, or when the service stops (finish(): 52/00 given back first, creation answers still to come waited for 2 s
-// at most), the objects are released, the connection closed and 52/00 given back too. The F20's cluster takes the
-// releases (ResultAck) but keeps the objects: at the next start their sizes read fine on a car that cannot have them.
-// Only handles matching those kept from an earlier creation in kombi-most-layout are taken as ours (mayAdopt(), after
-// re-reading the registry for any 0x52): 52/00 registered, the offer answered, the packet connection opened, nothing
-// created, released again when the session ends or at the stop. Seen on the F20 over three stop and start rounds.
+// the service moves to kAbsent so the next Android Auto session looks again. When the Android Auto session ends (after
+// a 45 s grace period without a new guiding session), on kombi-off, or when the service stops (finish(): 52/00 given
+// back first, creation answers still to come waited for 2 s at most), the objects are released, the connection closed
+// and 52/00 given back too. The F20's cluster takes the releases (ResultAck) but keeps the objects: at the next start
+// their sizes read fine on a car that cannot have them. Only handles matching those kept from an earlier creation in
+// kombi-most-layout are taken as ours (mayAdopt(), after re-reading the registry for any 0x52): 52/00 registered, the
+// offer answered, the packet connection opened, nothing created, released again after the session ends or at the stop.
 //
 // Seen on F-series cars (F20/F30 with the 6WA cluster): for minutes after a cold iDrive
 // start the cluster answers every call, but 1.1 to 7.5 s late. So a call waits 10 s for its answer, and one that came
@@ -383,17 +383,20 @@ private:
     enum Created { kObjNone, kObjSent, kObjCreated, kObjRefused };
     bool registryGuidance_;  // the registry lists any 0x52 instance: a navigation of the car's own
     bool guidanceCopy_;      // our copy (shadow) of 52/00, apart from the other two: dropped while 52/00 is ours
-    int createStep_;
-    uint32_t createAt_, createSentAt_;
-    bool createTried_;    // this Android Auto session
-    bool createUndone_;   // undone this run: a new session may try again
-    bool sessionEnding_;  // the session ended while created/adopted fields were active: clear, then undo
-    bool registered_;     // 52/00 is ours
-    bool packetCopies_;   // copies of F1/06 and F1/00 taken
-    bool packetOpen_;     // the packet connection to the cluster
-    bool cffPending_, cffAnswered_;
+    int createStep_, createRegistryTries_;
+    uint32_t createAt_, createSentAt_, sessionEndedAt_;
+    bool createTried_;            // this Android Auto session
+    bool createUndone_;           // undone this run: a new session may try again
+    bool sessionReleasePending_;  // waiting out the grace period before releasing 52/00
+    bool sessionEnding_;          // the session ended while created/adopted fields were active: clear, then undo
+    bool registered_;             // 52/00 is ours
+    bool packetCopies_;           // copies of F1/06 and F1/00 taken
+    bool packetOpen_;             // the packet connection to the cluster
+    bool cffPending_, cffAnswered_, haveCffLogged_;
+    std::vector<uint8_t> cffData_, lastCffLogged_;
     bool fieldsCreated_;  // the objects exist and the drawing uses them
-    bool tearing_;        // undoing, on the following ticks
+    bool unrecognizedFieldsLogged_, firstLookupDone_;
+    bool tearing_;  // undoing, on the following ticks
     int tearStep_;
     uint32_t tearAt_;
     std::string tearWhy_;
@@ -407,7 +410,7 @@ private:
     uint8_t createdState_[kHudFields];  // Created
     uint8_t addState_[kHudFields];      // the FrameAddItem of each child (1 to 5): Created
     HudLayout createdLayout_;
-    unsigned createsLogged_, sendFailures_, flushFailures_;
+    unsigned createsLogged_, sendFailures_, flushFailures_, cffLogged_;
 };
 
 }  // namespace kombi

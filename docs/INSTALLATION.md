@@ -137,9 +137,10 @@ On an F series coded without BMW's factory navigation, whose MOST cluster has no
 them on the cluster once Android Auto guides, as the navigation would: it checks the MOST registry again for any
 `0x52` right before registering `0x52/00` (kept registered while the session runs: the cluster shows nothing on the
 fields without it; the head unit's own services poll it meanwhile, unanswered), opens a packet connection from the head
-unit to the cluster, creates six objects there (a frame, three texts, two pictures), keeps their handles in
-`kombi-most-layout` and adds them to the frame. When the Android Auto session ends, the service stops, or a step fails,
-the objects are released, the connection closed and `0x52/00` given back. The F20's cluster keeps the objects even so:
+unit to the cluster, creates six objects there (a frame, three texts, two pictures), adds them to the frame and keeps
+their handles in `kombi-most-layout`. After the Android Auto session ends (45 s grace period), when the service stops,
+or if a step fails, the objects are released, the connection closed and `0x52/00` given back. The F20's cluster keeps
+the objects even so:
 if the handles match those kept in `kombi-most-layout`, the next session finds them and uses them again rather than
 creating more. Tried on an F20 with the 6WA cluster, with three stop and start rounds
 ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370),
