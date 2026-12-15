@@ -81,8 +81,10 @@ const uint32_t kStopAnswerMs = 2000;
 // After creation or adoption, 52/00 stays registered while the fields are used (given back when the Android Auto
 // session ends, on kombi-off, on failure, or at stop): given back right after creation, the F20 kept the fields
 // but showed nothing on them (#381).
-const unsigned kCreatesLogged = 8;   // creation and undo lines per run
-const unsigned kFailuresLogged = 3;  // calls vmostd did not take, flushes refused
+const unsigned kCreatesLogged = 8;              // creation and undo lines per run
+const unsigned kFailuresLogged = 3;             // calls vmostd did not take, flushes refused
+const unsigned kCffLogged = 16;                 // distinct 0xCFF offers logged while 52/00 is ours
+const uint32_t kSessionReleaseGraceMs = 45000;  // wait before releasing 52/00 on session end (reconnects)
 
 bool hasGuidanceFblock(const std::vector<uint8_t>& registry) {
     for (size_t i = 0; i + 4 <= registry.size(); i += 4) {
@@ -758,17 +760,23 @@ MostHud::MostHud(const MostHudConfig& config)
       registryGuidance_(false),
       guidanceCopy_(false),
       createStep_(0),
+      createRegistryTries_(0),
       createAt_(0),
       createSentAt_(0),
+      sessionEndedAt_(0),
       createTried_(false),
       createUndone_(false),
+      sessionReleasePending_(false),
       sessionEnding_(false),
       registered_(false),
       packetCopies_(false),
       packetOpen_(false),
       cffPending_(false),
       cffAnswered_(false),
+      haveCffLogged_(false),
       fieldsCreated_(false),
+      unrecognizedFieldsLogged_(false),
+      firstLookupDone_(false),
       tearing_(false),
       tearStep_(0),
       tearAt_(0),
@@ -783,7 +791,8 @@ MostHud::MostHud(const MostHudConfig& config)
       createdLayout_(config.layout),
       createsLogged_(0),
       sendFailures_(0),
-      flushFailures_(0) {
+      flushFailures_(0),
+      cffLogged_(0) {
     memset(createdId_, 0, sizeof(createdId_));
     memset(createdState_, 0, sizeof(createdState_));
     memset(addState_, 0, sizeof(addState_));
@@ -852,7 +861,8 @@ void MostHud::readInputs(uint32_t now) {
         createTried_ = false;        // a creation that failed is tried again once per session
         retryAfterUndo_ = tearing_;  // a session that starts during an undo tries once it is over
         if (!tearing_ && (fieldsCreated_ || phase_ == kCreate || registered_ || packetOpen_ || packetCopies_)) {
-            sessionEnding_ = true;
+            sessionReleasePending_ = true;
+            sessionEndedAt_ = now;
         } else if (phase_ == kAbsent && createUndone_ && address_ != 0xFFFF && !tearing_) {
             createUndone_ = false;
             lookupTries_ = 0;
@@ -873,6 +883,17 @@ void MostHud::readInputs(uint32_t now) {
                 retryArmed_ = false;
                 askSizes(false);
                 ELOG(kTag, "new Android Auto session: reading the cluster's fields' sizes again");
+            }
+        }
+    }
+    if (guiding_ && sessionReleasePending_) {
+        sessionReleasePending_ = false;
+        if (phase_ == kStopped) {
+            missed_ = 0;
+            givenUp_.insert(givenUp_.end(), waiting_.begin(), waiting_.end());
+            waiting_.clear();
+            if (layoutVerified_) {
+                phase_ = kReady;
             }
         }
     }
@@ -1057,8 +1078,11 @@ void MostHud::onMessage(const VmostMsgView& m) {
         // The offer to our 52/00: from the cluster's own address and instance only, answered on the next tick.
         if (registered_ && m.fkt == kGuidanceMovedFkt && m.op == kMostOpStartResult && m.addr == address_ &&
             m.inst == kGuidanceInstance) {
+            cffData_.assign(m.data, m.data + m.len);
             cffPending_ = true;
-            onGuidanceMoved(m);
+            if (m.len == 0 || m.data[0] < 4) {
+                onGuidanceMoved(m);
+            }
             return;
         }
         if (phase_ != kCreate) {
@@ -1191,16 +1215,33 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
     if (cffPending_) {
         cffPending_ = false;
         if (registered_) {
-            // Result [00]: the display is taken, as the navigation answers it (every offer)
-            static const std::vector<uint8_t> taken(1, 0x00);
-            if (sendTo(port, address_, kGuidanceFblock, kGuidanceInstance, kGuidanceMovedFkt, kMostOpStatus, taken,
-                       0) == 0) {
+            // Result [00] when accepted, [01] when the offer's display byte is 4 or more (as the navigation answers).
+            const bool accept = cffData_.empty() || cffData_[0] < 4;
+            if ((!haveCffLogged_ || cffData_ != lastCffLogged_) && cffLogged_ < kCffLogged) {
+                ++cffLogged_;
+                lastCffLogged_ = cffData_;
+                haveCffLogged_ = true;
+                const size_t shown = std::min<size_t>(cffData_.size(), 16);
+                char bytes[3 * 16 + 1] = "";
+                for (size_t i = 0; i < shown; ++i) {
+                    snprintf(bytes + 3 * i, 4, " %02x", cffData_[i]);
+                }
+                ELOG(kTag, "0xCFF offer while 52/00 is ours: %u bytes%s%s (%s)%s",
+                     static_cast<unsigned>(cffData_.size()), shown ? ":" : "", bytes,
+                     accept ? "accepted [00]" : "refused [01]",
+                     cffLogged_ == kCffLogged ? "; not logged again this run" : "");
+            }
+            const std::vector<uint8_t> reply(1, accept ? 0x00 : 0x01);
+            if (sendTo(port, address_, kGuidanceFblock, kGuidanceInstance, kGuidanceMovedFkt, kMostOpStatus, reply,
+                       0) == 0 &&
+                accept) {
                 cffAnswered_ = true;
             }
         }
     }
     if (!settingOn_ && started_ && (fieldsCreated_ || phase_ == kCreate) && !tearing_) {
         // kombi-off turns everything off: what was created goes, as it does at the service's stop.
+        sessionReleasePending_ = false;
         sessionEnding_ = false;
         queue_.clear();
         givenUp_.insert(givenUp_.end(), waiting_.begin(), waiting_.end());  // a batch under way ends here
@@ -1213,6 +1254,10 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
         undoCreate("removed: the arrows were turned off");
         layout_ = config_.layout;
         phase_ = kAbsent;
+    }
+    if (sessionReleasePending_ && now - sessionEndedAt_ >= kSessionReleaseGraceMs) {
+        sessionReleasePending_ = false;
+        sessionEnding_ = true;
     }
     if (sessionEnding_) {
         if (tearing_ || (!fieldsCreated_ && phase_ != kCreate && !registered_ && !packetOpen_ && !packetCopies_)) {
@@ -1248,6 +1293,7 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
         stop("the cluster refused a call");
         if (fieldsCreated_ && !tearing_) {
             // The cluster may have lost the fields (a restart of its own): undone, looked up again next session.
+            sessionReleasePending_ = false;
             undoCreate("removed: the cluster refused a call");
             layout_ = config_.layout;
             layoutVerified_ = false;
@@ -1341,10 +1387,12 @@ void MostHud::shadowAll(VmostPort& port) {
         c = port.shadow(kGuidanceFblock, kGuidanceInstance, true);
         guidanceCopy_ = true;
     }
-    ELOG(kTag,
-         "copies of the MOST registry, the cluster's guidance fields (82/00) and the navigation (52/00): %s (%d), "
-         "%s (%d), %s (%d)",
-         a == 0 ? "OK" : "refused", a, b == 0 ? "OK" : "refused", b, c == 0 ? "OK" : "refused", c);
+    if (!firstLookupDone_) {
+        ELOG(kTag,
+             "copies of the MOST registry, the cluster's guidance fields (82/00) and the navigation (52/00): %s (%d), "
+             "%s (%d), %s (%d)",
+             a == 0 ? "OK" : "refused", a, b == 0 ? "OK" : "refused", b, c == 0 ? "OK" : "refused", c);
+    }
     shadowed_ = true;
 }
 
@@ -1370,8 +1418,11 @@ void MostHud::startLookup(uint32_t now, VmostPort& port) {
     m.op = kMostOpGet;
     m.data = none;
     const int rc = port.send(m);
-    ELOG(kTag, "looking for the cluster's guidance fields (HUD_Terminal 82/00) in the MOST registry: request %s (%d)",
-         rc == 0 ? "sent" : "refused", rc);
+    if (!firstLookupDone_) {
+        ELOG(kTag,
+             "looking for the cluster's guidance fields (HUD_Terminal 82/00) in the MOST registry: request %s (%d)",
+             rc == 0 ? "sent" : "refused", rc);
+    }
     registryIn_ = false;
     registry_.clear();
     lookupAt_ = now;
@@ -1394,8 +1445,10 @@ void MostHud::onRegistry(uint32_t now) {
     registryGuidance_ = hasGuidanceFblock(registry_);
     uint16_t hud;
     const bool separateHud = registryAddress(registry_.data(), registry_.size(), kHudFblock, 0x02, &hud);
-    ELOG(kTag, "MOST registry: %u entries; HUD_Terminal 82/00 at 0x%04x%s: reading its fields' sizes", devices,
-         address_, separateHud ? " (a separate head-up display 82/02 too, left alone)" : "");
+    if (!firstLookupDone_) {
+        ELOG(kTag, "MOST registry: %u entries; HUD_Terminal 82/00 at 0x%04x%s: reading its fields' sizes", devices,
+             address_, separateHud ? " (a separate head-up display 82/02 too, left alone)" : "");
+    }
     if (kept_.cluster != address_) {
         kept_.cluster = address_;  // written as older versions did; nothing here acts on it any more
         keep();
@@ -1531,11 +1584,13 @@ void MostHud::onSizes(uint32_t now) {
         s[i] = m ? m->size : FieldSize{0, 0};
         in += m && m->in ? 1 : 0;
     }
-    ELOG(kTag,
-         "fields: frame %ux%u, street %ux%u, distance %ux%u, unit %ux%u, pictures %ux%u and %ux%u (%u of %u read, "
-         "%u late, %u refused)",
-         s[0].w, s[0].h, s[1].w, s[1].h, s[2].w, s[2].h, s[3].w, s[3].h, s[4].w, s[4].h, s[5].w, s[5].h, in,
-         static_cast<unsigned>(kHudFields), lateSizes_, sizeRefusals_);
+    if (!firstLookupDone_) {
+        ELOG(kTag,
+             "fields: frame %ux%u, street %ux%u, distance %ux%u, unit %ux%u, pictures %ux%u and %ux%u (%u of %u read, "
+             "%u late, %u refused)",
+             s[0].w, s[0].h, s[1].w, s[1].h, s[2].w, s[2].h, s[3].w, s[3].h, s[4].w, s[4].h, s[5].w, s[5].h, in,
+             static_cast<unsigned>(kHudFields), lateSizes_, sizeRefusals_);
+    }
     std::string why;
     if (!sizesComplete()) {
         why = in > 0          ? "a size was not given"
@@ -1562,7 +1617,18 @@ void MostHud::onSizes(uint32_t now) {
         return;
     }
     if (why.empty()) {
-        ELOG(kTag, "guidance fields ready: Android Auto's next maneuver goes to the cluster when the phone guides");
+        if (withoutNavigation() && !registryGuidance_ && !fieldsCreated_) {
+            if (!unrecognizedFieldsLogged_) {
+                unrecognizedFieldsLogged_ = true;
+                ELOG(kTag,
+                     "guidance fields answered on a car without BMW navigation (coding variant %d) and without "
+                     "matching created= handles in kombi-most-layout: using channel 0 without 52/00",
+                     navigationVariant_);
+            }
+        } else if (!firstLookupDone_) {
+            ELOG(kTag, "guidance fields ready: Android Auto's next maneuver goes to the cluster when the phone guides");
+        }
+        firstLookupDone_ = true;
         layoutVerified_ = true;
         fieldsReady_ = true;
         visible_ = layout_.pictureB;
@@ -1583,11 +1649,13 @@ void MostHud::onSizes(uint32_t now) {
         startCreate(now);
         return;
     }
-    if (!has_ && staleMarker_ && withoutNavigation() && !registryGuidance_) {
-        // A stale marker alone found no fields: clear it and wait in kIdle until Android Auto actually guides.
-        staleMarker_ = false;
+    if (!has_ && withoutNavigation() && !registryGuidance_) {
+        // No turn within a mile (or only a stale marker): wait in kIdle until Android Auto guides.
+        if (staleMarker_) {
+            staleMarker_ = false;
+            mark(false);
+        }
         wantOn_ = false;
-        mark(false);
         lookupTries_ = 0;
         sizeTries_ = 0;
         phase_ = kIdle;
@@ -2058,6 +2126,7 @@ void MostHud::startCreate(uint32_t now, bool adopt) {
     adopting_ = adopt;
     createTried_ = true;
     createStep_ = 0;
+    createRegistryTries_ = 0;
     createAt_ = now;
     cffAnswered_ = false;
     cffPending_ = false;
@@ -2089,7 +2158,11 @@ void MostHud::create(uint32_t now, VmostPort& port) {
         case 1: {
             if (!registryIn_) {
                 if (now - createAt_ >= kRegistryMs) {
-                    failCreate(now, "the MOST registry did not answer before 52/00");
+                    if (++createRegistryTries_ < 2) {
+                        createStep_ = 0;
+                    } else {
+                        failCreate(now, "the MOST registry did not answer before 52/00");
+                    }
                 }
                 break;
             }
@@ -2224,22 +2297,6 @@ void MostHud::create(uint32_t now, VmostPort& port) {
                 }
                 break;
             }
-            bool distinctIds = true;
-            for (size_t i = 0; i < kHudFields; ++i) {
-                if (createdId_[i] == 0) {
-                    distinctIds = false;
-                }
-                for (size_t j = i + 1; j < kHudFields; ++j) {
-                    if (createdId_[i] == createdId_[j]) {
-                        distinctIds = false;
-                    }
-                }
-            }
-            if (distinctIds && (!kept_.hasCreated || memcmp(kept_.created, createdId_, sizeof(createdId_)) != 0)) {
-                kept_.hasCreated = true;
-                memcpy(kept_.created, createdId_, sizeof(createdId_));
-                keep();
-            }
             addsSent_ = true;
             int failed = 0;
             for (size_t i = 1; i < kHudFields; ++i) {
@@ -2287,6 +2344,22 @@ void MostHud::create(uint32_t now, VmostPort& port) {
             createdLayout_.unit = createdId_[3];
             createdLayout_.pictureA = createdId_[4];
             createdLayout_.pictureB = createdId_[5];
+            bool distinctIds = true;
+            for (size_t i = 0; i < kHudFields; ++i) {
+                if (createdId_[i] == 0) {
+                    distinctIds = false;
+                }
+                for (size_t j = i + 1; j < kHudFields; ++j) {
+                    if (createdId_[i] == createdId_[j]) {
+                        distinctIds = false;
+                    }
+                }
+            }
+            if (distinctIds && (!kept_.hasCreated || memcmp(kept_.created, createdId_, sizeof(createdId_)) != 0)) {
+                kept_.hasCreated = true;
+                memcpy(kept_.created, createdId_, sizeof(createdId_));
+                keep();
+            }
             fieldsCreated_ = true;
             if (++createsLogged_ <= kCreatesLogged) {
                 ELOG(kTag,
@@ -2448,6 +2521,7 @@ void MostHud::teardown(uint32_t now, VmostPort& port) {
 
 // The service stops: the same at once, the port pumped (only while closing), creation answers still to come waited for.
 void MostHud::teardownNow(VmostPort& port) {
+    sessionReleasePending_ = false;
     if (!tearing_) {
         undoCreate("removed: the service stops");
     }
