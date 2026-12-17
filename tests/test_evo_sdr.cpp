@@ -158,7 +158,7 @@ static bool service(const std::vector<uint8_t>& sdr, uint64_t channel, std::vect
 // What a description tells the phone about the picture: canvas number, the two margins, the insets, the
 // touchscreen's size.
 struct Shown {
-    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density;
+    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density, pixelAspect;
 };
 static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     std::vector<uint8_t> video, sink, config, ui, insets, input, source, touch;
@@ -170,6 +170,7 @@ static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     s.marginW = value(config, 3);
     s.marginH = value(config, 4);
     s.density = value(config, 5);
+    s.pixelAspect = value(config, 8);
     s.top = value(insets, 1);
     s.bottom = value(insets, 2);
     s.left = value(insets, 3);
@@ -395,8 +396,9 @@ int main() {
     // An 800x480 panel: the small canvas shown whole, no margin, no inset, a touchscreen of its size.
     const std::vector<uint8_t> forSmall =
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, small);
-    CHECK(shown(forSmall, s) && s.resolution == 1 && s.marginW == 0 && s.marginH == 0 && s.density == 140 &&
-          s.top == 0 && s.bottom == 0 && s.left == 0 && s.right == 0 && s.touchW == 800 && s.touchH == 480);
+    CHECK(shown(forSmall, s) && s.resolution == 1 && s.marginW == 0 && s.marginH == 0 && s.density == 160 &&
+          s.pixelAspect == 10800 && s.top == 0 && s.bottom == 0 && s.left == 0 && s.right == 0 && s.touchW == 800 &&
+          s.touchH == 480);
     // A 1440x540 panel: the large canvas, its UI kept in the top-left 1440x540.
     const std::vector<uint8_t> forWide =
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, wide);
