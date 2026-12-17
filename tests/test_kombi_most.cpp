@@ -1063,24 +1063,37 @@ void keptFile() {
     KeptLayout read;
     CHECK(readKeptLayout(place.layout, read) == kKeptRead && read.learned == k.learned && read.cluster == 0x0101);
     // The cluster alone; Windows line ends.
-    CHECK(parseKeptLayout("cluster=0x0101\r\n", back) && back.cluster == 0x0101 && !back.hasLayout);
+    CHECK(parseKeptLayout("cluster=0x0101\r\n", back) && back.cluster == 0x0101 && !back.hasLayout && !back.hasCreated);
+    // Created handles kept alongside cluster/layout.
+    k.hasCreated = true;
+    for (int i = 0; i < 6; ++i) {
+        k.created[i] = static_cast<uint16_t>(i + 1);
+    }
+    const std::string withCreated = keptLayoutText(k);
+    CHECK(withCreated.find("created=0x01,0x02,0x03,0x04,0x05,0x06\n") != std::string::npos);
+    CHECK(parseKeptLayout(withCreated, back) && back.hasCreated &&
+          memcmp(back.created, k.created, sizeof(k.created)) == 0);
     // Anything that does not read as one is refused whole.
     const char* const bad[] = {"",
                                "# nothing\n",
                                "garbage\n",
-                               "cluster=0x0101\nframe=0x01\n",           // fields without pictures
-                               "pictures=0x04,0x04\n",                   // one picture twice
-                               "pictures=0x04,0x05\nstreet=0x04\n",      // a handle in two roles
-                               "pictures=0x04,0x0\n",                    // cut short
-                               "pictures=0x04\n",                        // one picture
-                               "pictures=0x04,0x05\npicture=0x5\n",      // a size without its width
-                               "pictures=0x04,0x05\npicture=5000x90\n",  // a size too large
-                               "pictures=0x04,0x05\nframe=0x00\n",       // handle 0
-                               "pictures=0x04,0x05\nframe=1\n",          // not hex
-                               "cluster=0xffff\n",                       // not an address
-                               "cluster=0x0101\ncluster=0x0102\n",       // twice
-                               "cluster=0x0101\nhud=0x02\n",             // unknown
-                               "pictures=0x04,0x05\nstreet=0x0c0c0\n"};  // too long
+                               "cluster=0x0101\nframe=0x01\n",                   // fields without pictures
+                               "pictures=0x04,0x04\n",                           // one picture twice
+                               "pictures=0x04,0x05\nstreet=0x04\n",              // a handle in two roles
+                               "pictures=0x04,0x0\n",                            // cut short
+                               "pictures=0x04\n",                                // one picture
+                               "pictures=0x04,0x05\npicture=0x5\n",              // a size without its width
+                               "pictures=0x04,0x05\npicture=5000x90\n",          // a size too large
+                               "pictures=0x04,0x05\nframe=0x00\n",               // handle 0
+                               "pictures=0x04,0x05\nframe=1\n",                  // not hex
+                               "cluster=0xffff\n",                               // not an address
+                               "cluster=0x0101\ncluster=0x0102\n",               // twice
+                               "cluster=0x0101\nhud=0x02\n",                     // unknown
+                               "pictures=0x04,0x05\nstreet=0x0c0c0\n",           // too long
+                               "created=0x01,0x02,0x03,0x04,0x05\n",             // five handles
+                               "created=0x01,0x02,0x03,0x04,0x05,0x05\n",        // duplicate handle
+                               "created=0x00,0x02,0x03,0x04,0x05,0x06\n",        // handle 0
+                               "created=0x01,0x02,0x03,0x04,0x05,0x06,0x07\n"};  // seven handles
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
         CHECK(!parseKeptLayout(bad[i], back));
     }
@@ -1316,32 +1329,41 @@ void unusableFields() {
             Car car = c.refuses ? Car::f15() : Car();
             car.refuseSizes = c.refuses;  // no field listed: every read refused
             car.hudSilent = !c.refuses;
+            car.offer = false;  // without the navigation, creating the fields is tried: the cluster offers nothing
             Capture log(std::string(place.dir) + "/log");
             tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
-            run(hud, port, car, now, 100000);
-            CHECK(hud.phase() == MostHud::kAbsent && port.sent.size() == 1 + 18 && countFkt(port, kHudSize) == 18);
+            run(hud, port, car, now, 120000);
+            const size_t expectedSent = c.withoutNavigation ? (2 + 6) : (1 + 18);
+            const size_t expectedSizes = c.withoutNavigation ? 6u : 18u;
+            CHECK(hud.phase() == MostHud::kAbsent && port.sent.size() == expectedSent &&
+                  countFkt(port, kHudSize) == expectedSizes);
+            // Without the navigation: 52/00 registered (our copy of it dropped) and given back 10 s later.
+            CHECK(port.fblocks.size() == (c.withoutNavigation ? 2u : 0u));
             CHECK(port.shadows.size() == 6 && !shadowOn(port, kHudFblock) && !shadowOn(port, kGuidanceFblock) &&
                   !shadowOn(port, kRegistryFblock));
             tell(hud, 8, "Rue A", 250, "250", kUnitMetres);
             run(hud, port, car, now, 60000);
-            CHECK(port.sent.size() == 1 + 18 && port.shadows.size() == 6);  // nothing more this run
+            CHECK(port.sent.size() == expectedSent && port.shadows.size() == 6);  // nothing more this run
             const std::string text = log.stop();
-            const std::string why = c.refuses ? "(the cluster refused the size reads, 3 tries)"
-                                              : "(the cluster did not answer the size reads, 3 tries)";
-            CHECK(occurrences(text, why) == 1);
-            const std::string line = lineWith(text, why + ": no Android Auto picture on the cluster");
             if (c.withoutNavigation) {
-                CHECK(line.find("; this car has no BMW navigation (coding variant 0), and without it the cluster "
-                                "offers no guidance fields") != std::string::npos);
+                CHECK(text.find("no Android Auto picture on the cluster (the cluster did not offer its guidance "
+                                "display (0xCFF); coding variant 0)") != std::string::npos);
+                CHECK(text.find(c.refuses ? "(0 of 6 read, 0 late, 6 refused)" : "(0 of 6 read, 0 late, 0 refused)") !=
+                      std::string::npos);
             } else {
+                const std::string why = c.refuses ? "(the cluster refused the size reads, 3 tries)"
+                                                  : "(the cluster did not answer the size reads, 3 tries)";
+                CHECK(occurrences(text, why) == 1);
+                const std::string line = lineWith(text, why + ": no Android Auto picture on the cluster");
                 CHECK(line.find("no Android Auto picture on the cluster this run") != std::string::npos &&
                       line.find("navigation") == std::string::npos);
+                CHECK(text.find(c.refuses ? "(0 of 6 read, 0 late, 18 refused)" : "(0 of 6 read, 0 late, 0 refused)") !=
+                      std::string::npos);
             }
-            CHECK(text.find(c.refuses ? "(0 of 6 read, 0 late, 18 refused)" : "(0 of 6 read, 0 late, 0 refused)") !=
-                  std::string::npos);
             CHECK(text.find("teaches") == std::string::npos && text.find("listened to") == std::string::npos);
             KeptLayout kept;
-            CHECK(readKeptLayout(place.layout, kept) == kKeptRead && kept.cluster == 0x0101 && !kept.hasLayout);
+            CHECK(readKeptLayout(place.layout, kept) == kKeptRead && kept.cluster == 0x0101 && !kept.hasLayout &&
+                  !kept.hasCreated);
         }
         {
             // The next run: the cluster's address is in the file, yet no copy is taken before Android Auto guides.
@@ -1355,6 +1377,803 @@ void unusableFields() {
 }
 
 }  // namespace
+
+size_t countSent(const FakePort& port, uint8_t fblock, uint16_t fkt, size_t from = 0) {
+    size_t n = 0;
+    for (size_t i = from; i < port.sent.size(); ++i) {
+        n += port.sent[i].out.fblock == fblock && port.sent[i].out.fkt == fkt ? 1 : 0;
+    }
+    return n;
+}
+
+// ---- creating the fields on a car without the BMW navigation (#370) ----
+
+size_t firstSent(const FakePort& port, uint8_t fblock, uint16_t fkt, size_t from = 0) {
+    for (size_t i = from; i < port.sent.size(); ++i) {
+        if (port.sent[i].out.fblock == fblock && port.sent[i].out.fkt == fkt) {
+            return i;
+        }
+    }
+    return port.sent.size();
+}
+
+size_t lastSent(const FakePort& port, uint8_t fblock, uint16_t fkt) {
+    size_t last = port.sent.size();
+    for (size_t i = 0; i < port.sent.size(); ++i) {
+        if (port.sent[i].out.fblock == fblock && port.sent[i].out.fkt == fkt) {
+            last = i;
+        }
+    }
+    return last;
+}
+
+// The offers taken: Result [00] back to the cluster's 52/00.
+size_t offersTaken(const FakePort& port) {
+    size_t taken = 0;
+    for (size_t i = 0; i < port.sent.size(); ++i) {
+        const Message& m = port.sent[i];
+        if (m.out.fblock == kGuidanceFblock && m.out.fkt == kGuidanceMovedFkt) {
+            CHECK(m.out.op == kMostOpStatus && m.data == Bytes({0x00}) && m.out.addr == 0x0101 && m.out.inst == 0);
+            ++taken;
+        }
+    }
+    return taken;
+}
+
+void runUntil(MostHud& hud, FakePort& port, Car& car, uint32_t& now, MostHud::Phase phase, uint32_t most) {
+    for (uint32_t end = now + most; hud.phase() != phase && now < end;) {
+        run(hud, port, car, now, 5);
+    }
+    CHECK(hud.phase() == phase);
+}
+
+// A car coded without the BMW navigation (variant 0), its registry without a 52/00, the 6WA's sizes unanswered.
+struct NoNavigation {
+    Place place;
+    FakePort port;
+    Car car;
+    uint32_t now;
+    NoNavigation() : car(Car::withoutNavigation()), now(1000) { place.write(place.navigation, "0\n"); }
+};
+
+// The whole creation, as on the F20 (#370), drawn on, then undone when the service stops.
+void createsAndDraws() {
+    NoNavigation c;
+    Capture log(std::string(c.place.dir) + "/log");
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 9000);
+    CHECK(hud.phase() == MostHud::kSizes && c.port.fblocks.empty());  // the 6WA's own sizes first
+    run(hud, c.port, c.car, c.now, 6000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing());
+    // 52/00 registered and kept while the fields are used (the cluster shows nothing on them without it); the offer
+    // taken once.
+    CHECK(c.port.fblocks.size() == 1 && c.port.fblocks[0] == (0x10000 | 0x5200));
+    CHECK(offersTaken(c.port) == 1);
+    // The packet connection opened to the head unit's F1/05, the copies of F1/06 and F1/00 taken.
+    CHECK(countSent(c.port, 0xF1, 0x000) == 1 && countSent(c.port, 0xF1, 0x001) == 0);
+    const Message& open = c.port.sent[firstSent(c.port, 0xF1, 0x000)];
+    CHECK(open.out.addr == 0x0100 && open.out.inst == 0x05 && open.out.channel == 0 &&
+          open.data == Bytes({0x01, 0x01, 0x82, 0x00, 0x03, 0x00, 0x00}));
+    CHECK(shadowOn(c.port, 0xF1) && !shadowOn(c.port, kGuidanceFblock));  // no copy of our own 52/00
+    // Six objects, on channel 2, flushed as one: no flush between the first and the last, one right after.
+    const size_t first = firstSent(c.port, kHudFblock, 0x200), last = lastSent(c.port, kHudFblock, 0x200);
+    CHECK(countSent(c.port, kHudFblock, 0x200) == 6 && last - first == 5);
+    bool flushedAfter = false;
+    for (size_t k = 0; k < c.port.flushedAt.size(); ++k) {
+        CHECK(!(c.port.flushedAt[k] > first && c.port.flushedAt[k] <= last));
+        flushedAfter = flushedAfter || c.port.flushedAt[k] == last + 1;
+    }
+    CHECK(flushedAfter);
+    const Bytes topFrame({0x01, 0x00, 0x08, 0x00, 0x00, 0x00, 'T', 0x00, 'o', 0x00, 'p', 0x00,
+                          'F',  0x00, 'r',  0x00, 'a',  0x00, 'm', 0x00, 'e', 0x00, 0x00});
+    CHECK(c.port.sent[first].data == topFrame);
+    // Then the five added to frame 1 with their contexts, and everything drawn through the packetizer.
+    static const uint8_t contexts[] = {3, 5, 2, 4, 4};
+    size_t adds = 0;
+    for (size_t i = first; i < c.port.sent.size(); ++i) {
+        const Message& m = c.port.sent[i];
+        if (m.out.fblock == kHudFblock) {
+            CHECK(m.out.channel == 2 && m.out.op == kMostOpStartResultAck);
+        }
+        if (m.out.fblock == kHudFblock && m.out.fkt == 0x22B) {
+            CHECK(adds < 5 &&
+                  m.data == Bytes({0x00, 0x01, 0x00, static_cast<uint8_t>(adds + 2), 0x14, 0x00, contexts[adds]}));
+            ++adds;
+        }
+    }
+    CHECK(adds == 5 && countFkt(c.port, kHudSize) == 12 && countFkt(c.port, kHudSwap) == 1);
+    for (size_t i = 0; i < c.port.flushes.size(); ++i) {
+        CHECK(c.port.flushes[i].first == 0x0101 && c.port.flushes[i].second == 0x8200);
+    }
+    // Stopping: cleared, the six released, the connection closed, the copies dropped, 52/00 given back.
+    hud.finish(c.port);
+    CHECK(countSent(c.port, kHudFblock, 0x203) == 6 && countSent(c.port, 0xF1, 0x001) == 1);
+    CHECK(firstSent(c.port, 0xF1, 0x001) > lastSent(c.port, kHudFblock, 0x203));
+    CHECK(c.port.fblocks.size() == 2 && !shadowOn(c.port, 0xF1) && !shadowOn(c.port, kGuidanceFblock) &&
+          !shadowOn(c.port, kHudFblock) && !c.place.marked());
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "guidance fields created on the cluster") == 1);
+    CHECK(occurrences(text, "removed: the service stops; 6 object(s) released") == 1);
+}
+
+// Nothing created: the navigation coded, the coding not known, or a 52/00 of the car's own in the registry.
+void createsOnlyWithoutNavigation() {
+    for (int k = 0; k < 3; ++k) {
+        NoNavigation c;
+        if (k == 0) {
+            c.place.write(c.place.navigation, "4\n");
+        } else if (k == 1) {
+            unlink(c.place.navigation.c_str());
+        } else {
+            c.car.guidanceInRegistry = true;
+        }
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 40000);
+        CHECK(c.port.fblocks.empty() && countSent(c.port, kHudFblock, 0x200) == 0 && c.port.flushes.empty());
+    }
+}
+
+// A creation that fails at each step: undone, moved to kAbsent with createUndone_, next session tries again.
+void createFailures() {
+    {
+        // 52/00 refused: nothing more, copies dropped (kAbsent).
+        NoNavigation c;
+        c.port.refuseFblock = true;
+        Capture log(std::string(c.place.dir) + "/log");
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 12000);
+        CHECK(hud.phase() == MostHud::kAbsent && c.port.fblocks.size() == 1 && !shadowOn(c.port, kGuidanceFblock));
+        CHECK(countSent(c.port, kHudFblock, 0x200) == 0 && countSent(c.port, 0xF1, 0x000) == 0);
+        CHECK(log.stop().find("not created: FBlock 52/00 refused (-1); 0 object(s) released") != std::string::npos);
+    }
+    {
+        // An offer from another unit is not the cluster's: not taken, nothing created.
+        NoNavigation c;
+        c.car.offerFrom = 0x0140;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 25000);
+        CHECK(offersTaken(c.port) == 0 && countSent(c.port, kHudFblock, 0x200) == 0);
+        CHECK(hud.phase() == MostHud::kAbsent && c.port.fblocks.size() == 2 && c.port.fblocks[1] == 0x5200);
+    }
+    {
+        // No offer: 52/00 given back after 10 s; not tried again this session, tried again in the next one.
+        NoNavigation c;
+        c.car.offer = false;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 25000);
+        CHECK(hud.phase() == MostHud::kAbsent && c.port.fblocks.size() == 2 && !shadowOn(c.port, kGuidanceFblock));
+        CHECK(countSent(c.port, kHudFblock, 0x200) == 0);
+        hud.onSessionEnded();
+        c.car.offer = true;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 20000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 3);
+        hud.finish(c.port);
+    }
+    {
+        // Distance refused: the five others released, once their answers are in, the connection closed after them.
+        // Moves to kAbsent (no channel-0 fallback), and the next session creates again.
+        NoNavigation c;
+        c.car.refuseCreate = 0x0103;
+        Capture log(std::string(c.place.dir) + "/log");
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 15000);
+        CHECK(countSent(c.port, kHudFblock, 0x203) == 5 && countSent(c.port, 0xF1, 0x001) == 1);
+        CHECK(firstSent(c.port, 0xF1, 0x001) > lastSent(c.port, kHudFblock, 0x203));
+        CHECK(hud.phase() == MostHud::kAbsent && c.port.fblocks.size() == 2 && !shadowOn(c.port, 0xF1));
+        CHECK(countSent(c.port, kHudFblock, 0x22B) == 0);
+        CHECK(log.stop().find("not created: the cluster refused to create Distance; 5 object(s) released") !=
+              std::string::npos);
+        const size_t before = c.port.sent.size();
+        run(hud, c.port, c.car, c.now, 40000);
+        CHECK(c.port.sent.size() == before);  // stays in kAbsent until the next session
+        c.car.refuseCreate = 0;
+        hud.onSessionEnded();
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 20000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing());
+        hud.finish(c.port);
+    }
+    {
+        // Late answers: Distance refused at once, the others 3 s late; they are waited for and released.
+        NoNavigation c;
+        c.car.refuseCreate = 0x0103;
+        c.car.createDelayMs = 3000;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 13000);
+        CHECK(countSent(c.port, kHudFblock, 0x200) == 6 && countSent(c.port, kHudFblock, 0x203) == 0 &&
+              countSent(c.port, 0xF1, 0x001) == 0);
+        run(hud, c.port, c.car, c.now, 4000);
+        CHECK(countSent(c.port, kHudFblock, 0x203) == 5 && countSent(c.port, 0xF1, 0x001) == 1);
+    }
+    {
+        // No answer to the creation: given up on after 12 s, nothing to release.
+        NoNavigation c;
+        c.car.createSilent = true;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 20000);
+        CHECK(hud.phase() == MostHud::kCreate);
+        run(hud, c.port, c.car, c.now, 6000);
+        CHECK(hud.phase() == MostHud::kAbsent && countSent(c.port, kHudFblock, 0x203) == 0 &&
+              countSent(c.port, 0xF1, 0x001) == 1 && c.port.fblocks.size() == 2);
+    }
+    {
+        // A refused FrameAddItem: undone, the six released.
+        NoNavigation c;
+        c.car.refuseAdd = true;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 15000);
+        CHECK(hud.phase() == MostHud::kAbsent && countSent(c.port, kHudFblock, 0x203) == 6 &&
+              countSent(c.port, 0xF1, 0x001) == 1 && c.port.fblocks.size() == 2);
+    }
+    {
+        // Created, but their pictures answer a size too small: undone at once, moved to kAbsent.
+        NoNavigation c;
+        c.car.pictureW = 20;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 15000);
+        CHECK(hud.phase() == MostHud::kAbsent && !hud.showing());
+        CHECK(countSent(c.port, kHudFblock, 0x203) == 6 && countSent(c.port, 0xF1, 0x001) == 1 &&
+              !shadowOn(c.port, 0xF1) && c.port.fblocks.size() == 2 && countSent(c.port, kHudFblock, 0x200) == 6);
+    }
+}
+
+// A layout kept in the file does not block the creation: tried first, then the 6WA's, then the creation.
+void createsAfterKeptLayout() {
+    NoNavigation c;
+    KeptLayout kept;
+    kept.cluster = 0x0101;
+    kept.hasLayout = true;
+    kept.learned.layout.frame = 0x10;
+    kept.learned.layout.street = 0x11;
+    kept.learned.layout.distance = 0x12;
+    kept.learned.layout.unit = 0x13;
+    kept.learned.layout.pictureA = 0x14;
+    kept.learned.layout.pictureB = 0x15;
+    CHECK(writeKeptLayout(c.place.layout, kept));
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 30000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && countSent(c.port, kHudFblock, 0x200) == 6);
+    hud.finish(c.port);
+}
+
+// The service stops while the creation's answers are still to come: they are waited for, and all six released.
+void stopsWhileCreating() {
+    NoNavigation c;
+    c.car.createDelayMs = 5000;
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    runUntil(hud, c.port, c.car, c.now, MostHud::kCreate, 15000);
+    while (countSent(c.port, kHudFblock, 0x200) < 6) {
+        run(hud, c.port, c.car, c.now, 5);
+    }
+    CHECK(c.car.later.size() == 6);
+    const std::vector<Later> answers = c.car.later;
+    c.port.onPump = [&hud, &answers](int) {
+        for (size_t i = 0; i < answers.size(); ++i) {
+            hud.onMessage(answer(kHudFblock, answers[i].fkt, kMostOpResultAck, answers[i].data));
+        }
+    };
+    hud.finish(c.port);
+    CHECK(countSent(c.port, kHudFblock, 0x203) == 6 && countSent(c.port, 0xF1, 0x001) == 1);
+    CHECK(c.port.fblocks.size() == 2 && c.port.fblocks[1] == 0x5200 && !shadowOn(c.port, 0xF1) &&
+          !shadowOn(c.port, kGuidanceFblock));
+}
+
+// kombi-off turns the created fields off too: released, nothing more this run.
+void createdFieldsTurnedOff() {
+    NoNavigation c;
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 15000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing());
+    c.place.touch(c.place.off);
+    run(hud, c.port, c.car, c.now, 3000);
+    CHECK(hud.phase() == MostHud::kAbsent && !hud.showing() && countSent(c.port, kHudFblock, 0x203) == 6 &&
+          countSent(c.port, 0xF1, 0x001) == 1 && !shadowOn(c.port, 0xF1) && !shadowOn(c.port, kGuidanceFblock));
+    const size_t before = c.port.sent.size();
+    run(hud, c.port, c.car, c.now, 40000);
+    CHECK(c.port.sent.size() == before);
+    hud.finish(c.port);
+    CHECK(c.port.sent.size() == before && c.port.fblocks.size() == 2);
+}
+
+// Fields an earlier run created and left on the cluster (the F20 takes 0x203 yet keeps them): matching handles are
+// kept in kombi-most-layout, so 52/00 is registered for them and nothing is created; they are released at the stop.
+void adoptsLeftFields() {
+    NoNavigation c;
+    c.car.keepObjects = true;
+    {
+        MostHud first(c.place.config());
+        tell(first, 8, "Rue A", 300, "300", kUnitMetres);
+        run(first, c.port, c.car, c.now, 15000);
+        CHECK(first.phase() == MostHud::kReady && first.showing() && countSent(c.port, kHudFblock, 0x200) == 6);
+        first.finish(c.port);
+    }
+    KeptLayout kept;
+    CHECK(readKeptLayout(c.place.layout, kept) == kKeptRead && kept.hasCreated && kept.created[0] == 1 &&
+          kept.created[5] == 6);
+    FakePort next;
+    c.car.fblocksSeen = 0;
+    Capture log(std::string(c.place.dir) + "/log");
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, next, c.car, c.now, 6000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing());
+    CHECK(next.fblocks.size() == 1 && next.fblocks[0] == (0x10000 | 0x5200) && offersTaken(next) == 1);
+    CHECK(countSent(next, kHudFblock, 0x200) == 0 && countSent(next, kHudFblock, 0x22B) == 0);
+    CHECK(countSent(next, 0xF1, 0x000) == 1 && shadowOn(next, 0xF1) && !shadowOn(next, kGuidanceFblock));
+    hud.finish(next);
+    CHECK(countSent(next, kHudFblock, 0x203) == 6 && countSent(next, 0xF1, 0x001) == 1);
+    CHECK(next.fblocks.size() == 2 && next.fblocks[1] == 0x5200 && !shadowOn(next, 0xF1));
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "guidance fields left on the cluster by an earlier run") == 1);
+    CHECK(occurrences(text, "removed: the service stops; 6 object(s) released (") == 1);
+}
+
+// S1: without matching kept created handles in kombi-most-layout, answering 6WA fields keep the old channel-0 path.
+void noAdoptionWithoutMatchingKeptIds() {
+    for (int k = 0; k < 2; ++k) {
+        NoNavigation c;
+        c.car.objects = true;
+        if (k == 1) {
+            KeptLayout kept;
+            kept.cluster = 0x0101;
+            kept.hasCreated = true;
+            for (int i = 0; i < 6; ++i) {
+                kept.created[i] = static_cast<uint16_t>(0x10 + i);
+            }
+            CHECK(writeKeptLayout(c.place.layout, kept));
+        }
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 6000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing());
+        CHECK(c.port.fblocks.empty() && countSent(c.port, 0xF1, 0x000) == 0 &&
+              countSent(c.port, kHudFblock, 0x200) == 0);
+        for (size_t i = 0; i < c.port.sent.size(); ++i) {
+            CHECK(c.port.sent[i].out.channel == 0);
+        }
+        hud.finish(c.port);
+        CHECK(countSent(c.port, kHudFblock, 0x203) == 0 && c.port.fblocks.empty());
+    }
+}
+
+// S1: re-reading the registry right before registering 52/00 aborts creation and adoption if a 0x52 appeared.
+void registryRereadAbortsBefore52() {
+    // Creation: 0x52 appears after the initial lookup -> 52/00 never registered, nothing created.
+    {
+        NoNavigation c;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 5000);  // lookup done, in kSizes waiting for the 10 s size window
+        CHECK(hud.phase() == MostHud::kSizes);
+        c.car.guidanceInRegistry = true;
+        run(hud, c.port, c.car, c.now, 20000);
+        CHECK(c.port.fblocks.empty() && countSent(c.port, kHudFblock, 0x200) == 0);
+        CHECK(countSent(c.port, kRegistryFblock, kRegistryFkt) >= 2);
+        run(hud, c.port, c.car, c.now, 100000);
+        CHECK(hud.phase() == MostHud::kAbsent && c.port.fblocks.empty());
+    }
+    // Adoption: matching kept IDs + answering fields, but 0x52 appears before registering 52/00 -> old 6WA path.
+    {
+        NoNavigation c;
+        c.car.objects = true;
+        KeptLayout kept;
+        kept.cluster = 0x0101;
+        kept.hasCreated = true;
+        for (int i = 0; i < 6; ++i) {
+            kept.created[i] = static_cast<uint16_t>(i + 1);
+        }
+        CHECK(writeKeptLayout(c.place.layout, kept));
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        runUntil(hud, c.port, c.car, c.now, MostHud::kCreate, 1000);
+        c.car.guidanceInRegistry = true;
+        run(hud, c.port, c.car, c.now, 2000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing());
+        CHECK(c.port.fblocks.empty() && countSent(c.port, 0xF1, 0x000) == 0);
+        for (size_t i = 0; i < c.port.sent.size(); ++i) {
+            CHECK(c.port.sent[i].out.channel == 0);
+        }
+        hud.finish(c.port);
+        CHECK(countSent(c.port, kHudFblock, 0x203) == 0 && c.port.fblocks.empty());
+    }
+}
+
+// S2: a leftover marker without guidance never creates or adopts (52/00 stays unregistered); actual guidance later
+// still creates or adopts properly.
+void staleMarkerDoesNotCreateOrAdopt() {
+    for (int k = 0; k < 2; ++k) {
+        NoNavigation c;
+        c.place.touch(c.place.marker);
+        if (k == 1) {
+            c.car.objects = true;
+            c.car.keepObjects = true;
+            KeptLayout kept;
+            kept.cluster = 0x0101;
+            kept.hasCreated = true;
+            for (int i = 0; i < 6; ++i) {
+                kept.created[i] = static_cast<uint16_t>(i + 1);
+            }
+            CHECK(writeKeptLayout(c.place.layout, kept));
+        }
+        MostHud hud(c.place.config());
+        run(hud, c.port, c.car, c.now, 60000);
+        CHECK(hud.phase() == MostHud::kIdle && !c.place.marked());
+        CHECK(c.port.fblocks.empty() && countSent(c.port, kHudFblock, 0x200) == 0);
+        // Once Android Auto actually guides, it creates (k == 0) or adopts (k == 1) with 52/00.
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 15000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 1 &&
+              c.port.fblocks[0] == (0x10000 | 0x5200));
+        CHECK(countSent(c.port, kHudFblock, 0x200) == (k == 0 ? 6u : 0u));
+        hud.finish(c.port);
+    }
+}
+
+// S3: on a cluster that keeps objects across 0x203, a failed creation or adoption goes to kAbsent with createUndone_
+// (never drawing on channel 0 without 52/00), and the next session looks again and succeeds.
+void failedCreateOrAdoptOnKeptObjects() {
+    // Refused 0x22B after 0x200 succeeded on a keepObjects cluster.
+    {
+        NoNavigation c;
+        c.car.keepObjects = true;
+        c.car.refuseAdd = true;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 60000);
+        CHECK(hud.phase() == MostHud::kAbsent && !hud.showing() && countFkt(c.port, kHudPolygon) == 0);
+        CHECK(c.port.fblocks.size() == 2 && c.port.fblocks[1] == 0x5200);
+        c.car.refuseAdd = false;
+        hud.onSessionEnded();
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 20000);
+        // 0x22B failed so created= was not persisted; keepObjects kept them, so the next session uses channel 0.
+        CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 2);
+        hud.finish(c.port);
+    }
+    // First 0xCFF offer 11 s late -> times out after 10 s, moves to kAbsent, next session succeeds.
+    {
+        NoNavigation c;
+        c.car.keepObjects = true;
+        c.car.offerDelayMs = 11000;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 60000);
+        CHECK(hud.phase() == MostHud::kAbsent && !hud.showing() && countFkt(c.port, kHudPolygon) == 0);
+        CHECK(c.port.fblocks.size() == 2 && c.port.fblocks[1] == 0x5200);
+        c.car.offerDelayMs = 0;
+        hud.onSessionEnded();
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 20000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 3);
+        hud.finish(c.port);
+    }
+    // Failed adoption (no 0xCFF offer) -> moves to kAbsent (never channel 0 kReady), next session adopts.
+    {
+        NoNavigation c;
+        c.car.objects = true;
+        c.car.keepObjects = true;
+        c.car.offer = false;
+        KeptLayout kept;
+        kept.cluster = 0x0101;
+        kept.hasCreated = true;
+        for (int i = 0; i < 6; ++i) {
+            kept.created[i] = static_cast<uint16_t>(i + 1);
+        }
+        CHECK(writeKeptLayout(c.place.layout, kept));
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 60000);
+        CHECK(hud.phase() == MostHud::kAbsent && !hud.showing() && countFkt(c.port, kHudPolygon) == 0);
+        CHECK(c.port.fblocks.size() == 2 && c.port.fblocks[1] == 0x5200);
+        c.car.offer = true;
+        hud.onSessionEnded();
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 10000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 3);
+        CHECK(countSent(c.port, kHudFblock, 0x200) == 0);
+        hud.finish(c.port);
+    }
+}
+
+// N6: on created/adopted fields (52/00 registered), a new 0xCFF still triggers onGuidanceMoved() to remeasure and
+// redraw at the new picture size, while answering Result [00].
+void createdFieldsHandleGuidanceMoved() {
+    NoNavigation c;
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 15000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && offersTaken(c.port) == 1);
+    c.car.pictureW = 126;
+    c.car.pictureH = 77;
+    const size_t before = c.port.sent.size();
+    const Bytes hudPlace({0x02});
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, hudPlace, 0x0101));
+    run(hud, c.port, c.car, c.now, 1000);
+    CHECK(offersTaken(c.port) == 2);
+    CHECK(countFkt(c.port, kHudSize, before) == 2 && countFkt(c.port, kHudSwap, before) == 1);
+    for (size_t i = before; i < c.port.sent.size(); ++i) {
+        const Bytes& d = c.port.sent[i].data;
+        if (c.port.sent[i].out.fkt != kHudPolygon) {
+            continue;
+        }
+        for (size_t k = 6; k + 3 < d.size(); k += 4) {
+            CHECK(((d[k] << 8) | d[k + 1]) < 126 && ((d[k + 2] << 8) | d[k + 3]) < 77);
+        }
+    }
+    // Repeating the same place answers Result [00] without re-reading sizes.
+    const size_t after = c.port.sent.size();
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, hudPlace, 0x0101));
+    run(hud, c.port, c.car, c.now, 500);
+    CHECK(offersTaken(c.port) == 3 && countFkt(c.port, kHudSize, after) == 0);
+    hud.finish(c.port);
+}
+
+// 52/00 is given back after a 45 s grace period when the Android Auto session ends (picture cleared first, fields
+// released, connection closed), and the next session re-adopts the kept handles from kombi-most-layout with lookup
+// lines capped. A new guiding session within 45 s keeps 52/00 with zero release/adopt traffic. Also from kStopped.
+void sessionEndGivesGuidanceBackAndReadopts() {
+    NoNavigation c;
+    c.car.keepObjects = true;
+    Capture log(std::string(c.place.dir) + "/log");
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 15000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 1);
+    // Reconnect within the 45 s grace period (10 s): 52/00 stays up, no release or re-adoption.
+    hud.onSessionEnded();
+    run(hud, c.port, c.car, c.now, 10000);
+    CHECK(hud.phase() == MostHud::kReady && !hud.showing() && c.port.fblocks.size() == 1);
+    CHECK(countSent(c.port, kHudFblock, 0x203) == 0 && countSent(c.port, 0xF1, 0x001) == 0);
+    tell(hud, 8, "Rue A2", 250, "250", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 2000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 1);
+    // Session ends and stays down past the 45 s grace period: fields released, connection closed, 52/00 given back.
+    hud.onSessionEnded();
+    run(hud, c.port, c.car, c.now, 45000 + 3000);
+    CHECK(hud.phase() == MostHud::kIdle && !hud.showing() && !c.place.marked());
+    CHECK(c.port.fblocks.size() == 2 && c.port.fblocks[1] == 0x5200);
+    CHECK(countSent(c.port, kHudFblock, 0x203) == 6 && countSent(c.port, 0xF1, 0x001) == 1);
+    CHECK(!shadowOn(c.port, 0xF1) && !shadowOn(c.port, kHudFblock) && !shadowOn(c.port, kRegistryFblock));
+    // Next session: re-adopts with 52/00 without creating new objects, and lookup lines stay capped to 1 session.
+    const size_t before = c.port.sent.size();
+    tell(hud, 8, "Rue B", 250, "250", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 6000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing());
+    CHECK(c.port.fblocks.size() == 3 && c.port.fblocks[2] == (0x10000 | 0x5200));
+    CHECK(countSent(c.port, kHudFblock, 0x200, before) == 0 && countSent(c.port, kHudFblock, 0x22B, before) == 0);
+    // Cluster goes silent (kStopped): ending the session still gives 52/00 back after 45 s, and the next session
+    // re-adopts.
+    c.car.drawSilent = true;
+    tell(hud, 2, "Rue C", 400, "400", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 15000);
+    CHECK(hud.phase() == MostHud::kStopped && c.port.fblocks.size() == 3);
+    c.car.drawSilent = false;
+    hud.onSessionEnded();
+    run(hud, c.port, c.car, c.now, 45000 + 2000);
+    CHECK(hud.phase() == MostHud::kIdle && c.port.fblocks.size() == 4 && c.port.fblocks[3] == 0x5200);
+    tell(hud, 8, "Rue D", 200, "200", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 6000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.size() == 5);
+    hud.finish(c.port);
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "looking for the cluster's guidance fields") == 1);
+    CHECK(occurrences(text, "guidance fields ready:") == 1);
+}
+
+// B1: on a car without navigation, if the next turn moves past 1 mile before checkSizes() runs, the service waits in
+// kIdle without counting a try toward kAbsent, and creates once a turn comes within a mile (even after > 3 rounds).
+void waitsInIdleWhenTurnIsOverOneMile() {
+    NoNavigation c;
+    MostHud hud(c.place.config());
+    for (int round = 0; round < 4; ++round) {
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        runUntil(hud, c.port, c.car, c.now, MostHud::kSizes, 3000);
+        // Next turn is 50 km away (> 1 mile): presenter clears has_ before checkSizes() runs at 10 s.
+        tell(hud, 8, "Motorway", 50000, "50", kUnitKilometres);
+        run(hud, c.port, c.car, c.now, 12000);
+        CHECK(hud.phase() == MostHud::kIdle && countSent(c.port, kHudFblock, 0x200) == 0);
+    }
+    // Now a turn comes within a mile: creates and draws normally.
+    tell(hud, 8, "Exit", 400, "400", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 15000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && countSent(c.port, kHudFblock, 0x200) == 6);
+    hud.finish(c.port);
+}
+
+// C1: on a car without navigation and without 0x52, if fields answer without a matching created= in kombi-most-layout,
+// log a distinct line once per run instead of "guidance fields ready".
+void unrecognizedFieldsLogDistinctLine() {
+    NoNavigation c;
+    c.car.fieldsMissing = false;
+    Capture log(std::string(c.place.dir) + "/log");
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 15000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.empty());
+    hud.finish(c.port);
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "without matching created= handles in kombi-most-layout") == 1);
+    CHECK(text.find("guidance fields ready:") == std::string::npos);
+}
+
+// C3: 0xCFF offers with display byte >= 4 are answered [01] without advancing create() or triggering onGuidanceMoved,
+// and distinct 0xCFF offers while 52/00 is ours are logged.
+void cffDisplayFourOrMoreRefused() {
+    NoNavigation c;
+    c.car.offer = false;
+    Capture log(std::string(c.place.dir) + "/log");
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    runUntil(hud, c.port, c.car, c.now, MostHud::kCreate, 15000);
+    // Wait until 52/00 is registered (step 2).
+    for (int i = 0; i < 40 && c.port.fblocks.empty(); ++i) {
+        run(hud, c.port, c.car, c.now, 100);
+    }
+    CHECK(c.port.fblocks.size() == 1);
+    // Offer with display byte 0x04 -> answered [01], does not advance to packet connection or create objects.
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x04, 0x00}), 0x0101));
+    run(hud, c.port, c.car, c.now, 1000);
+    CHECK(countSent(c.port, kHudFblock, 0x200) == 0 && countSent(c.port, 0xF1, 0x000) == 0);
+    bool saw01 = false;
+    for (size_t i = 0; i < c.port.sent.size(); ++i) {
+        if (c.port.sent[i].out.fblock == kGuidanceFblock && c.port.sent[i].out.fkt == kGuidanceMovedFkt &&
+            c.port.sent[i].data == Bytes({0x01})) {
+            saw01 = true;
+        }
+    }
+    CHECK(saw01);
+    // Offer with display byte 0x01 -> answered [00], proceeds to create and draw.
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x01, 0x00}), 0x0101));
+    run(hud, c.port, c.car, c.now, 5000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing());
+    // Later offer with display byte 0x04 while kReady -> answered [01], does not re-read sizes.
+    const size_t before = c.port.sent.size();
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x04, 0x01}), 0x0101));
+    run(hud, c.port, c.car, c.now, 500);
+    size_t n00 = 0, n01 = 0;
+    for (size_t i = 0; i < c.port.sent.size(); ++i) {
+        const Message& m = c.port.sent[i];
+        if (m.out.fblock == kGuidanceFblock && m.out.fkt == kGuidanceMovedFkt) {
+            CHECK(m.out.op == kMostOpStatus && m.out.addr == 0x0101 && m.out.inst == 0);
+            if (m.data == Bytes({0x00})) {
+                ++n00;
+            } else if (m.data == Bytes({0x01})) {
+                ++n01;
+            }
+        }
+    }
+    CHECK(n00 == 1 && n01 == 2 && countFkt(c.port, kHudSize, before) == 0);
+    hud.finish(c.port);
+    const std::string text = log.stop();
+    CHECK(text.find("0xCFF offer while 52/00 is ours: 2 bytes: 04 00 (refused [01])") != std::string::npos);
+    CHECK(text.find("0xCFF offer while 52/00 is ours: 2 bytes: 01 00 (accepted [00])") != std::string::npos);
+}
+
+// Nit: pre-52/00 registry read retries once on timeout; 0x22B refusal does not persist created= in kombi-most-layout.
+void pre52RegistryRetryAndAddRefusalNoCreatedFile() {
+    {
+        NoNavigation c;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        runUntil(hud, c.port, c.car, c.now, MostHud::kCreate, 15000);
+        // Drop the first pre-52/00 registry request, then answer the retry.
+        c.car.silent = true;
+        run(hud, c.port, c.car, c.now, 1400);
+        c.car.silent = false;  // retry succeeds
+        run(hud, c.port, c.car, c.now, 6000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing());
+        hud.finish(c.port);
+    }
+    {
+        NoNavigation c;
+        c.car.refuseAdd = true;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 15000);
+        CHECK(hud.phase() == MostHud::kAbsent);
+        KeptLayout kept;
+        CHECK(readKeptLayout(c.place.layout, kept) == kKeptRead && !kept.hasCreated);
+        hud.finish(c.port);
+    }
+}
+
+// The stop never waits long for a silent cluster: 52/00 given back before anything is waited for, the creation
+// answers waited for 2 s at most (the supervisor kills the service 10 s after SIGTERM).
+void stopsQuicklyOnSilentCluster() {
+    NoNavigation c;
+    c.car.createSilent = true;
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    runUntil(hud, c.port, c.car, c.now, MostHud::kCreate, 15000);
+    while (countSent(c.port, kHudFblock, 0x200) < 6) {
+        run(hud, c.port, c.car, c.now, 5);
+    }
+    int pumped = 0;
+    size_t fblocksAtFirstPump = 0;
+    c.port.onPump = [&pumped, &fblocksAtFirstPump, &c](int ms) {
+        if (pumped == 0) {
+            fblocksAtFirstPump = c.port.fblocks.size();
+        }
+        pumped += ms;
+    };
+    hud.finish(c.port);
+    CHECK(fblocksAtFirstPump == 2 && c.port.fblocks[1] == 0x5200);
+    CHECK(pumped <= 2000 + 300 + 200 && pumped >= 2000);
+    CHECK(countSent(c.port, 0xF1, 0x001) == 1 && !shadowOn(c.port, 0xF1) && !shadowOn(c.port, kGuidanceFblock));
+}
+
+// A call refused on fields we created (the cluster restarted, say): undone, and the next session creates them again.
+void createdFieldsLost() {
+    NoNavigation c;
+    Capture log(std::string(c.place.dir) + "/log");
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 15000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && countSent(c.port, kHudFblock, 0x200) == 6);
+    c.car.refuseFkt = kHudSwap;
+    tell(hud, 2, "Rue B", 900, "900", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 10000);
+    CHECK(hud.phase() == MostHud::kAbsent && countSent(c.port, kHudFblock, 0x203) == 6);
+    CHECK(c.port.fblocks.size() == 2 && !shadowOn(c.port, 0xF1));
+    c.car.refuseFkt = 0;
+    hud.onSessionEnded();
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 20000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && countSent(c.port, kHudFblock, 0x200) == 12);
+    hud.finish(c.port);
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "removed: the cluster refused a call") == 1);
+}
+
+// kombi-off while a picture is being drawn: nothing counts as shown afterwards.
+void turnedOffWhileDrawing() {
+    NoNavigation c;
+    c.car.answerDelayMs = 2000;
+    MostHud hud(c.place.config());
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, c.port, c.car, c.now, 14000);
+    c.place.touch(c.place.off);
+    run(hud, c.port, c.car, c.now, 6000);
+    CHECK(hud.phase() == MostHud::kAbsent && !hud.showing());
+    hud.finish(c.port);
+}
+
+void createsFields() {
+    createsAndDraws();
+    adoptsLeftFields();
+    noAdoptionWithoutMatchingKeptIds();
+    registryRereadAbortsBefore52();
+    staleMarkerDoesNotCreateOrAdopt();
+    failedCreateOrAdoptOnKeptObjects();
+    createdFieldsHandleGuidanceMoved();
+    sessionEndGivesGuidanceBackAndReadopts();
+    waitsInIdleWhenTurnIsOverOneMile();
+    unrecognizedFieldsLogDistinctLine();
+    cffDisplayFourOrMoreRefused();
+    pre52RegistryRetryAndAddRefusalNoCreatedFile();
+    stopsQuicklyOnSilentCluster();
+    createdFieldsLost();
+    turnedOffWhileDrawing();
+    createsOnlyWithoutNavigation();
+    createFailures();
+    createsAfterKeptLayout();
+    stopsWhileCreating();
+    createdFieldsTurnedOff();
+}
 
 int main() {
     registryAndSizes();
@@ -1383,10 +2202,12 @@ int main() {
     learnedWithoutTheirSizes();
     sixWaStaysSixWa();
     unusableFields();
+    createsFields();
     printf(
         "PASS kombi most: registry, sizes, calls, pictures, views, presenter, neighbours, drawing and clearing, "
         "pacing, Ethernet and BMW navigation first, cold cluster, late answers, silent cluster, head-up display, "
         "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields deduced from "
-        "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation\n");
+        "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation, "
+        "fields created without BMW navigation, undone on failure or stop\n");
     return 0;
 }
