@@ -4,7 +4,8 @@
 // whole of platform/car_audio.cpp with a fake vMOST port standing for the car's ConnectionMaster and a fake /proc. What
 // is checked: nothing opens before the route is the car's answer, the music plays once it is, it stops at once when
 // another source takes the route, the phone is told, a route goes back only once its output is closed, everything is
-// given back, a lost or refusing link, and the refusal lines; the music acked as the car takes it, its window kept.
+// given back, a lost or refusing link, and the refusal lines; the music acked as the car takes it, its window kept;
+// the music of a phone that sends it as it plays it, kept playing through the stalls of a Wi-Fi link.
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -309,6 +310,104 @@ void checkPlayedCounts() {
         "PASS car audio, music acked as played: the output's counts and format, its room for the lead and the "
         "phone's window, a phone held to them plays on the car's clock without a drop or an underrun, at 48 kHz and "
         "converted to 44.1 kHz");
+}
+
+// A phone that sends its music as it plays it, as the phones seen do (#393): a message of 1881 frames (42.65 ms at the
+// car's 44.1 kHz) each time one is due on the clock, never ahead, and after a stall of the link, at once, all those the
+// stall held back. Acked as AASession acks its music.
+struct LivePhone {
+    static const unsigned kFrames = 1881, kRate = 44100;
+
+    evo::EvoAudioOut& out;
+    aa::PlayedAcks acks;
+    std::vector<uint8_t> message;
+    uint32_t start;
+    unsigned sent;
+
+    explicit LivePhone(evo::EvoAudioOut& o) : out(o), message(kFrames * 4, 0x11), start(evo::monoMs()), sent(0) {}
+
+    void runFor(unsigned ms) {
+        const uint32_t begin = evo::monoMs();
+        do {
+            uint32_t given = 0, taken = 0, perSecond = 0;
+            const unsigned due =
+                1 + static_cast<unsigned>(static_cast<uint64_t>(evo::monoMs() - start) * kRate / (kFrames * 1000));
+            while (sent < due) {
+                out.push(message.data(), message.size());
+                out.counts(given, taken, perSecond);
+                acks.add(given, evo::monoMs());
+                ++sent;
+            }
+            out.counts(given, taken, perSecond);
+            acks.due(taken, aa::PlayedAcks::leadBytes(perSecond), evo::monoMs());
+            usleep(2000);
+        } while (evo::monoMs() - begin < ms);
+    }
+    // The link stalls: nothing arrives for that long, the phone plays on.
+    void stall(unsigned ms) { usleep(ms * 1000); }
+};
+
+// One run of the music through the stalls, on an output that plays on the clock. False when a count is not the
+// expected one: a PC that held this test's own thread back for long cuts the music too, so the caller tries again.
+bool musicThroughStalls(const char* name) {
+    realtime(name);
+    evo::EvoAudioOut out(name, evo::kMediaWaitMs, false, evo::kMediaGatherMs);  // as the service builds its music's
+    out.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
+    out.format(LivePhone::kRate, 2);
+    CHECK(out.start());
+    out.allow(true);
+    LivePhone phone(out);
+    // Nothing is played while the music gathers; it plays within a second.
+    phone.runFor(evo::kMediaGatherMs / 2);
+    const bool gathered = out.played() == 0;
+    phone.runFor(1000 - evo::kMediaGatherMs / 2);
+    bool ok = gathered && out.played() > 0;
+    // Stalls shorter than what was gathered (xexu059's G20 saw 150 to 400 ms, #393): the music plays through them,
+    // and no ack waits its second out.
+    const unsigned stalls[] = {150, 250, 300};
+    for (unsigned stall : stalls) {
+        phone.stall(stall);
+        phone.runFor(800);
+    }
+    ok = ok && count(name, kUnderruns) == 0 && out.takeCuts() == 0 && phone.acks.forced() == 0;
+    // A stall longer than what was gathered cuts the music, once, and the cut is counted; it then plays on.
+    phone.stall(900);
+    phone.runFor(1000);
+    ok = ok && count(name, kUnderruns) == 1 && out.takeCuts() == 1 && out.takeCuts() == 0;
+    const unsigned long long played = out.played();
+    phone.runFor(300);
+    ok = ok && out.played() > played;
+    out.stop();
+    return ok;
+}
+
+void checkMusicReserve() {
+    // With 100 ms gathered, what the music had before: ALSA's own 200 ms, and the same stalls cut it.
+    {
+        const char* const name = "test-thin";
+        realtime(name);
+        evo::EvoAudioOut out(name, evo::kMediaWaitMs);
+        out.format(LivePhone::kRate, 2);
+        CHECK(out.start());
+        out.allow(true);
+        LivePhone phone(out);
+        phone.runFor(800);
+        CHECK(out.played() > 0);
+        phone.stall(350);
+        phone.runFor(600);
+        CHECK(count(name, kUnderruns) >= 1 && out.takeCuts() >= 1);
+        out.stop();
+    }
+    const char* const names[] = {"test-reserve-1", "test-reserve-2", "test-reserve-3"};
+    bool ok = false;
+    for (unsigned i = 0; i < 3 && !ok; ++i) {
+        ok = musicThroughStalls(names[i]);
+    }
+    CHECK(ok);
+    puts(
+        "PASS car audio, the music's reserve: a phone that sends its music as it plays it, 500 ms gathered before "
+        "playing, Wi-Fi stalls of 150 to 300 ms not heard, no ack forced, a stall of 900 ms cut once and counted; "
+        "with 100 ms, a stall of 350 ms cuts");
 }
 
 // The car's ConnectionMaster, as far as the requests go: what is sent is recorded with the outputs open at that
@@ -1146,6 +1245,7 @@ int main(int argc, char** argv) {
     CHECK(refuseOpens && xrunOnce && count && closeDelay && realtime);
     checkOutput();
     checkPlayedCounts();
+    checkMusicReserve();
     // The service's lines go to a file for the time of the car's checks.
     char logPath[] = "/tmp/entry-car-audio-log-XXXXXX";
     const int logFd = mkstemp(logPath);

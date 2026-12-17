@@ -233,10 +233,15 @@ During a session the sound never ends or delays Android Auto:
   lead, its music's window is widened to 32 messages (`max_unacked`, the music only, only with the box): ten messages
   of 10 ms are 100 ms of music per round trip of the link, too little once round trips reach 100 ms. The phone keeps
   the lead and its window ahead of the car and no more, and sends as fast as the car plays, whatever its own clock;
-  round trips up to 300 ms and a stall of 400 ms are not heard. A message the car cannot take yet (its route not
+  round trips up to 300 ms are not heard. A message the car cannot take yet (its route not
   granted, its output closed) is acked a second after it came, so that the phone slows down but never stops; how many,
   with *Keep logs*, ends the `[Session]` line (below). Prompts are acked as they arrive (their route may keep them
   waiting); the picture as before.
+- The music starts playing once 500 ms of it are there (or 500 ms after its first sound): a phone sends its music as
+  it plays it, never ahead, so what the car holds when it starts is all that covers a stall of the Wi-Fi link. A
+  stall shorter than that is not heard; a pause, a skip or a new track is heard half a second later. A longer stall
+  cuts the music, which gathers 500 ms again before playing on; how many cuts, with *Keep logs*, ends the `[Session]`
+  line too.
 - A route refused or not answered (15 s for the music, 4 s for a prompt or the Assistant's voice, whose `0x319` only
   falls back to `0x31A` as said above; each `ProcessingAck` gives the car that time
   again, 30 s at most; a request `vmostd` keeps refusing counts from its first try), or an output that does not open
@@ -729,6 +734,7 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `within 25 ms of the previous one` | Pictures that arrived less than 25 ms after the previous one: pictures in pairs, of which the screen only draws the second |
 | `held`, `longest` | Wireless only: pictures held until 25 ms after the previous one, and the longest wait. Always 0 over USB |
 | `music: N acked by force` | Only with the *Android Auto sound (experimental)* box: the phone's music messages acked a second after they came, before the car played them (its route not granted, its output closed). Several while the music plays: the car's output is not keeping up |
+| `N cut(s)` | Same box: the times the car's music output ran out of sound and more came less than 1.5 s later: the music was cut. With a `longest silence` above 500 ms on the same line, a stall of the link; without, a pause, a skip or the gap between two tracks |
 
 ### The phone's music jumping after a key
 

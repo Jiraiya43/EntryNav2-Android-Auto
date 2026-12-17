@@ -21,7 +21,6 @@ const int kFormatS16LE = 2;             // SND_PCM_FORMAT_S16_LE
 const int kAccessRwInterleaved = 3;     // SND_PCM_ACCESS_RW_INTERLEAVED
 const unsigned kLatencyUs = 200000;     // what the car's ALSA keeps ahead of the DSP
 const int kWaitSliceMs = 100;           // the longest a write waits for room: how soon allow(false) or stop() is seen
-const unsigned kGatherMs = 100;         // gathered before playing, and again after the output ran dry
 const unsigned kChunkMs = 20;           // written at a time
 const uint32_t kReopenPauseMs = 500;    // after an open that failed
 const uint32_t kRecoverPauseMs = 1000;  // after a write the output could not recover from
@@ -46,10 +45,11 @@ bool loadSymbol(void* lib, const char* name, T& out) {
 }
 }  // namespace
 
-EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts)
+EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned gatherMs)
     : name_(pcm),
       maxMs_(maxMs),
       prompts_(prompts),
+      gatherMs_(gatherMs),
       roomPushes_(0),
       roomMs_(0),
       lib_(nullptr),
@@ -63,6 +63,7 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts)
       played_(0),
       given_(0),
       largestPush_(0),
+      cuts_(0),
       opened_(false),
       lastWriteMs_(0),
       pcm_(nullptr),
@@ -181,7 +182,7 @@ size_t EvoAudioOut::limitBytes() const {
 }
 
 size_t EvoAudioOut::gatherBytes() const {
-    return static_cast<size_t>(rate_) * channels_ * 2 * kGatherMs / 1000;
+    return static_cast<size_t>(rate_) * channels_ * 2 * gatherMs_ / 1000;
 }
 
 void EvoAudioOut::push(const uint8_t* pcm, size_t len) {
@@ -281,6 +282,14 @@ void EvoAudioOut::counts(uint32_t& given, uint32_t& taken, uint32_t& perSecond) 
 unsigned long long EvoAudioOut::played() {
     pthread_mutex_lock(&mu_);
     const unsigned long long n = played_;
+    pthread_mutex_unlock(&mu_);
+    return n;
+}
+
+unsigned EvoAudioOut::takeCuts() {
+    pthread_mutex_lock(&mu_);
+    const unsigned n = cuts_;
+    cuts_ = 0;
     pthread_mutex_unlock(&mu_);
     return n;
 }
@@ -385,10 +394,10 @@ void EvoAudioOut::loop() {
         }
         if (chunkAt >= chunk.size()) {
             if (gathering_ && queue_.size() < gatherBytes()) {
-                // Gathered for kGatherMs at most: the end of a prompt plays even when less follows.
+                // Gathered for gatherMs_ at most: the end of a prompt plays even when less follows.
                 const uint32_t now = monoMs();
                 gatherFrom_ = gatherFrom_ ? gatherFrom_ : (now ? now : 1);
-                if (now - gatherFrom_ < kGatherMs) {
+                if (now - gatherFrom_ < gatherMs_) {
                     const struct timespec until = monotonicIn(kChunkMs);
                     pthread_cond_timedwait(&cv_, &mu_, &until);
                     pthread_mutex_unlock(&mu_);
@@ -398,7 +407,9 @@ void EvoAudioOut::loop() {
             gathering_ = false;
             gatherFrom_ = 0;
             if (queue_.empty()) {
-                gathering_ = true;  // ran dry: gather again before playing on
+                // A prompt gathers again before playing on. The music does not: ALSA still holds sound, which waiting
+                // here for a whole gather would run dry.
+                gathering_ = prompts_;
                 pthread_mutex_unlock(&mu_);
                 continue;
             }
@@ -434,6 +445,11 @@ void EvoAudioOut::loop() {
             }
             n = ready;  // an underrun or a suspend, reported by the wait
         }
+        if (n == -EPIPE) {
+            pthread_mutex_lock(&mu_);
+            ++cuts_;  // ALSA ran dry, and here is more sound: it was cut
+            pthread_mutex_unlock(&mu_);
+        }
         if (recover_(pcm_, static_cast<int>(n), 1) < 0) {
             closeOutput();
             chunk.clear();
@@ -441,6 +457,10 @@ void EvoAudioOut::loop() {
             pthread_mutex_lock(&mu_);
             retryAt_ = monoMs() + kRecoverPauseMs;
             pthread_mutex_unlock(&mu_);
+        } else {
+            // ALSA starts again from nothing: as at the opening, the sound is gathered first (after the chunk in hand).
+            gathering_ = true;
+            gatherFrom_ = 0;
         }
     }
 }

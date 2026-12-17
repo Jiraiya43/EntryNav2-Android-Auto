@@ -61,6 +61,9 @@ const unsigned kCarRate = 44100;
 // What may wait before its route is granted or the output plays: a second of music, 4 s of prompt (older sound is
 // dropped rather than played late).
 const unsigned kMediaWaitMs = 1000, kGuidanceWaitMs = 4000;
+// The music gathered before it starts playing: what covers a stall of the Wi-Fi link (evo_audio_out.hpp). A pause, a
+// skip or a new track is heard that much later.
+const unsigned kMediaGatherMs = 500;
 // The service stops: the outputs' closing awaited this long, then the routes given back within kFinishMs.
 const uint32_t kCloseWaitMs = 500;
 const uint32_t kFinishMs = audio::kGiveBackAnswerMs + 1000;
@@ -100,6 +103,8 @@ public:
     // ---- any thread ----
     // iDrive's call status (ServiceApp's "call" command): no speech route during a call.
     void callChanged(bool inCall);
+    // The music's cuts since the last call (EvoAudioOut::takeCuts): for the [Session] line.
+    unsigned takeMusicCuts() { return media_.takeCuts(); }
 
     // ---- VmostPeer (the controller reader's thread) ----
     bool wants(const VmostMsgView& m) const override;

@@ -9,8 +9,16 @@
 // player may hold it (the Bluetooth or USB player on the same channels of the DSP), and what is written would not be
 // heard. It closes as soon as the route goes, and after 1.5 s without sound, so that the player the driver picks can
 // open it; the route is given back only once it is closed (isOpen()). Sound that comes before the route waits, up to
-// the output's limit (the oldest dropped beyond it); up to 100 ms gather before it starts playing, and again after it
-// ran dry. The plug PCMs of the car convert rate, format and channels.
+// the output's limit (the oldest dropped beyond it). The plug PCMs of the car convert rate, format and channels.
+//
+// Before it starts playing, the output gathers what it was built for (100 ms, the music 500 ms, kMediaGatherMs), for
+// that long at most. A phone sends its music as it plays it, a message of 42.67 ms every 42.67 ms on the phones seen
+// (#393), never ahead: what the car holds when it starts playing is all that covers a stall of the link. With 100 ms
+// that was ALSA's own 200 ms, and a Wi-Fi stall of 250 ms cut the music.
+//  - A prompts output gathers again each time its queue empties (prompts come in pieces).
+//  - The music does not: its queue empties between two messages while ALSA still holds sound, and waiting there for
+//    500 ms would run ALSA dry. It gathers again only after ALSA itself ran dry (an underrun: a cut, counted), or
+//    after it closed.
 //
 // A prompts output (the guidance) plays its sound at once or not at all: what waited more than 1.5 s when it opens is
 // dropped (a "turn right now" granted 20 s late is not played), and when it runs dry it is started (snd_pcm_start) so
@@ -44,10 +52,12 @@ public:
     static const uint32_t kPlayingAfterWriteMs = 300;
     // A prompts output: sound older than this when the output opens is dropped.
     static const uint32_t kPromptMaxAgeMs = 1500;
+    // Gathered before playing, unless the output is built for more.
+    static const unsigned kGatherMs = 100;
 
     // pcm: the ALSA name, kept as given. maxMs: what may wait, at the format of the moment. prompts: a prompts output
-    // (see above).
-    EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts = false);
+    // (see above). gatherMs: the sound gathered before it starts playing.
+    EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts = false, unsigned gatherMs = kGatherMs);
     ~EvoAudioOut();
     // Loads the car's libasound (shared with the other outputs and the microphone through dlopen's count) and starts
     // the thread. False when libasound or one of its functions is missing, or when the thread cannot start.
@@ -75,6 +85,9 @@ public:
     bool busy(uint32_t nowMs);
     // Bytes written to the output since start(): for the tests.
     unsigned long long played();
+    // How many times ALSA ran dry with more sound to play (the sound cut, heard) since the last call. Sound that comes
+    // back within kIdleCloseMs of a pause or of a track's end counts too. Any thread.
+    unsigned takeCuts();
     // The bytes given to push() and, of those, the bytes taken from the queue (written, or dropped: past the limit, by
     // clear(), allow(false), a format change, cut from a push as part of a frame), since the output was made, both
     // wrapping at 2^32; and the bytes a second of the format of the moment. Any thread.
@@ -92,7 +105,7 @@ private:
     bool load();
     void* openOutput(const char* name, unsigned rate, unsigned channels);
     void closeOutput();
-    // Under mu_: what the format allows to wait, and the 100 ms to gather.
+    // Under mu_: what the format allows to wait, and what is gathered before playing.
     size_t limitBytes() const;
     size_t gatherBytes() const;
 
@@ -102,6 +115,7 @@ private:
     const char* name_;  // under mu_
     unsigned maxMs_;
     bool prompts_;
+    unsigned gatherMs_;
     unsigned roomPushes_, roomMs_;
     void* lib_;
     pthread_t thread_;
@@ -118,6 +132,7 @@ private:
     unsigned long long played_;
     uint32_t given_;        // bytes given to push(), wrapping
     size_t largestPush_;    // the largest push seen (roomFor)
+    unsigned cuts_;         // ALSA ran dry with more sound to play, since takeCuts()
     bool opened_;           // the thread's output is open
     uint32_t lastWriteMs_;  // the last write, or the opening
     // Thread only.

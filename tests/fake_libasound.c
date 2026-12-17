@@ -18,7 +18,7 @@
 
 enum { kSound = 0, kSilent = 1, kBroken = 2 };
 enum { kNonBlocking = 1, kFramesPerMs = 16, kPeriodFrames = 320 };
-enum { kPlayback = 0, kOutputs = 16 };
+enum { kPlayback = 0, kOutputs = 24 };
 
 struct fake_pcm {
     int mode;

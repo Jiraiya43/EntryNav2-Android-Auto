@@ -596,10 +596,12 @@ int main(int argc, char** argv) {
                 app.video.takeFrameGaps();
             } else if (nowMs - paceMs >= 10000) {
                 const evo::FrameGapStats gaps = app.video.takeFrameGaps();
-                // With the sound box, the music's acks the car gave before playing it (core/played_acks.hpp).
-                char music[48] = "";
+                // With the sound box, the music's acks the car gave before playing it (core/played_acks.hpp), and the
+                // times its output ran dry while it played (evo_audio_out.hpp).
+                char music[64] = "";
                 if (phoneAudio) {
-                    snprintf(music, sizeof(music), "; music: %u acked by force", app.session.takeForcedAcks());
+                    snprintf(music, sizeof(music), "; music: %u acked by force, %u cut(s)",
+                             app.session.takeForcedAcks(), app.carAudio.takeMusicCuts());
                 }
                 ELOG("Session",
                      "in %u s: the phone's longest silence %u ms; video: %u frames, %u within %u ms of the previous "

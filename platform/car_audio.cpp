@@ -75,7 +75,7 @@ void CarAudio::setCarForTest(const char* procDir, const char* wlanFlag) {
 }
 
 CarAudio::CarAudio()
-    : media_(kMediaPcm, kMediaWaitMs),
+    : media_(kMediaPcm, kMediaWaitMs, false, kMediaGatherMs),
       guidance_(kGuidancePcm, kGuidanceWaitMs, true),
       loss_(nullptr),
       lossUser_(nullptr),
