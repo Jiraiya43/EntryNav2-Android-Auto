@@ -13,91 +13,114 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17 · PC
+
+Stable version, published without a release candidate. For a driver: Android Auto comes back sooner after park assist
+and gets ready sooner at the car's start, the music of the *Android Auto sound* box rides out short stalls of the
+wireless link, the car's volume level is known from the start, the car's heading goes to the phone as its compass, and
+the steering wheel's voice key no longer freezes iDrive on software of 2018 and before. Tested on PC. A test build with
+all of it but the voice key's change and the requests after park assist (1.0.1-alpha.7) ran in the reference G20 (iDrive
+software 202111011321, wireless) for five minutes at a standstill: each entry says what that showed. Installs from a USB
+stick on a car that runs 0.13.0-rc.10 or later; after it, the phone meets the car as a new car, once. 1.0.1 is not
+released: 1.0.1-alpha.1 to alpha.7 were car test builds, not published.
+
 ### Added
 
-- [docs/VERSIONING.md](docs/VERSIONING.md): how versions are numbered, tested and released, on a single `main`
-  branch with tags; a `release/X.Y` branch only to fix a stable version.
-- At a stop, the map can now point the way the car faces rather than the way the phone lies in it: the car gives the
-  phone its heading as a compass. It is the car's direction while it drives forward, kept while the car stands still;
-  when the car reverses, moves off, or loses its GPS position, it is dropped and the phone uses its own compass again:
-  a heading is never guessed. Only where the car's position goes to the phone (the *Use the phone's GPS* box unticked)
-  and the car gives its gear; it works from the first connection, and until the car has first driven forward with a
-  GPS position the phone keeps its own compass. Google Maps is known to follow a car's compass only after some
-  driving; not yet seen on our cars
-  ([maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding)). Tested on PC.
+- The car's heading goes to the phone as its compass, for Android Auto's map at a stop, which turned with the way the
+  phone lay in the car. It is the course of the car's positions while the gear says drive, kept while the car stands
+  still, and never made up: the phone is told there is none in reverse, neutral or park, and until the car has driven
+  forward with a position ([maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding)). Tested
+  on PC only ([#403](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/403)).
+- Service log: when the phone's music jumps to another track or back within 3 s of a key sent to the phone, a line says
+  which key and how long after ([maintenance](docs/MAINTENANCE.md#the-phones-music-jumping-after-a-key)), for the jumps
+  to the previous track of [#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298). Nothing else changes.
+  Tried in a G20 with a test build (1.0.1-alpha.7)
+  ([#398](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/398)).
+- [docs/VERSIONING.md](docs/VERSIONING.md): how versions are numbered, tested and released, on a single `main` branch
+  with tags; a `release/X.Y` branch only to fix a stable version.
 
 ### Changed
 
-- The documentation is in English only: the French README, installation guide and changelog are removed, with
-  the pages that only pointed to them (`CHANGELOG.en.md`, `docs/COMPATIBILITE.md`, `docs/INSTALLATION.en.md`).
-  They stay in the 1.0.0 sources.
-- Service log, a diagnostic only, nothing fixed yet: pressing the iDrive controller on one icon of Android Auto's
-  side bar (the notifications, or the one that swaps the two views) also took the phone's music to the previous
-  track ([#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298)). For that press the service sends
-  the phone the controller's centre key only, a press then its release, never a track key; the cause, in the phone
-  or in iDrive, is not found. When the phone's music goes back to the track before, back within its track or to
-  another track less than 3 seconds after a key sent to the phone, the log now says so with that key and the time
-  since its press, 16 times at most per connection (`[AASession] media status ch12: the phone's music went back to
-  the track before, 380 ms after the car pressed key 23 for it (released after 140 ms)`). With *Keep logs* ticked,
-  the service's and the app's logs of a drive where it happens tell who skipped
-  ([maintenance](docs/MAINTENANCE.md#the-phones-music-jumping-after-a-key)). The track's title is never written.
-  Tested on PC.
+- At the car's start, when the car's access point is not up yet, the supervisor no longer waits a fixed 5 s before its
+  next check: it looks every 500 ms and goes on as soon as the access point is up, up to 4.5 s sooner. Tried in a G20
+  with a test build (1.0.1-alpha.7): ready 4.3 s after the access point was asked for, against 6.6 to 10.1 s at the
+  three starts before; at that start Android Auto did not come sooner, the phone's Bluetooth being ready later still.
+  Idea from xexu059 ([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393),
+  [#395](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/395)).
+- The documentation is in English only: the French README, installation guide and changelog are removed, with the pages
+  that only pointed to them (`CHANGELOG.en.md`, `docs/COMPATIBILITE.md`, `docs/INSTALLATION.en.md`). They stay in the
+  1.0.0 sources.
 
 ### Fixed
 
-- The roundabout exit on the cluster and the head-up display is written in iDrive's language: *Ausfahrt 2* in
-  German, *Sortie 2* in French, *Exit 2* in English, and likewise in Spanish, Italian, Portuguese and Polish. It was
-  always in French on the G series and always in English on the F series, whatever iDrive's language. In iDrive's
-  other languages it stays in English, as the Android Auto menu does (Russian included), and so it does until the app
-  has read the language. A language changed in iDrive's settings shows from the next arrow, on the same roundabout too
-  ([maintenance](docs/MAINTENANCE.md#the-roundabout-exit-on-the-cluster)). Tested on PC.
-- Volume: the first turn of the knob after Android Auto comes up shows the volume pill, as the next ones do. Until
-  now the service learned the car's volume level only at the first turn or press of the knob, so that first turn
-  darkened Android Auto's picture for a moment instead. The car refuses the read the service asked it with, on every
-  car; the service now asks for the level the way iDrive asks for its own volume bar, and gets it as soon as it
-  starts ([#288](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/288)). The knob's press and turn stay
-  iDrive's: the volume and the mute work as before. The service log shows the level right after the start
-  (`[Knob] volume level: 30 (0 to 100)`). Tested on PC.
+- The steering wheel's voice key froze iDrive on an F22 with iDrive software 201811150004, at each press with Android
+  Auto on screen, and iDrive had to be restarted by hand (1.0.0). On that software and older ones, and when the version
+  cannot be read, the app now only hears the key: it stays iDrive's, as before 1.0.0, and nothing of iDrive's is called.
+  Later software keeps the Assistant on a short press
+  ([maintenance](docs/MAINTENANCE.md#the-steering-wheels-voice-key-the-phones-assistant)). Why it froze is not known.
+  Tested on PC only ([#405](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/405)).
+- After reverse, Android Auto's picture stayed hidden up to 15 s after park assist's view had closed, when iDrive came
+  back on one of its own screens (11 s on a G20). It now comes back when park assist ends. Diagnosis and idea from
+  xexu059. Tested on PC only ([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393),
+  [#394](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/394)).
+- Shown over an iDrive screen that refuses the app's pages, Android Auto no longer goes through seven seconds of
+  requests again each time the camera or park assist gives the screen back: it goes on asking for its menu once a
+  second, and takes the hold at the first request iDrive performs. This does not make iDrive accept the page: started on
+  its Media/Radio list with the last audio source not there yet, iDrive opens its own "source not available" window and
+  performs nothing of an app until the driver moves it (read in iDrive's code; in the reference car's logs, 31 arrivals
+  of the phone refused out of 36 on that list, 1 out of 24 on the main menu). Until then Android Auto is shown and the
+  controller also acts on iDrive's screen underneath. Tested on PC only
+  ([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393),
+  [#397](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/397)).
+- *Android Auto sound*: stalls of the wireless link of 150 to 400 ms cut the music, the car's output holding only 100 ms
+  of it when it started playing. It now gathers 500 ms first, so a pause, a skip or a new track is heard half a second
+  later; prompts keep their 100 ms. The cuts are counted at the end of the service log's `[Session]` line (`music: N
+  acked by force, N cut(s)`). Tried in a G20 with a test build (1.0.1-alpha.7): five minutes of music without a cut, on
+  a link that never stalled, so the gain is not shown there. Idea from xexu059
+  ([#384](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/384),
+  [#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393),
+  [#396](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/396)).
+- The first turn of the volume knob dimmed Android Auto's picture instead of showing the volume overlay: the car refused
+  to have its level read, and the service learned it at that first turn. The level is now asked for at the start the way
+  iDrive asks for it ([maintenance](docs/MAINTENANCE.md#the-volume-level)). Tried in a G20 with a test build
+  (1.0.1-alpha.7): the level was known before the first notch; it came as the sound route was asked for, so that one
+  start does not prove which request brought it ([#288](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/288),
+  [#401](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/401)).
+- The roundabout exit on the cluster was fixed text, "Sortie N" on the G series and "Exit N" on the F series. It is now
+  written in iDrive's language, read by the app: German, English, Spanish, French, Italian, Portuguese and Polish,
+  English otherwise ([maintenance](docs/MAINTENANCE.md#the-roundabout-exit-on-the-cluster)). Tested on PC only
+  ([#399](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/399)).
+- Every installation gave the phone the same vehicle id, so a phone used in two equipped cars filed both under one car
+  and mixed up the settings it keeps for each. Each installation now draws its own at its first start and keeps it in
+  `/var/local/data/AA/vehicle-id`; it is not made from the chassis number. After this update the phone meets the car as
+  a new car, once. Tried in a G20 with a test build (1.0.1-alpha.7)
+  ([#400](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/400)).
+- Position at a stop: on a car that sends its wheel speed only when it changes (an M2 F87 went 70 s without one), the
+  position was let go a second after each stop and the receiver's drift came back on the map. The last speed received is
+  now kept, as BMW's CarPlay keeps it. Tested on PC only
+  ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265),
+  [#402](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/402)).
+- At the start, the controller's first answer, a record that says nothing, was read as a press and a position: the first
+  real turn could reach the phone as a jump of 32768 notches, and a centre press could stay held until the knob was next
+  used. That record is now dropped, as iDrive drops it. Tested on PC only
+  ([#404](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/404)).
 - Arrows on the F-series cluster over MOST: when the cluster does not give the sizes of its six guidance fields, the
-  service log no longer says that a BMW route will teach the service its fields. That cannot work, and was never
-  seen to: the BMW navigation's calls to the cluster never reach the service. The log now says plainly that no
-  Android Auto picture goes to the cluster and why (sizes refused or not answered), and, on a car whose coding has
-  no BMW navigation, that without it the cluster offers no guidance fields. The service stops watching the cluster
-  after that, and no longer watches it from each start. The [compatibility page](docs/COMPATIBILITY.md#arrows-on-the-f-series-cluster)
-  says what the cars showed: no car without the navigation coded in the head unit has given usable answers
+  service log no longer says that a BMW route will teach the service its fields. That cannot work, and was never seen
+  to: the BMW navigation's calls to the cluster never reach the service. The log now says plainly that no Android Auto
+  picture goes to the cluster and why (sizes refused or not answered), and, on a car whose coding has no BMW navigation,
+  that without it the cluster offers no guidance fields. The service stops watching the cluster after that, and no
+  longer watches it from each start. The [compatibility page](docs/COMPATIBILITY.md#arrows-on-the-f-series-cluster) says
+  what the cars showed: no car without the navigation coded in the head unit has given usable answers
   ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316),
   [#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). Tested on PC.
 - Touchscreen, software 202402191339: with Android Auto on screen, iDrive's own pop-ups (the reversing camera, park
   assist's view, warnings) could not be touched, only the controller worked (seen on an F45). They open over Android
   Auto's blank page without hiding it, and iDrive's touch stayed off for as long as that page showed. iDrive now gets
-  its touch back about a second after one of them covers Android Auto, and loses it again before Android Auto's
-  picture comes back, so a tap on Android Auto still never presses iDrive's page underneath
-  ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). app.log says when
-  (`iDrive touchscreen: given back to iDrive`, `iDrive touchscreen: off again`). Tested on PC, then tried in
-  an F45 with a test build (1.0.1-alpha.1).
-- A phone used in two cars that both have Android Auto installed no longer takes them for one car. Every installation
-  introduced its car to the phone under the same identity, so the phone mixed up the settings it keeps for each car.
-  Each installation now has its own: drawn at random the first time Android Auto starts after the update, kept in
-  `/var/local/data/AA/vehicle-id`, and the same at every start after that. Nothing about the car is in it: not its
-  VIN, nothing read from the car. **After this update the phone meets your car as a new car, once**: it may ask on
-  the phone to allow Android Auto in it, as for any car it has never seen, and the car may then show twice in the
-  phone's list of previously connected cars, where the old entry can be removed. With a single equipped car, writing
-  the old identity in that file keeps the car the phone already knows ([maintenance](docs/MAINTENANCE.md#settings)).
-  Tested on PC.
-
-- At a stop, the car's position stays where the car stopped until it moves off, also on cars that send their speed
-  only when it changes, such as an M2 F87 (70 s without a value at a stop): the position let go a second after each
-  stop and drifted again ([#265](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/265)). The service now
-  keeps the car's last wheel speed as BMW's CarPlay keeps it, however old, until the car sends another one or the
-  connection to the car's network is lost; nothing more is read on the car's network
-  ([maintenance](docs/MAINTENANCE.md#the-cars-speed-engine-type-and-navigation-coding)). Tested on PC.
-
-- Controller (G20 and other cars with the newer controller): the first turn of the knob after the service started
-  reached Android Auto as 32768 notches the other way instead of one, and with Android Auto already on screen the
-  start pressed the knob's centre, released only when the knob was next used. When the service starts, the car
-  first answers that it has no information on the knob yet; that answer was taken for a press and a position.
-  Like iDrive, the service now ignores it, and turns are counted from the knob's first real position: the first
-  notch moves one step. Tested on PC.
+  its touch back about a second after one of them covers Android Auto, and loses it again before Android Auto's picture
+  comes back, so a tap on Android Auto still never presses iDrive's page underneath
+  ([#266](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/266)). app.log says when (`iDrive touchscreen:
+  given back to iDrive`, `iDrive touchscreen: off again`). Tested on PC, then tried in an F45 with a test build
+  (1.0.1-alpha.1).
 
 ## [1.0.0] - 2026-12-08 · car
 
@@ -1105,7 +1128,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.0.0
 [0.13.0-rc.23]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.23
 [0.13.0-rc.22]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.22
