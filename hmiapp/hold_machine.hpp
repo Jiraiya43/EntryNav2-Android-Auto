@@ -23,6 +23,18 @@
 //   state under it a second later, closes it and sends "show". Should iDrive refuse even that, Android Auto
 //   is on screen without the hold: the touchscreen is the phone's, the knob also reaches the iDrive screen
 //   underneath, and our menu is asked for once a second until it opens (event 52 then).
+//   Our popup cannot pass every iDrive popup. iDrive gives an app's popup activity type 10, 11, 12 or 15 (priority 10
+//   in EntryAad.xml is type 10, CAbstractPopupHmiState::openPopup), and its table (CHmiPopupService::ms_priority)
+//   puts none of them above its own types 0, 1, 3, 4, 6 and 13. Read in HmiMain3D, not traced on a car: started on
+//   the Media/Radio list (where the app's entry is, so where iDrive starts after it was switched off on our pages)
+//   with the last audio source not there yet, iDrive opens "source not available" over that list (state 1491, type
+//   1, no timeout: CEntBestStateService::handleBestState), and the screen it reports stays the list. On the
+//   reference car a phone's arrival was refused 31 times out of 36 on that list and once out of 24 on the main
+//   menu, the request under our popup failed 34 times out of 35, and the refusals ended when the driver moved iDrive.
+// - Shown without the hold, Android Auto steps aside for the camera or park assist: iDrive still refuses our pages
+//   when the picture comes back (12 times out of 12 on that car), so our menu is asked for once a second again,
+//   without our popup and the other tries. With the blank state shown before them, iDrive gives it the focus back
+//   by itself (19 times out of 20).
 // - Our own popup is never left open for anything else: closed as soon as the blank state shows or has the focus, our
 //   menu has the focus, Android Auto is asked to the front, a call or the camera comes up (opened again once they are
 //   gone), and never taken for an iDrive popup over the blank state.
@@ -136,6 +148,7 @@ public:
     static const int kAppKeyS = 2;           // an app key file this recent means NAV / MEDIA / COM was just pressed
     static const int kCallEndS = 10;         // a call that ended this recently takes iDrive back to the blank state
     static const int kCameraWaitS = 15;      // fall back if iDrive never restores focus to our blank state
+    static const int kRefusedGraceS = 3;     // a picture back this soon after the camera comes back from the camera
     static const long kMenuRefireMs = 300;   // our menu's focus fires event 52 at most this often
     static const int kHardKeyS = 6;          // a key left to iDrive this recently explains iDrive's radio page
     static const int kRadioBacksMax = 4;     // radio pages won back per window; past that, the hard key step aside
@@ -240,6 +253,9 @@ private:
     long waitSince_;   // when the wait began (a call or the reverse gear start it again)
     long askedAt_;     // last event 51 fired for it, 0: none yet
     int asks_;         // events 51 fired for it
+    // iDrive was refusing our pages when Android Auto stepped aside for the camera or park assist: the last poll that
+    // saw them on, 0: it was not
+    long refusedAside_;
 
     // The car
     bool inCall_;

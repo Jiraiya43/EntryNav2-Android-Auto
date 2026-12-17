@@ -807,6 +807,104 @@ void parkAssist() {
         c.poll();
         CHECK_OUT(c, "await, call 0, pdc 1");
     }
+    {  // shown without the hold (iDrive refused our pages), then park assist: iDrive still refuses them when the
+       // picture comes back (car logs), so our menu is asked for once a second, without our popup and the other tries
+        Car c;
+        connected(c);
+        c.overlay(1);
+        c.polls(7);
+        CHECK_OUT(c, "event 51, own popup 1, event 52, own popup 0, event 51, event 51, event 52");
+        CHECK(c.logged("Android Auto stays, without the hold"));
+        c.io.logs.clear();
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 1");
+        c.overlay(0);  // the service steps aside for its view
+        c.polls(40);
+        CHECK_OUT(c, "");  // nothing is asked over it
+        c.hold.pdcChanged(2);
+        CHECK_OUT(c, "pdc 0");
+        c.overlay(1);  // the picture back over the same iDrive screen
+        c.poll();
+        CHECK_OUT(c, "");
+        CHECK(c.hold.holding());
+        c.polls(3);
+        CHECK_OUT(c, "event 51, event 51, event 51");
+        CHECK(!c.logged("without the hold") && !c.logged("our own popup opened") && !c.logged("try 1"));
+        c.menu(true);  // the driver moved iDrive: it performs our events again
+        CHECK_OUT(c, "event 52");
+        CHECK(c.logged("iDrive opened our menu after 3 request(s): taking the hold"));
+        c.blankShown();
+        c.polls(5);
+        CHECK_OUT(c, "");
+        CHECK(c.logged("Android Auto is held"));
+    }
+    {  // the same after reverse, the camera's focus never back to a blank state that was not shown
+        Car c;
+        connected(c);
+        c.overlay(1);
+        c.polls(7);
+        c.take();
+        c.io.logs.clear();
+        CHECK(c.gear(2));
+        c.overlay(0);
+        c.polls(3);
+        CHECK(!c.gear(1));
+        c.polls(HoldMachine::kCameraWaitS);
+        CHECK_OUT(c, "gear 1");
+        c.overlay(1);
+        c.poll();
+        CHECK_OUT(c, "");
+        c.poll();
+        CHECK_OUT(c, "event 51");
+        CHECK(!c.logged("without the hold") && !c.logged("our own popup opened") && !c.logged("try 1"));
+    }
+    {  // the picture back long after park assist ended (the driver's doing): the hold is asked for from the start
+        Car c;
+        connected(c);
+        c.overlay(1);
+        c.polls(7);
+        c.take();
+        c.io.logs.clear();
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        c.overlay(0);
+        c.polls(3);
+        c.hold.pdcChanged(2);
+        c.polls(HoldMachine::kRefusedGraceS + 1);
+        CHECK_OUT(c, "pdc 1, pdc 0");
+        c.overlay(1);
+        c.poll();
+        CHECK_OUT(c, "event 51");
+        CHECK(c.logged("Android Auto came on screen over an iDrive screen, try 1"));
+    }
+    {  // aside for anything but the camera or park assist: the hold is asked for from the start
+        Car c;
+        connected(c);
+        c.overlay(1);
+        c.polls(7);
+        c.take();
+        c.io.logs.clear();
+        c.overlay(0);
+        c.poll();
+        CHECK_OUT(c, "");
+        c.overlay(1);
+        c.poll();
+        CHECK_OUT(c, "event 51");
+        CHECK(c.logged("Android Auto came on screen over an iDrive screen, try 1"));
+    }
+    {  // held before park assist: iDrive gives the blank state its focus back, nothing changes
+        Car c;
+        heldOnBlank(c);
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        c.blankLeft();
+        c.overlay(0);
+        c.polls(3);
+        c.hold.pdcChanged(2);
+        c.overlay(1);  // the service shows the picture again at once
+        c.blankShown();
+        c.polls(3);
+        CHECK_OUT(c, "pdc 1, pdc 0");
+        CHECK(c.hold.holding() && c.hold.blankShown());
+    }
 }
 
 void optionPanel(Car& c);

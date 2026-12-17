@@ -40,6 +40,7 @@ HoldMachine::HoldMachine(HoldIo& io)
       waitSince_(0),
       askedAt_(0),
       asks_(0),
+      refusedAside_(0),
       inCall_(false),
       callEnd_(0),
       gear_(kGearUnknown),
@@ -561,6 +562,9 @@ void HoldMachine::poll(const ServiceState& service, long now) {
     if (inCall_ || cameraWins()) {
         dropOwnPopup();
     }
+    if (refusedAside_ && cameraWins()) {
+        refusedAside_ = now;
+    }
     const bool overlay = service.onScreen();
     const bool rose = overlay && !prevOverlay_, fell = !overlay && prevOverlay_;
     prevOverlay_ = overlay;
@@ -578,6 +582,8 @@ void HoldMachine::poll(const ServiceState& service, long now) {
                     overlay, now);
     if (rose) {
         waiting_ = false;
+        const bool stillRefused = refusedAside_ && now - refusedAside_ <= kRefusedGraceS;
+        refusedAside_ = 0;
         if (unheld_) {
             holding_ = true;  // shown without the hold: our menu goes on being asked for below, from the next poll
             return;
@@ -593,6 +599,14 @@ void HoldMachine::poll(const ServiceState& service, long now) {
             fireHold("Android Auto came on screen over our menu", now);
         } else if (!aaVisible_ && inCall_) {
             fireHold("Android Auto came on screen during a call", now);
+        } else if (!aaVisible_ && stillRefused) {
+            // Back from the camera or park assist over the iDrive screen that refused our pages before them, and
+            // still does (hold_machine.hpp): our menu once a second from the next poll, as before them. Our popup
+            // and the other tries failed there already.
+            holdGaveUp_ = true;
+            unheld_ = true;
+            askedAt_ = 0;
+            asks_ = 0;
         } else if (!aaVisible_) {
             holdViaMenu("Android Auto came on screen over an iDrive screen", now);
         }
@@ -617,6 +631,7 @@ void HoldMachine::poll(const ServiceState& service, long now) {
                 static_cast<int>(aaVisible_), static_cast<int>(hideSent_), gear_);
         }
         holding_ = false;
+        refusedAside_ = unheld_ && cameraWins() ? now : 0;
         unheld_ = false;
         underPopup_ = false;
         return;
