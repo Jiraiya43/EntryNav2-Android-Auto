@@ -49,9 +49,10 @@ bool readAccessoryEndpoints(const char* sysfs, const std::string& port, Accessor
 int readUsbSetting(const char* path, std::string& port);
 
 enum AccessorySwitch {
-    kSwitchAsked,       // the phone knows AOA and was told to start: it leaves the bus and comes back as an accessory
-    kSwitchNotAndroid,  // it does not answer the AOA version request: not asked again
-    kSwitchFailed,      // it answered, then a request failed
+    kSwitchAsked,        // the phone knows AOA and was told to start: it leaves the bus and comes back as an accessory
+    kSwitchNotAndroid,   // it does not answer the AOA version request: not asked again
+    kSwitchProbeFailed,  // the AOA version request timed out or returned a short reply
+    kSwitchFailed,       // it answered, then a request failed
 };
 AccessorySwitch askAccessoryMode(UsbDevice& device, unsigned& protocol);
 
