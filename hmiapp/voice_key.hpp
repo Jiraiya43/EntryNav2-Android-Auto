@@ -123,6 +123,26 @@ private:
 
 // ---- iDrive's voice dialog listener, set aside while Android Auto is on screen --------------------------------------
 
+// The newest iDrive software (first word of /etc/version, a date and time in twelve digits) on which taking the
+// listener off froze iDrive: an F22 on 201811150004, at the press of the voice key with Android Auto on screen, twice,
+// iDrive restarted by hand each time. The removal returns on 202111011321 (a G20, pressed for days). Why is not
+// known: that iDrive's own code may not let a listener go from inside the dispatch of its event.
+const char kDialogAsideFroze[] = "201811150004";
+
+// Whether iDrive's voice dialog may be set aside on that iDrive software: one later than the software that froze.
+// On that one, on an older one and on a version that does not read as twelve digits, the key stays iDrive's: the app
+// hears it and calls nothing of iDrive's dispatcher.
+inline bool dialogAsideAllowed(const char* version) {
+    if (!version) {
+        return false;
+    }
+    const size_t digits = strspn(version, "0123456789");
+    if (digits != sizeof(kDialogAsideFroze) - 1 || strcspn(version, " \t\r\n") != digits) {
+        return false;
+    }
+    return strncmp(version, kDialogAsideFroze, digits) > 0;
+}
+
 const size_t kProcUnitDispatcherOffset = 0xcc;  // CHmiProcUnit: its CHmiDispatcher (dispatch, doRegisterEvent)
 
 template <typename T>

@@ -395,6 +395,11 @@ app's listener: iDrive's dispatcher holds its lock there, and defers a removal t
 checks that the dispatcher lists that listener, and leaves the key to iDrive when it does not. No iDrive code is changed
 and nothing is sent on the car's network. The long press stays iDrive's.
 
+Only on iDrive software later than `201811150004` (first line of `/etc/version`). On that software an F22's iDrive
+froze at the press of the voice key with Android Auto on screen, and had to be restarted by hand. There, on older
+software and when the version cannot be read, the app only hears the key: it stays iDrive's, as before 1.0.0, and
+`app.log` says so once per load (`iDrive's voice dialog not set aside on iDrive software …`).
+
 What it logs:
 
 - `app.log`, once per load: `steering wheel voice key: registered, CHmiMFLControllerEvent group 0x…`, or `not

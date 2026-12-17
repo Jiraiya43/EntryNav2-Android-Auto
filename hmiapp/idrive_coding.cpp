@@ -409,6 +409,18 @@ bool armVoiceKeyHook(SkipCallback callback) {
                  &voiceKeyEvent, &access)) {
         return false;
     }
+    char version[32] = "";
+    if (readRegularTextFile("/etc/version", version, sizeof(version)) <= 0) {
+        version[0] = '\0';
+    }
+    if (!dialogAsideAllowed(version)) {
+        version[strcspn(version, " \t\r\n")] = '\0';
+        alog(
+            "steering wheel voice key: iDrive's voice dialog not set aside on iDrive software %s (iDrive froze on "
+            "%s): the key stays iDrive's",
+            version[0] ? version : "unknown", kDialogAsideFroze);
+        return true;
+    }
     // Its proc unit is a CHmiProcUnit (armHook checked its vtable): its dispatcher where that class's code has it.
     void* const* const instance = static_cast<void* const*>(dlsym(RTLD_DEFAULT, kDialogKeysInstance));
     void* const listener = dlsym(RTLD_DEFAULT, kDialogKeysListener);
