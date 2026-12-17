@@ -628,6 +628,42 @@ void reverseGear() {
         CHECK_OUT(c, "pdc 0");
         CHECK(!c.hold.cameraWins());
     }
+    {  // Park assist ends out of reverse while iDrive is back on one of its own screens (no focus callback): the
+       // gear goes at once, before "pdc 0", not at the timeout (#393, a G20: the picture back 11 s late).
+        Car c;
+        heldOnBlank(c);
+        c.gear(2);
+        c.blankLeft();
+        c.overlay(0);
+        c.poll();
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 1");
+        CHECK(!c.gear(1));
+        c.polls(3);
+        CHECK_OUT(c, "");
+        CHECK(c.hold.cameraWins());
+        c.hold.pdcChanged(0);
+        CHECK_OUT(c, "gear 1, pdc 0");
+        CHECK(!c.hold.cameraWins() && c.logged("park assist ended, its view closed"));
+        c.polls(HoldMachine::kCameraWaitS);
+        CHECK(c.take().find("gear") == std::string::npos);  // nothing more at the timeout
+    }
+    {  // Still in reverse when park assist ends: the camera keeps the screen, the gear is not touched.
+        Car c;
+        heldOnBlank(c);
+        CHECK(c.gear(2));
+        c.blankLeft();
+        c.overlay(0);
+        c.poll();
+        c.hold.pdcChanged(evo::app::kParkAssistOn);
+        CHECK_OUT(c, "pdc 1");
+        c.hold.pdcChanged(0);
+        CHECK_OUT(c, "pdc 0");
+        CHECK(c.hold.cameraWins());
+        CHECK(!c.gear(1));  // out of reverse afterwards: held back for the camera, as before
+        c.polls(HoldMachine::kCameraWaitS);
+        CHECK(c.take().find("gear 1") != std::string::npos);
+    }
     {  // Returning to our menu releases the gear before showing a waiting session.
         Car c;
         heldOnBlank(c);

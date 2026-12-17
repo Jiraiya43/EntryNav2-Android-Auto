@@ -64,6 +64,7 @@
 //   "pdc 1" hides the picture, "pdc 0" when it ends brings it back. It stays on a while after reverse: the
 //   driver choosing Android Auto meanwhile (Open row, entry button) keeps it until park assist changes (#26). So
 //   does its view closing out of reverse (BACK, or by itself): iDrive gives the focus back to the blank state (#88).
+//   Park assist ending out of reverse ends the wait after reverse too: the gear held back goes at once (#393).
 // - Phone call: iDrive's call screen is not fought; when the call ends, event 52 within 10 s.
 // - Service (re)started, or phone connected: it is told the call, the gear and park assist again (started in
 //   reverse, Android Auto would come up over the camera).

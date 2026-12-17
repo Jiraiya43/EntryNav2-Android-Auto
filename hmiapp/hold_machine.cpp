@@ -116,7 +116,13 @@ void HoldMachine::pdcChanged(int status) {
     pdc_ = status;
     parkDismissed_ = false;
     if (parkAssistOwns() != owned) {
-        if (owned) {
+        if (owned && gearPending_) {
+            // Out of reverse, the gear still held back for the camera: park assist's view closed with it, so the wait
+            // is over. iDrive may come back on one of its own screens (its Media list) instead of the blank state:
+            // the focus then never returns, and the service, still told reverse, kept the picture hidden until
+            // kCameraWaitS (a G20, software 202402191339: Android Auto back 11 s after park assist ended).
+            flushGear("park assist ended, its view closed");
+        } else if (owned) {
             letPictureBack();
         }
         io_.send(owned ? "pdc 0" : "pdc 1");
