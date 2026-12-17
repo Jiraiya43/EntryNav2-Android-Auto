@@ -36,6 +36,15 @@
 //   included: a choice of the driver meanwhile, or no table at all, leaves it dropped and tells the phone. Asked again,
 //   the source it took the place of stays the one built again at the end. A route not listed yet is not taken: the
 //   table is read again, and a music route never listed within 10 s is given back.
+// - One new connection is not the driver's: iDrive brings its last source back by itself once the phone's Bluetooth
+//   audio is there, seconds after the phone came (#393: Bluetooth audio built 1 s after 0x315 was granted, 3 s into the
+//   session, nothing touched, and the music stopped at each such start). Entertainment sources that appear in 0x315's
+//   place within 30 s of the session's start, the driver having done nothing iDrive takes since Android Auto last took
+//   the screen nor in the 5 s before (a key, the controller or a touch left to iDrive; the audio knob), are taken for
+//   that, once a session: they count as there before, and 0x315 is asked again as when the car drops it. The source
+//   built again at the end is then that one. A key sent to the phone is the phone's, whatever iDrive does with its
+//   copy. What the service does not see (a favourite key, the wheel's source key, a spoken command) is the reason for
+//   the 30 s and the once.
 // - Giving back waits for the route's output to be closed. 0x315: the source it took the place of is built again, as
 //   when the driver picks it in iDrive; without one, 0x315 is removed. Then the table is read: a route still there is
 //   removed again, 3 requests in all.
@@ -98,6 +107,8 @@ const unsigned kGiveBackTries = 3;      // requests to give a route back, the fi
 const uint32_t kReaskMs = 2000;         // the car dropped 0x315, no other source in its place: asked again after this
 const unsigned kReasks = 3;             // so many times a session; past that, the phone is told it lost the sound
 const uint32_t kKnobMs = 5000;          // 0x315 leaving the table this soon after the audio knob: the driver's doing
+const uint32_t kRestoreMs = 30000;      // from a session's start: iDrive may bring its last source back by itself
+const uint32_t kInputMs = 5000;         // a source listed this soon after the driver used iDrive may be their pick
 const uint32_t kVoiceAnswerMs = 5000;   // after the microphone closed: a prompt starting this soon is the answer
 
 // The entertainment connections of iDrive's sources (class 1, AC_ENT, in libhmiaudio's table at 0x249a0), CarPlay's
@@ -167,6 +178,10 @@ public:
           reaskAt_(0),
           reasking_(false),
           knobAt_(0),
+          sessionAt_(0),
+          restored_(false),
+          driverInput_(false),
+          driverAt_(0),
           promptOn_(false),
           releasing_(false),
           releaseAt_(0),
@@ -215,6 +230,9 @@ public:
         inSession_ = false;
         lost_ = false;
         reasks_ = 0;
+        sessionAt_ = nowMs;
+        restored_ = false;
+        driverInput_ = false;           // what the driver did in iDrive before the phone came picks no source later
         micOpen_ = answering_ = false;  // the microphone of a session that ended says nothing of this one's prompts
         why = nullptr;
         if (check_ != kUsable || closing_) {
@@ -384,6 +402,19 @@ public:
             leaveDropped("the audio knob was pressed");
         }
     }
+
+    // The driver did something iDrive takes: a key, the controller or a touch left to iDrive. A source that takes the
+    // music's place after that may be the one they picked: it is theirs (ownSource).
+    void driverInput(uint32_t nowMs) {
+        driverInput_ = true;
+        driverAt_ = nowMs ? nowMs : 1;
+    }
+
+    // Android Auto took the screen: the controller and the touchscreen are the phone's from now. What the driver did in
+    // iDrive before (opening Android Auto, most of the time) picks no source after it, the last kInputMs aside: a
+    // source picked just before the picture came is listed a moment later (it is built first, and the table may come
+    // only by the reading every 3 s).
+    void pictureShown() { driverInput_ = false; }
 
     // The vMOST link is gone: nothing can be sent any more. The music in progress is lost (the phone is told), the next
     // sessions keep Bluetooth; a route the car holds stays built, until the driver picks a source in iDrive.
@@ -867,7 +898,7 @@ private:
             note("table at %s: %s", check_ == kChecking ? "start" : "session start", list(table_).c_str());
             noteNextTable_ = false;
             noted_ = table_;
-        } else if (anyHeld() && table_ != noted_) {
+        } else if ((anyHeld() || reasking_) && table_ != noted_) {
             note("table changed: %s", list(table_).c_str());
             noted_ = table_;
         }
@@ -878,6 +909,7 @@ private:
                 check_ = kUsable;
             }
         }
+        const bool own = adoptOwnSource(nowMs);
         if (reasking_) {
             const char* why = driversChoice(nowMs);
             if (why) {
@@ -909,10 +941,12 @@ private:
                         heldTable_ = table_;
                     }
                 } else if (r->seen && r == &media_ && mediaWanted_ && !driversChoice(nowMs) && reasks_ < kReasks) {
-                    // The car dropped it, nothing new in its place: asked again in a moment.
+                    // The car dropped it, nothing new in its place but what iDrive brought back: asked again in a
+                    // moment.
                     ++reasks_;
-                    note("0x315 left the table, no other source in its place: asked again in %u ms (%u of %u)",
-                         static_cast<unsigned>(kReaskMs), reasks_, kReasks);
+                    note("0x315 left the table, %s in its place: asked again in %u ms (%u of %u)",
+                         own ? "the source iDrive brought back" : "no other source", static_cast<unsigned>(kReaskMs),
+                         reasks_, kReasks);
                     r->phase = kIdle;
                     if (learning_) {
                         learnPrevious(nowMs);  // what this table tells of it, before it goes
@@ -986,17 +1020,56 @@ private:
     // 0x315 was listed, of any class (a source picked in iDrive, entertainment or not), other than the prompts', the
     // Assistant's voice and ours; or the audio knob pressed within kKnobMs (the sound switched off).
     const char* driversChoice(uint32_t nowMs) const {
-        if (knobAt_ && nowMs - knobAt_ <= kKnobMs) {
+        if (knobPressed(nowMs)) {
             return "the audio knob was pressed";
         }
         for (size_t i = 0; i < table_.size(); ++i) {
-            const uint16_t c = table_[i];
-            if (c != kMediaConnection && c != kGuidanceConnection && c != kSpeechConnection &&
-                !contains(heldTable_, c)) {
+            if (newcomer(table_[i])) {
                 return "another source took it";
             }
         }
         return nullptr;
+    }
+    bool knobPressed(uint32_t nowMs) const { return knobAt_ && nowMs - knobAt_ <= kKnobMs; }
+    // A connection that was not there while 0x315 was listed, the prompts', the Assistant's voice and ours aside.
+    bool newcomer(uint16_t c) const {
+        return c != kMediaConnection && c != kGuidanceConnection && c != kSpeechConnection && !contains(heldTable_, c);
+    }
+    // The connections that were not there while 0x315 was listed are iDrive's own doing, not the driver's: its last
+    // source, brought back once the phone's Bluetooth audio is there (#393). Each an entertainment source, within
+    // kRestoreMs of the session's start, the driver having done nothing iDrive takes since Android Auto last took the
+    // screen nor within kInputMs, the audio knob not pressed within kKnobMs; once a session.
+    bool ownSource(uint32_t nowMs) const {
+        const bool driver = driverInput_ || (driverAt_ && nowMs - driverAt_ <= kInputMs) || knobPressed(nowMs);
+        if (restored_ || !inSession_ || driver || nowMs - sessionAt_ > kRestoreMs) {
+            return false;
+        }
+        bool any = false;
+        for (size_t i = 0; i < table_.size(); ++i) {
+            if (newcomer(table_[i])) {
+                if (!isEntertainment(table_[i])) {
+                    return false;
+                }
+                any = true;
+            }
+        }
+        return any;
+    }
+    // 0x315, wanted, just left the table or waits to be asked again, and iDrive's own source is in its place
+    // (ownSource): from now that source counts as there before, so that 0x315 is asked again as when the car drops it.
+    // True when this table was taken so.
+    bool adoptOwnSource(uint32_t nowMs) {
+        const bool gone = media_.phase == kHeld && media_.seen && !contains(table_, kMediaConnection);
+        if (!(gone || reasking_) || !mediaWanted_ || !ownSource(nowMs)) {
+            return false;
+        }
+        restored_ = true;
+        for (size_t i = 0; i < table_.size(); ++i) {
+            if (newcomer(table_[i])) {
+                heldTable_.push_back(table_[i]);
+            }
+        }
+        return true;
     }
     // 0x315, gone, is not asked for again: the phone is told it lost the sound. Nothing is built for the source it
     // replaced, now or at the end. Deliberate: the driver may have switched the sound off, and silence is safer than
@@ -1177,6 +1250,10 @@ private:
     uint32_t reaskAt_;
     bool reasking_;                    // dropped by the car, to be asked again: from the drop to the build sent
     uint32_t knobAt_;                  // the audio knob last pressed, 0: never
+    uint32_t sessionAt_;               // when the session asked
+    bool restored_;                    // iDrive's own source was taken for it in this session: not twice
+    bool driverInput_;                 // the driver did something iDrive takes since Android Auto last took the screen
+    uint32_t driverAt_;                // and when they last did, 0: never
     std::vector<uint16_t> heldTable_;  // the last table that listed 0x315 while held
     bool promptOn_;                    // a prompt plays
     bool releasing_;                   // its tail: kept until releaseAt_, and while its output still plays

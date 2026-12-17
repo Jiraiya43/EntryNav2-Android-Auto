@@ -373,6 +373,7 @@ void checkMediaTaken() {
         // Read every 3 s while held: the change notifications may never reach us.
         CHECK(due(r, 750 + A::kHeldPollMs - 1).empty());  // read last at 750
         CHECK(due(r, 750 + A::kHeldPollMs).size() == 1);
+        r.driverInput(4900);  // picked in iDrive's menu
         sendTable(r, {kBtAudio}, 5000);
         CHECK(!r.mediaHeld() && r.takeLost() && !r.takeLost());
         r.sessionEnded(6000);
@@ -468,6 +469,7 @@ void checkMediaDropped() {
         session(r, 50, {kFm, kNavOwn});
         const uint16_t h = handleOf(askMedia(r, {kFm, kNavOwn}, 100));
         granted(r, h, 200, {A::kMediaConnection, kNavOwn});
+        r.driverInput(2900);  // the radio picked again in iDrive's menu
         sendTable(r, {kFm, kNavOwn}, 3000);
         CHECK(!r.mediaHeld() && r.takeLost() && due(r, 3000 + A::kReaskMs).empty() && r.idle());
     }
@@ -529,6 +531,7 @@ void checkDriversChoice() {
         AudioRoutes r;  // in the table read just before asking
         const uint32_t t = held(r);
         sendTable(r, {kNavOwn}, t);
+        r.driverInput(t + 10);  // Bluetooth audio picked in iDrive's menu meanwhile
         CHECK(due(r, t + A::kReaskMs).size() == 1);
         sendTable(r, {kNavOwn, kBtAudio}, t + A::kReaskMs + 20);
         CHECK(r.takeLost() && due(r, t + A::kReaskMs + 20).empty() && r.idle());
@@ -564,6 +567,183 @@ void checkDriversChoice() {
     puts(
         "PASS audio routes, media: never taken back from the driver: a new connection of any class, on any table "
         "before it is asked again, the audio knob within 5 s, or no table, and the phone is told");
+}
+
+// iDrive brings its last source back by itself once the phone's Bluetooth audio is there, seconds after the phone came
+// (#393: 0x0C7 built 1 s after 0x315 was granted, 3 s into the session, the driver touching nothing; the music stopped
+// at each such start). An entertainment source in 0x315's place within 30 s of the session's start, with nothing of the
+// driver's left to iDrive since Android Auto last took the screen, is taken for that once a session: 0x315 is asked
+// again as when the car drops it, and that source is the one built again at the end. Anything the driver did in iDrive,
+// the audio knob, a second time, a later moment or a connection of another class keeps it their choice.
+void checkLastSourceBroughtBack() {
+    // A held route 950 ms into a session that starts 50 ms after `from`, the radio before it; returns the time.
+    const auto held = [](AudioRoutes& r, uint32_t from) {
+        usable(r, from);
+        session(r, from + 50, {kFm, kNavOwn});
+        granted(r, handleOf(askMedia(r, {kFm, kNavOwn}, from + 100)), from + 200, {A::kMediaConnection, kNavOwn});
+        return from + 1000;
+    };
+    // Asked again at `at`, the table of the moment given; returns the build's handle.
+    const auto askedAgain = [](AudioRoutes& r, uint32_t at, std::initializer_list<uint16_t> car) {
+        CHECK(due(r, at - 1).empty());
+        const std::vector<std::string> snapshot = due(r, at);
+        CHECK(snapshot.size() == 1 && snapshot[0] == "get");
+        sendTable(r, car, at + 20);
+        const std::vector<std::string> build = due(r, at + 20);
+        CHECK(build.size() == 1 && starts(build[0], "build 315 "));
+        return handleOf(build[0]);
+    };
+    {
+        AudioRoutes r;  // as on the car: one table without 0x315, the next with Bluetooth audio in its place
+        r.setReporting(true);
+        const uint32_t t = held(r, 0);
+        sendTable(r, {kNavOwn}, t);
+        sendTable(r, {kNavOwn, kBtAudio}, t + 50);
+        CHECK(!r.mediaHeld() && !r.takeLost());
+        std::vector<std::string> notes;
+        r.takeEvents(notes);
+        CHECK(notes.size() >= 2 && notes.back() == "table changed: 058 0c7" &&
+              notes[notes.size() - 2] ==
+                  "0x315 left the table, no other source in its place: asked again in 2000 ms (1 of 3)");
+        const uint16_t h = askedAgain(r, t + A::kReaskMs, {kNavOwn, kBtAudio});
+        granted(r, h, t + 3000, {A::kMediaConnection, kNavOwn});
+        CHECK(r.mediaHeld() && !r.takeLost() && r.previousSource() == kBtAudio);
+        r.sessionEnded(20000);
+        const std::vector<std::string> back = routesDue(r, 20000, {A::kMediaConnection, kNavOwn});
+        CHECK(back.size() == 1 && starts(back[0], "build c7 "));  // iDrive's own choice, back at the end
+    }
+    {
+        AudioRoutes r;  // Bluetooth audio first seen in the table read just before asking again: asked all the same
+        const uint32_t t = held(r, 0);
+        sendTable(r, {kNavOwn}, t);
+        const uint16_t h = askedAgain(r, t + A::kReaskMs, {kNavOwn, kBtAudio});
+        granted(r, h, t + 3000, {A::kMediaConnection, kNavOwn});
+        CHECK(r.mediaHeld() && !r.takeLost() && r.previousSource() == kBtAudio);
+    }
+    {
+        AudioRoutes r;  // once a session: the same source again 4 s later, well within the 30 s, is the driver's
+        const uint32_t t = held(r, 0);
+        sendTable(r, {kNavOwn, kBtAudio}, t);
+        const uint16_t h = askedAgain(r, t + A::kReaskMs, {kNavOwn, kBtAudio});
+        granted(r, h, t + 3000, {A::kMediaConnection, kNavOwn});
+        sendTable(r, {kNavOwn, kBtAudio}, t + 4000);
+        CHECK(!r.mediaHeld() && r.takeLost() && due(r, t + 4000 + A::kReaskMs).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // one table shows both, at the last moment of the 30 s: said so, and once only
+        r.setReporting(true);
+        held(r, 0);
+        const uint32_t t = 50 + A::kRestoreMs;
+        sendTable(r, {kNavOwn, kBtAudio}, t);
+        CHECK(!r.mediaHeld() && !r.takeLost());
+        std::vector<std::string> notes;
+        r.takeEvents(notes);
+        CHECK(!notes.empty() && notes.back() ==
+                                    "0x315 left the table, the source iDrive brought back in its place: asked again "
+                                    "in 2000 ms (1 of 3)");
+        const uint16_t h = askedAgain(r, t + A::kReaskMs, {kNavOwn, kBtAudio});
+        granted(r, h, t + 3000, {A::kMediaConnection, kNavOwn});
+        // The same source again in the same session: nobody brings a last source back twice.
+        sendTable(r, {kNavOwn, kBtAudio}, t + 4000);
+        CHECK(!r.mediaHeld() && r.takeLost() && due(r, t + 4000 + A::kReaskMs).empty() && r.idle());
+        // The next session may see it once.
+        r.sessionEnded(t + 5000);
+        session(r, t + 6000, {kNavOwn, kBtAudio});
+        granted(r, handleOf(askMedia(r, {kNavOwn, kBtAudio}, t + 6100)), t + 6200, {A::kMediaConnection, kNavOwn});
+        sendTable(r, {kNavOwn, kFm}, t + 7000);
+        CHECK(!r.takeLost() && due(r, t + 7000 + A::kReaskMs).size() == 1);
+    }
+    {
+        AudioRoutes r;  // 1 ms later: no longer the phone's arrival
+        held(r, 0);
+        sendTable(r, {kNavOwn, kBtAudio}, 50 + A::kRestoreMs + 1);
+        CHECK(r.takeLost() && r.idle());
+    }
+    {
+        AudioRoutes r;  // the driver used iDrive's menus: theirs, on the table where 0x315 went
+        const uint32_t t = held(r, 0);
+        r.driverInput(t - 10);
+        sendTable(r, {kNavOwn, kBtAudio}, t);
+        CHECK(r.takeLost() && due(r, t + A::kReaskMs).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // however long before, as long as Android Auto did not take the screen since
+        const uint32_t t = held(r, 0);
+        r.driverInput(t);
+        sendTable(r, {kNavOwn, kBtAudio}, t + 4 * A::kInputMs);
+        CHECK(r.takeLost() && r.idle());
+    }
+    {
+        AudioRoutes r;  // and while it waited to be asked again
+        const uint32_t t = held(r, 0);
+        sendTable(r, {kNavOwn}, t);
+        r.driverInput(t + 10);
+        sendTable(r, {kNavOwn, kBtAudio}, t + 50);
+        CHECK(r.takeLost() && due(r, t + A::kReaskMs).empty() && r.idle());
+    }
+    {
+        AudioRoutes r;  // what they did before Android Auto took the screen (opening it) picks nothing 5 s later
+        const uint32_t t = held(r, 0);
+        r.driverInput(t);
+        r.pictureShown();
+        sendTable(r, {kNavOwn, kBtAudio}, t + A::kInputMs + 1);
+        CHECK(!r.takeLost() && due(r, t + A::kInputMs + 1 + A::kReaskMs).size() == 1);
+    }
+    {
+        AudioRoutes r;  // within those 5 s it may be the source they picked just before the picture came: theirs
+        const uint32_t t = held(r, 0);
+        r.driverInput(t);
+        r.pictureShown();
+        sendTable(r, {kNavOwn, kBtAudio}, t + A::kInputMs);
+        CHECK(r.takeLost() && r.idle());
+    }
+    {
+        AudioRoutes r;  // nor does what they did before the phone came, 5 s later
+        r.driverInput(4000);
+        const uint32_t t = held(r, 10000);
+        sendTable(r, {kNavOwn, kBtAudio}, t);
+        CHECK(!r.takeLost() && due(r, t + A::kReaskMs).size() == 1);
+    }
+    {
+        AudioRoutes r;  // the audio knob a second before: the sound switched off
+        r.setReporting(true);
+        const uint32_t t = held(r, 0);
+        r.audioButton(t - 1000);
+        sendTable(r, {kNavOwn, kBtAudio}, t);
+        CHECK(r.takeLost() && r.idle());
+        std::vector<std::string> notes;
+        r.takeEvents(notes);
+        CHECK(notes.back() == "0x315 left the table, not asked again: the audio knob was pressed");
+    }
+    {
+        AudioRoutes r;  // a connection of another class with it (0x0C4, class 11): not a source brought back
+        const uint32_t t = held(r, 0);
+        sendTable(r, {kNavOwn, kBtAudio, kOther}, t);
+        CHECK(r.takeLost() && r.idle());
+    }
+    {
+        AudioRoutes r;  // asked again 3 times already: the phone is told, as for a route the car drops
+        usable(r, 0);
+        session(r, 50, {kFm});
+        granted(r, handleOf(askMedia(r, {kFm}, 100)), 200, {A::kMediaConnection});
+        uint32_t t = 1000;
+        for (unsigned i = 0; i < A::kReasks; ++i) {
+            sendTable(r, {}, t);
+            t += A::kReaskMs;
+            CHECK(due(r, t).size() == 1);
+            sendTable(r, {}, t);
+            const std::vector<std::string> build = due(r, t);
+            CHECK(build.size() == 1 && starts(build[0], "build 315 "));
+            granted(r, handleOf(build[0]), t + 100, {A::kMediaConnection});
+            t += 1000;
+        }
+        sendTable(r, {kBtAudio}, t);
+        CHECK(t < 50 + A::kRestoreMs && !r.mediaHeld() && r.takeLost() && due(r, t + A::kReaskMs).empty());
+    }
+    puts(
+        "PASS audio routes, media: the last source iDrive brings back by itself as the phone comes is not the "
+        "driver's choice: asked again, once a session, within 30 s, nothing of theirs left to iDrive since Android "
+        "Auto took the screen nor in the last 5 s");
 }
 
 // Refused or unanswered: sound through Android Auto refused for what follows, a late grant removed; a late answer of
@@ -1207,6 +1387,7 @@ int main() {
     checkMediaTaken();
     checkMediaDropped();
     checkDriversChoice();
+    checkLastSourceBroughtBack();
     checkMediaRefused();
     checkGuidance();
     checkGiveBackChecked();

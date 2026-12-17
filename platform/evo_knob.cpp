@@ -138,6 +138,8 @@ EvoKnob::EvoKnob()
       levelRefusalLogged_(false),
       keyCb_(nullptr),
       keyUser_(nullptr),
+      idriveCb_(nullptr),
+      idriveUser_(nullptr),
       volUser_(nullptr),
       appKeyCb_(nullptr),
       appKeyUser_(nullptr),
@@ -629,6 +631,9 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
                 if (keyCb_) {
                     keyCb_(what, keyUser_);
                 }
+                if (idriveCb_) {
+                    idriveCb_(idriveUser_);
+                }
             }
             continue;
         }
@@ -668,6 +673,8 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
         if (forward && cb_) {
             cb_(ev[i], user_);
             ++sent_;
+        } else if (!forward && idriveCb_ && (ev[i].kind != 1 || ev[i].down)) {
+            idriveCb_(idriveUser_);  // iDrive's own menus take it: a press or a turn, not a release
         }
     }
 }

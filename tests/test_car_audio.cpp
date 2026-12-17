@@ -950,8 +950,12 @@ void checkCarAudio() {
     tick(car, port);
     CHECK(within(2000, [] { return count(evo::kGuidancePcm, kWritten) == 12800; }));
     CHECK(count(evo::kGuidancePcm, kRate) == 16000 && count(evo::kGuidancePcm, kChannels) == 1);
-    // Another source picked in iDrive: the music's output closes, the phone is told once.
+    // Another source picked in iDrive, a key left to it since Android Auto last took the screen: the music's output
+    // closes, the phone is told once.
     g_losses = 0;
+    car.screenOwned(true);
+    car.driverInput();
+    car.screenOwned(true);  // still on screen: not taken anew, what the driver did stands
     port.table({0x0C7, 0x31A});
     tick(car, port);
     CHECK(g_losses == 1);
@@ -1018,6 +1022,33 @@ void checkCarAudio() {
         CHECK(g_losses == 1);
         knob.stop();
     }
+    // iDrive's last source brought back in the music's place just after the phone came. The driver had only opened
+    // Android Auto, more than 5 s before (what they did in iDrive ended when it took the screen): not their choice. The
+    // phone is told nothing and the route is asked again 2 s later, the table read first.
+    {
+        evo::CarAudio own;
+        FakePort ownPort(own);
+        musicHeld(own, ownPort);
+        g_losses = 0;
+        own.driverInput();
+        own.screenOwned(false);
+        own.screenOwned(true);
+        usleep((A::kInputMs + 100) * 1000);
+        const size_t from = ownPort.sent.size();
+        ownPort.table({0x0C7});
+        tick(own, ownPort);
+        CHECK(g_losses == 0 && !evo::CarAudio::musicOnRoute(&own));
+        CHECK(within(A::kReaskMs + 2000, [&] {
+            tick(own, ownPort);
+            if (ownPort.sent.size() > from && ownPort.lastIsGet()) {
+                ownPort.table({0x0C7});
+                tick(own, ownPort);
+            }
+            return ownPort.requests(from, A::kBuildFkt, A::kMediaConnection) == 1;
+        }));
+        CHECK(g_losses == 0);
+        own.stop();
+    }
     // The wheel's track rocker goes to the phone only while the car plays its music (EvoKnob's track keys): not before
     // the route is granted, yes while held, no once another source took it, nor once given back at the session's end.
     {
@@ -1026,6 +1057,7 @@ void checkCarAudio() {
         CHECK(!evo::CarAudio::musicOnRoute(&tracks));
         musicHeld(tracks, tracksPort);
         CHECK(evo::CarAudio::musicOnRoute(&tracks));
+        tracks.driverInput();
         tracksPort.table({0x001});  // the radio picked in iDrive
         tick(tracks, tracksPort);
         CHECK(!evo::CarAudio::musicOnRoute(&tracks));

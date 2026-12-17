@@ -773,8 +773,9 @@ int main(int argc, char** argv) {
                 snprintf(r->appKey, sizeof(r->appKey), "%s", name);
                 ++r->apps;
             }
+            static void idrive(void* u) { ++static_cast<Rec*>(u)->idrives; }
             aa::CcsEvent e[16];
-            int n, locals, apps;
+            int n, locals, apps, idrives;
             char localKey[16], appKey[24];
         } rec;
         memset(&rec, 0, sizeof(rec));
@@ -783,6 +784,9 @@ int main(int argc, char** argv) {
         kk.setOwned(true);
         kk.setHardKeyCallback(&Rec::local, &rec);
         kk.setAppKeyCallback(&Rec::app, &rec);
+        // What iDrive's own menus take is reported too (a source the driver picks there is theirs): a key left to
+        // iDrive, and any press or turn while Android Auto is not on screen; never a release, nor what the phone gets.
+        kk.setIdriveInputCallback(&Rec::idrive, &rec);
         evo::VmostMsgView pv;
         pv.addr = 0x0100;
         pv.fblock = 0xE5;
@@ -799,7 +803,7 @@ int main(int argc, char** argv) {
         CHECK(rec.locals == 0 && rec.n == 0);  // touch: nothing
         pv.data = kOpt;
         kk.onMessage(pv);
-        CHECK(rec.locals == 1 && !strcmp(rec.localKey, "OPTIONS"));
+        CHECK(rec.locals == 1 && !strcmp(rec.localKey, "OPTIONS") && rec.idrives == 1);
         pv.data = kOptTouch;
         kk.onMessage(pv);
         pv.data = k0;
@@ -813,11 +817,11 @@ int main(int argc, char** argv) {
               !strcmp(rec.appKey, "NAV"));
         pv.data = k0;
         kk.onMessage(pv);
-        CHECK(rec.n == 2 && rec.e[1].down == 0);
-        kk.setPhoneToIdrive(true);  // call: COM is iDrive's call screen
+        CHECK(rec.n == 2 && rec.e[1].down == 0 && rec.idrives == 1);  // NAV went to the phone
+        kk.setPhoneToIdrive(true);                                    // call: COM is iDrive's call screen
         pv.data = kCom;
         kk.onMessage(pv);
-        CHECK(rec.n == 2 && rec.locals == 2 && !strcmp(rec.localKey, "COM"));
+        CHECK(rec.n == 2 && rec.locals == 2 && !strcmp(rec.localKey, "COM") && rec.idrives == 2);
         pv.data = k0;
         kk.onMessage(pv);
         kk.setPhoneToIdrive(false);
@@ -837,7 +841,7 @@ int main(int argc, char** argv) {
         CHECK(rec.n == 6 && rec.e[5].down == 0 && rec.apps == 3);  // the release is not reported
         // A press that reached Android Auto gets its release, once, even if the picture left meanwhile.
         {
-            const int beforeHold = rec.n, appsBefore = rec.apps;
+            const int beforeHold = rec.n, appsBefore = rec.apps, idrivesBefore = rec.idrives;
             pv.data = kNav;
             kk.onMessage(pv);
             CHECK(rec.n == beforeHold + 1 && rec.e[beforeHold].down == 1);
@@ -848,12 +852,13 @@ int main(int argc, char** argv) {
             kk.pollTurnForTest();
             pv.data = k0;
             kk.onMessage(pv);  // the real release: already sent
-            CHECK(rec.n == beforeHold + 2);
+            CHECK(rec.n == beforeHold + 2 && rec.idrives == idrivesBefore);
             pv.data = kNav;
             kk.onMessage(pv);  // a press while iDrive owns the screen: its release does not go to AA either
+            CHECK(rec.idrives == idrivesBefore + 1);  // iDrive's menus took it
             pv.data = k0;
             kk.onMessage(pv);
-            CHECK(rec.n == beforeHold + 2);
+            CHECK(rec.n == beforeHold + 2 && rec.idrives == idrivesBefore + 1);
             kk.setOwned(true);
             rec.n = beforeHold;  // the recorder keeps 16 events
             rec.apps = appsBefore;

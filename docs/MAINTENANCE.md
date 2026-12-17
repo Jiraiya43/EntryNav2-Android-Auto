@@ -202,7 +202,7 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 | `0x315: no answer 15000 ms after the request, 2 ProcessingAck`, `0x315: vmostd never took the request` | No answer in time |
 | `0x315 took the place of 0x001`, `0x315: what it took the place of is not known (2 entertainment sources left)` | The source the music replaced |
 | `0x315 left the table, not asked again: another source took it`, `... the audio knob was pressed`, `... asked again 3 times already`, `... no table to compare`; `0x31a left the table: another source took it` | A route gone by the driver's doing, or left gone: the phone is told |
-| `0x315 left the table, no other source in its place: asked again in 2000 ms (1 of 3)` | The car dropped the music's route |
+| `0x315 left the table, no other source in its place: asked again in 2000 ms (1 of 3)`, `... the source iDrive brought back in its place: ...` | The car dropped the music's route, or iDrive brought its last source back in its place just after the phone came: asked again. A source that comes while it waits shows in the next `table changed` line |
 | `gives back 0x315: builds 0x001 again (handle 0xea01)`, `gives back 0x315: removes it (handle 0xea02, try 1 of 3)` | A route given back |
 | `rebuild of 0x001 granted after 480 ms, 0 ProcessingAck`, `removal of 0x315 refused after 30 ms: ErrorAck 41` | Its answer |
 | `0x315 gone from the table`, `0x315 still listed after giving it back`, `0x315: no table after giving it back` | The check that follows |
@@ -228,6 +228,15 @@ During a session the sound never ends or delays Android Auto:
   the audio knob, or no table at all leaves it gone and tells the phone. Asked again, the source it first took the
   place of stays the one connected again at the end; left gone, nothing is connected for it, now or at the end
   (silence is safer than overriding a driver who switched the sound off).
+- One new connection is not taken for the driver's choice. iDrive brings its last source back by itself once the
+  phone's Bluetooth audio is there, a few seconds after the phone came: when the music had already started, that
+  source took its route and the music stopped until the driver played it again (#393). An entertainment source in
+  the route's place within 30 s of the session's start is taken for that, once per session, when the driver did
+  nothing iDrive takes since Android Auto last took the screen, nor in the last 5 s: no key left to iDrive, no turn,
+  push or tilt of the controller and no touch while Android Auto was not on screen, no audio knob. The route is then
+  asked for again 2 s later, as when the car drops it, and that source is the one connected again at the end. The
+  service does not see a favourite key, the steering wheel's source key or a spoken command: a source picked that
+  way in those 30 s is taken back once, and stays the second time.
 - The phone's music is acked as the car plays it, not as it arrives: a message is acked once what the car's output
   still has to take, up to the end of that message, is 400 ms or less (in bytes of the music's format). With that
   lead, its music's window is widened to 32 messages (`max_unacked`, the music only, only with the box): ten messages

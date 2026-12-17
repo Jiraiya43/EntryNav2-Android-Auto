@@ -103,6 +103,12 @@ public:
     // ---- any thread ----
     // iDrive's call status (ServiceApp's "call" command): no speech route during a call.
     void callChanged(bool inCall);
+    // The driver did something iDrive takes: a key, the controller or a touch left to iDrive (EvoKnob, EvoTouch). A
+    // source that takes the music's place right after the phone came is then theirs, not iDrive's last one brought
+    // back.
+    void driverInput();
+    // Android Auto has the screen, or not (the main loop, at each turn): taking it ends what driverInput() said.
+    void screenOwned(bool owned);
     // The music's cuts since the last call (EvoAudioOut::takeCuts): for the [Session] line.
     unsigned takeMusicCuts() { return media_.takeCuts(); }
 
@@ -146,6 +152,7 @@ private:
     bool details_;                        // the maintenance profile
     std::atomic<unsigned> mediaRate_;     // the music output's rate, for the log
     std::atomic<unsigned> guidanceRate_;  // the prompts' rate, for the log
+    bool screenOwned_;                    // under mu_: Android Auto had the screen at the main loop's last turn
     // The reader's thread only.
     bool mediaWasOpen_, guidanceWasOpen_;
     const char* guidanceOpenOn_;  // the prompts' output opened on that ALSA output

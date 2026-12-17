@@ -87,6 +87,7 @@ CarAudio::CarAudio()
       details_(false),
       mediaRate_(aa::kMediaRate),
       guidanceRate_(kGuidanceRates[0]),
+      screenOwned_(false),
       mediaWasOpen_(false),
       guidanceWasOpen_(false),
       guidanceOpenOn_(kGuidancePcm),
@@ -274,6 +275,21 @@ void CarAudio::microphone(bool open) {
 void CarAudio::callChanged(bool inCall) {
     pthread_mutex_lock(&mu_);
     routes_.callChanged(inCall);
+    pthread_mutex_unlock(&mu_);
+}
+
+void CarAudio::driverInput() {
+    pthread_mutex_lock(&mu_);
+    routes_.driverInput(monoMs());
+    pthread_mutex_unlock(&mu_);
+}
+
+void CarAudio::screenOwned(bool owned) {
+    pthread_mutex_lock(&mu_);
+    if (owned && !screenOwned_) {
+        routes_.pictureShown();
+    }
+    screenOwned_ = owned;
     pthread_mutex_unlock(&mu_);
 }
 

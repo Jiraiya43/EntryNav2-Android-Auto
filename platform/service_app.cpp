@@ -294,6 +294,10 @@ static void writeKeyFile(const char* path, const char* word, const char* name) {
     }
 }
 
+void ServiceApp::idriveInput(void* user) {
+    static_cast<ServiceApp*>(user)->carAudio.driverInput();  // CarAudio takes its own lock only
+}
+
 void ServiceApp::hardKey(const char* name, void* user) {
     // Every key left to iDrive, whatever it does next: the iDrive app tells iDrive leaving its blank state for a key
     // from iDrive raising one of its screens by itself (its radio page, when the tuner follows the station, #138).

@@ -266,6 +266,8 @@ EvoTouch::EvoTouch()
     : mode_(INPUT_OFF),
       cb_(nullptr),
       user_(nullptr),
+      idriveCb_(nullptr),
+      idriveUser_(nullptr),
       started_(false),
       running_(false),
       owned_(false),
@@ -459,6 +461,8 @@ void EvoTouch::emit(const aa::TouchEventOut* ev, int n) {
         if (send) {
             cb_(ev[i], user_);
             ++sent_;
+        } else if (!owned && idriveCb_ && ev[i].action != 2) {
+            idriveCb_(idriveUser_);  // iDrive's screen takes it; the rest of a gesture begun before is not one more
         }
     }
 }

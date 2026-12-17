@@ -472,6 +472,7 @@ int main(int argc, char** argv) {
              "inputs %s: touchscreen UDP 30567 and controller vMOST E5 (nothing sent to iDrive or the controller)",
              evo::inputModeName(input));
         // Optional: a failure leaves the projection running without that input.
+        touch.setIdriveInputCallback(evo::ServiceApp::idriveInput, &app);
         if (!touch.start(input, evo::ServiceApp::touchEvent, &app)) {
             ELOG("Main", "touchscreen unavailable for this run");
         }
@@ -487,6 +488,7 @@ int main(int argc, char** argv) {
         knob.setVolumeLevelCallback(evo::ServiceApp::volumeLevel, &app);
         knob.setAudioButtonCallback(evo::ServiceApp::audioButton, &app);
         knob.setHardKeyCallback(evo::ServiceApp::hardKey, &app);
+        knob.setIdriveInputCallback(evo::ServiceApp::idriveInput, &app);
         knob.setAppKeyCallback(evo::ServiceApp::appKey, &app);
         knob.setMediaCallback(evo::ServiceApp::mediaKey, &app);
         {
@@ -568,6 +570,7 @@ int main(int argc, char** argv) {
         touch.setPictureStarted(turn.pictureStarted);
         touch.setOwned(owned);
         knob.setOwned(owned);
+        app.carAudio.screenOwned(owned);
         if (turn.focusMsg && turn.active) {
             app.session.postVideoFocus(turn.focusMsg == 1);
         }
