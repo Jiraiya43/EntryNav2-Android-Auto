@@ -111,9 +111,9 @@ Reported working by their owners, wireless, over USB or both:
 
 | | Models |
 |---|---|
-| **G series** | 3 Series G20 and G21, 5 Series G30, X3 G01 |
-| **F series** | 1 Series F20, F21, F40 and F52; 2 Series F22, F44 and F45; M2 F87; 3 Series F30; 4 Series F36; X1 F48 and F49; X2 F39 |
-| **i and MINI** | i3; MINI Clubman F54, MINI F56 and F57 |
+| **G series** | 3 Series G20 and G21, 5 Series G30 and G31, X3 G01, X4 G02 |
+| **F series** | 1 Series F20, F21, F40 and F52; 2 Series F22, F44, F45 and F46; M2 F87; 3 Series F30, F31 and F34; 4 Series F33 and F36; X1 F48 and F49; X2 F39 |
+| **i and MINI** | i3; MINI Clubman F54, MINI F56 and F57, MINI Countryman F60 |
 
 Each car, with its iDrive software, screen, link and the version tried, is in
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#cars-tried). Not listed? The check of the
