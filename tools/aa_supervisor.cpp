@@ -41,6 +41,7 @@
 #include "fd_hygiene.hpp"
 #include "kept_log.hpp"
 #include "log_copy.hpp"
+#include "preflight_wait.hpp"
 #include "service_contract.hpp"
 #include "spp_baseline.hpp"
 #include "update_install.hpp"
@@ -53,6 +54,8 @@ volatile sig_atomic_t stopRequested = 0;
 // --service: when the BMW hotspot is off, ask wland to switch it on like iDrive's Apple CarPlay switch does
 // (evo_wlan.hpp). At most twice per service run, 60 s apart.
 bool g_wlanAuto = false;
+evo::HotspotWatch g_hotspotWatch;  // when wland was asked: the wait after the check looks at the hotspot for a while
+bool g_hotspotMissing = false;     // the last start check was refused for the hotspot alone
 void maybeRequestHotspot() {
     static int attempts = 0;
     static uint32_t last = 0;
@@ -64,7 +67,15 @@ void maybeRequestHotspot() {
     ELOG("Supervisor", "BMW hotspot off: asking wland to switch it on, as the Apple CarPlay switch does (attempt %d/2)",
          attempts);
     evo::WlanRequestResult r;
-    evo::requestWlanAccessPoint(4000, &r);
+    if (evo::requestWlanAccessPoint(4000, &r)) {
+        g_hotspotWatch.asked(evo::monoMs());
+    }
+}
+// The hotspot is up now, as the start check wants it (hostapd or /tmp/wland/ap.conf, and wlan0's address).
+bool hotspotUp() {
+    aa::ApInfo ap;
+    std::string source;
+    return evo::loadAccessPoint(ap, source);
 }
 void stopSignal(int) {
     stopRequested = 1;
@@ -456,6 +467,7 @@ bool openAlps(evo::SppSnapshotReader& reader, const char* log) {
     return reader.open();
 }
 bool preflight(evo::SppSnapshotReader& reader, Baseline& b) {
+    g_hotspotMissing = false;
     if (!screenPreflight()) {
         return false;
     }
@@ -477,6 +489,7 @@ bool preflight(evo::SppSnapshotReader& reader, Baseline& b) {
     if (!evo::loadAccessPoint(ap, source)) {
         ELOG("Supervisor", "preflight: BMW Wi-Fi hotspot unavailable (%s)", apDiagnosis().c_str());
         maybeRequestHotspot();
+        g_hotspotMissing = true;
         return false;
     }
     b.pid = reader.pid();
@@ -797,10 +810,13 @@ int main(int argc, char** argv) {
             ELOG("Supervisor", "preflight still refused after 2 min: giving up, nothing was changed");
             return 1;
         }
-        ELOG("Supervisor", "preflight refused: trying again in 5 s");
-        for (int i = 0; i < 10 && !stopRequested && !stopFilePresent(); ++i) {
-            usleep(500000);
-        }
+        // Refused for the hotspot alone, wland just asked for it: the wait ends as soon as it is up
+        // (preflight_wait.hpp).
+        const bool look = !usb && g_hotspotMissing && g_hotspotWatch.worthLooking(evo::monoMs());
+        ELOG("Supervisor", "preflight refused: trying again in 5 s%s", look ? ", or as soon as the hotspot is up" : "");
+        evo::preflightWait(
+            look, []() { return evo::monoMs(); }, [](uint32_t ms) { usleep(ms * 1000); },
+            []() { return stopRequested || stopFilePresent(); }, []() { return hotspotUp(); });
     }
     if (stopRequested || (!usb && !save(baseline))) {
         ELOG("Supervisor", "Alps state not saved (or saved incompletely), or a previous restore pending");
