@@ -33,6 +33,18 @@ static void onTouch(const aa::TouchEventOut& ev, void*) {
     got.push_back(ev);
     pthread_mutex_unlock(&mu);
 }
+static int leftToIdrive;  // fingers put down that iDrive's screen took (the touch thread; read once it idles)
+static void onIdriveInput(void*) {
+    pthread_mutex_lock(&mu);
+    ++leftToIdrive;
+    pthread_mutex_unlock(&mu);
+}
+static int idriveInputs() {
+    pthread_mutex_lock(&mu);
+    const int n = leftToIdrive;
+    pthread_mutex_unlock(&mu);
+    return n;
+}
 static size_t events() {
     pthread_mutex_lock(&mu);
     size_t n = got.size();
@@ -100,11 +112,13 @@ int main() {
     // 1. HMI shares the port: touches go to AA only while owned.
     int hmi = hmiSocket(true), ctl = controller();
     evo::EvoTouch t;
+    t.setIdriveInputCallback(onIdriveInput, 0);
     CHECK(t.start(evo::INPUT_FORWARD, onTouch, 0));
     usleep(100000);
     sendTouch(ctl, 50, 60, 1, 0);
     sendTouch(ctl, 50, 60, 3, 12);  // not owned yet: decoded, not sent
     CHECK(events() == 0 && drain(hmi) == 2);
+    CHECK(idriveInputs() == 1);  // the finger put down was iDrive's (its lift follows it there, not told again)
     t.setOwned(true);
     usleep(250000);  // peer learned: connected socket opens
     sendTouch(ctl, 100, 200, 1, 24);
@@ -112,12 +126,13 @@ int main() {
     sendTouch(ctl, 120, 210, 3, 48);
     usleep(100000);
     CHECK(events() == 3 && got[0].action == 0 && got[0].p[0].x == 100 && got[1].action == 2 && got[2].action == 1);
-    CHECK(drain(hmi) == 0);  // HMI got none of them
+    CHECK(drain(hmi) == 0);      // HMI got none of them
+    CHECK(idriveInputs() == 1);  // what the phone got is not reported as iDrive's
     t.setOwned(false);
     usleep(250000);  // AA hidden: back to the HMI
     sendTouch(ctl, 10, 10, 1, 60);
     sendTouch(ctl, 10, 10, 3, 72);
-    CHECK(events() == 3 && drain(hmi) == 2);
+    CHECK(events() == 3 && drain(hmi) == 2 && idriveInputs() == 2);
     t.setOwned(true);
     usleep(250000);
     sendTouch(ctl, 5, 5, 1, 84);

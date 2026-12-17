@@ -218,6 +218,13 @@ public:
         keyCb_ = cb;
         keyUser_ = user;
     }
+    // Anything of the controller left to iDrive, hard keys included: a key pressed, a turn, a push or a tilt while the
+    // Android Auto picture is not on screen. The driver is then using iDrive's own menus. Called on the vMOST thread.
+    using IdriveInputCallback = void (*)(void*);
+    void setIdriveInputCallback(IdriveInputCallback cb, void* user) {
+        idriveCb_ = cb;
+        idriveUser_ = user;
+    }
     // A key sent to Android Auto that iDrive also acts on (keepsAndroidAuto: NAV, MEDIA, COM, BACK, tilt left, and the
     // steering wheel phone), on key-down: iDrive switches screens too (it gets every key), so the caller keeps Android
     // Auto up and brings iDrive back.
@@ -329,6 +336,8 @@ private:
     bool levelRefusalLogged_;     // knob thread only
     HardKeyCallback keyCb_;
     void* keyUser_;
+    IdriveInputCallback idriveCb_;
+    void* idriveUser_;
     void* volUser_;
     HardKeyCallback appKeyCb_;
     void* appKeyUser_;

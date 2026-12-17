@@ -142,6 +142,13 @@ public:
         tracker_.setOffset(-static_cast<double>(originX), 0.0);
         tracker_.setLimits(static_cast<int>(width) - 1, static_cast<int>(height) - 1);
     }
+    // Before start(): a finger put down while the Android Auto picture is not on screen, so on iDrive's own screen:
+    // the driver is using iDrive. Called on the touch thread, once per finger (its lift is not told again).
+    using IdriveInputCallback = void (*)(void*);
+    void setIdriveInputCallback(IdriveInputCallback cb, void* user) {
+        idriveCb_ = cb;
+        idriveUser_ = user;
+    }
     bool start(InputMode mode, Callback cb, void* user);
     // Forward mode only: true while the Android Auto picture is on screen and the session is up.
     void setOwned(bool owned);
@@ -159,6 +166,8 @@ private:
     InputMode mode_;
     Callback cb_;
     void* user_;
+    IdriveInputCallback idriveCb_;
+    void* idriveUser_;
     pthread_t thread_;
     bool started_;
     std::atomic<bool> running_, owned_, pictureStarted_;

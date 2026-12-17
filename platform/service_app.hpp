@@ -84,6 +84,7 @@ public:
     static void volumeEvent(unsigned steps, void* user);
     static void volumeLevel(const VolumeLevel& level, void* user);
     static void audioButton(void* user);
+    static void idriveInput(void* user);  // the driver uses iDrive's own menus (the controller's or the touch thread)
     static void hardKey(const char* name, void* user);
     static void knobEvent(const aa::CcsEvent& ev, void* user);
     static void appKey(const char* name, void* user);
