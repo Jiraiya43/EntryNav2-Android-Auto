@@ -51,7 +51,8 @@ reports: they say what the owners saw, with the version they had then.
 | X1 F48, 2018 | not given | not recorded | wireless, without an added Wi-Fi antenna | not given | works, tried once with the map and music ([#175](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/175)) |
 | X1 F48 LCI, 2020 | `202306092158` | 1280x480 | wireless | 0.13.0-rc.3 | works with a OnePlus 13, touch and controller; iDrive restarted once too many just after the installation ([#103](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/103)) |
 | X1 F48, 2020 | not given | 1280x480 | wireless | 1.0.0 | reported for the owner, with a Galaxy S26: the reverse camera's picture not shown while park assist beeps, and a nearly black screen at times; logs awaited ([#386](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/386)) |
-| X1 F48 LCI, 2021 | `202005181837` | not recorded | wireless | 0.12.0 | works with a realme 12 Pro+; jerky after a while in 0.12.0 ([discussion #276](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/276)) |
+| X1 F48 LCI, 2020 | `202005181837` | 1440x540 | USB (no Wi-Fi antenna) | 1.1.0 | works with a Pixel 9: touch, controller, Google Maps' arrows on the head-up display; the first connection hung until the phone was paired again while Android Auto ran ([#417](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/417)) |
+| X1 F48 LCI, 2021 | `202005181837` | not recorded | wireless | 1.0.0 | works with a realme 12 Pro+; with *Android Auto sound*, the music cut now and then; without it, the music plays once Bluetooth audio is picked in iDrive's media menu, whose screen then covers Android Auto ([discussion #276](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/276), [discussion #416](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/416)) |
 | X2 F39 xDrive25e, 2021 | `202106151602` | 1280x480 | USB and wireless (factory CarPlay) | 1.0.0 | works with a Pixel 8a, installed from a Mac over an ENET cable; a few small wireless slowdowns ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)); in 1.0.0, automatic start, sound through Android Auto, track buttons and titles, the Assistant on a short press of the voice key, calls; Android Auto no longer turned off by the car's wake-ups at night since 0.13.0-rc.12 ([#261](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/261)) |
 | X2 F39 20i, 2019 | `202402191339` | 1280x480 | wireless (factory CarPlay) | 0.13.0-rc.11 | works with an Honor Magic V3, arrows on the head-up display; lag at times, at the start and when a BMW screen comes back in front ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)) |
 | X2 F39 28i, 2018 | `202402191339` | not recorded | not given | 1.0.0 | works with a Galaxy S23 FE, smooth on a 20-minute drive ([discussion #353](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/353)) |
@@ -206,8 +207,10 @@ a MOST device, whose guidance fields (`HUD_Terminal` block, `0x82`) are filled b
 distance, its unit and the street. Tried by a tester on an F52 and an X1 F49 with the 6WA cluster ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)), with
 a version of `main` after 0.13.0-rc.10: MOST registry read, `HUD_Terminal` at 0x0101, the six sizes read (frame
 396x68, street 272x33, distance 80x28, unit 44x28, pictures 176x126), distance and street shown. The picture the
-tester saw was its own drawing (a view of the road): the project's arrow has not been seen in a car yet. On an F20 with
-the 6WA cluster, another tester sees Google Maps guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101)).
+tester saw was its own drawing (a view of the road). On an F20 with the 6WA cluster, another tester sees Google Maps
+guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101)), and an X1 F48 LCI of
+2020 shows Google Maps' turn arrows on its head-up display with 1.1.0 over the cable
+([#417](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/417), no log).
 
 - Only where no Ethernet cluster answers: a G series is not concerned.
 - Nothing is created on the cluster. If its fields do not exist or do not have the 6WA cluster's sizes, nothing is
