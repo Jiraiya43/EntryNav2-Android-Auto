@@ -26,6 +26,7 @@
 #include "evo_gps.hpp"
 #include "idrive_language.hpp"
 #include "car_heading.hpp"
+#include "picture_load.hpp"
 #include "service_app.hpp"
 #include "service_contract.hpp"
 #include "aa_session.hpp"
@@ -549,6 +550,7 @@ int main(int argc, char** argv) {
     bool failed = false;
     const uint32_t startedMs = evo::monoMs();
     bool paceRunning = false;  // logs kept: the phone's longest silence and the frame gaps, every 10 s of a session
+    evo::PictureLoad picture;  // a video on the phone's picture, whose frames wait for their sound while parked
     uint32_t paceMs = 0;
     evo::AdvertisementSchedule advertisement(service ? 60000 : 0);
     while (!quit) {
@@ -584,6 +586,18 @@ int main(int argc, char** argv) {
             app.session.postCarKeptGuidance();
         }
         app.wifiLink.turn(evo::monoMs(), turn.active);
+        if (phoneAudio) {
+            // A video's frames come out with their sound, on the phone's clock, while the car stands still
+            // (platform/music_clock.hpp, platform/picture_delay.hpp); a map in motion weighs as much, and is shown as
+            // it comes.
+            if (!turn.active) {
+                app.pictureWaits = false;
+                picture.reset();
+            } else {
+                picture.add(evo::monoMs(), app.videoBytes.load());
+                app.pictureWaits = picture.video() && app.carStill();  // each turn: the gear and the brake change too
+            }
+        }
         if (logsKept) {
             // Wireless or USB: how long the phone went without sending anything. It pings and reports its media
             // every second while it projects, so several seconds here are a link that stalled, whatever the cause.
@@ -601,10 +615,44 @@ int main(int argc, char** argv) {
                 const evo::FrameGapStats gaps = app.video.takeFrameGaps();
                 // With the sound box, the music's acks the car gave before playing it (core/played_acks.hpp), and the
                 // times its output ran dry while it played (evo_audio_out.hpp).
-                char music[64] = "";
+                char music[400] = "";
                 if (phoneAudio) {
-                    snprintf(music, sizeof(music), "; music: %u acked by force, %u cut(s)",
-                             app.session.takeForcedAcks(), app.carAudio.takeMusicCuts());
+                    // The music's clock (platform/music_clock.hpp): heard that late of its time, its speed, its latency
+                    // and the late messages kept, the silence put in and the sound dropped by the output, its places
+                    // moved to the stamps, its jumps and starts; and the frames of a video held for their sound
+                    // (platform/picture_delay.hpp).
+                    const evo::MusicClockStats c = app.carAudio.clockStats();
+                    unsigned silenceMs = 0, silences = 0, droppedMs = 0, drops = 0;
+                    app.carAudio.takeTimed(silenceMs, silences, droppedMs, drops);
+                    char clock[200] = "clock: the music not stamped";
+                    if (c.unusable) {
+                        snprintf(clock, sizeof(clock), "clock: the music's stamps unusable");
+                    } else if (c.stamped) {
+                        snprintf(
+                            clock, sizeof(clock),
+                            "clock %+d ms %+d ppm, latency %d ms (%u kept late), silence %u ms (%u), dropped %u ms "
+                            "(%u), moved %u, jumps %u, starts %u, exact %u",
+                            c.errorMs, c.speedPpm, c.latencyMs, c.kept, silenceMs, silences, droppedMs, drops, c.nudges,
+                            c.jumps, c.starts, c.exacts);
+                    }
+                    unsigned held = 0, waiting = 0;
+                    uint32_t longestMs = 0;
+                    app.pictureDelay.take(held, longestMs, waiting);
+                    char late[112] = "";
+                    if (picture.video() || held) {
+                        snprintf(late, sizeof(late), ", a video%s: %u frame(s) held, %u ms at most%s",
+                                 app.pictureWaits.load() || held ? "" : " (the car not parked)", held, longestMs,
+                                 c.pictures == 1   ? ", on the music's clock"
+                                 : c.pictures == 2 ? ", on their own"
+                                                   : "");
+                    }
+                    if (c.floorsKnown) {
+                        const size_t at = strlen(late);
+                        snprintf(late + at, sizeof(late) - at, "; floors %d ms apart", c.floorsApartMs);
+                    }
+                    snprintf(music, sizeof(music), "; music: %u acked by force, %u cut(s); %s; picture %u kB/s%s",
+                             app.session.takeForcedAcks(), app.carAudio.takeMusicCuts(), clock,
+                             picture.lastSecond() / 1000, late);
                 }
                 ELOG("Session",
                      "in %u s: the phone's longest silence %u ms; video: %u frames, %u within %u ms of the previous "
@@ -640,7 +688,8 @@ int main(int argc, char** argv) {
     control.stop();     // state file removed: the iDrive app shows "Android Auto" again
     app.server.stop();  // join the accept thread before stopping its last session
     app.session.stop();
-    app.carAudio.stop();  // after the reader gave the car's routes back (knob.stop) and the session posting to it
+    app.pictureDelay.stop();  // before the decoder it feeds
+    app.carAudio.stop();      // after the reader gave the car's routes back (knob.stop) and the session posting to it
     app.video.stop();
     app.kombi.stop();
     evo::kombi::closeBmwGuidance();

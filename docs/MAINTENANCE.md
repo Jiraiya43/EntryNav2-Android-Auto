@@ -247,7 +247,9 @@ During a session the sound never ends or delays Android Auto:
   service does not see a favourite key, the steering wheel's source key or a spoken command: a source picked that
   way in those 30 s is taken back once, and stays the second time.
 - The phone's music is acked as the car plays it, not as it arrives: a message is acked once what the car's output
-  still has to take, up to the end of that message, is 400 ms or less (in bytes of the music's format). With that
+  still has to take, up to the end of that message, is 900 ms or less (in bytes of the music's format), plus what
+  the music clock's latency is above a second (below), so that it stays acked about a tenth of a second after it came
+  as that latency grows. With that
   lead, its music's window is widened to 32 messages (`max_unacked`, the music only, only with the box): ten messages
   of 10 ms are 100 ms of music per round trip of the link, too little once round trips reach 100 ms. The phone keeps
   the lead and its window ahead of the car and no more, and sends as fast as the car plays, whatever its own clock;
@@ -255,11 +257,23 @@ During a session the sound never ends or delays Android Auto:
   granted, its output closed) is acked a second after it came, so that the phone slows down but never stops; how many,
   with *Keep logs*, ends the `[Session]` line (below). Prompts are acked as they arrive (their route may keep them
   waiting); the picture as before.
-- The music starts playing once 500 ms of it are there (or 500 ms after its first sound): a phone sends its music as
-  it plays it, never ahead, so what the car holds when it starts is all that covers a stall of the Wi-Fi link. A
-  stall shorter than that is not heard; a pause, a skip or a new track is heard half a second later. A longer stall
-  cuts the music, which gathers 500 ms again before playing on; how many cuts, with *Keep logs*, ends the `[Session]`
-  line too.
+- The music is played on the phone's clock, as CarPlay plays its own (`platform/music_clock.hpp`): the phone stamps
+  each message of its music when it reads it, and the service has each one heard a second after the quickest way it
+  could have come through the link (the least "arrived less stamp" seen), silence where sound the phone lost is
+  missing, the playing rate within 0.5 % of the phone's clock so that the two never drift apart. A stall of the
+  Wi-Fi link shorter than a second is not heard; a pause, a skip or a new track is heard a second later. Sound that
+  comes later than that is not dropped: after the gap, it is heard late, and the second grows by what it was late
+  (CarPlay's jitter buffer re-buffers the same way), up to 2 s, so that the same stall does not cut the music twice;
+  30 s after the last such message it comes back to a second, a millisecond each second (the music a thousandth
+  faster meanwhile, which is not heard). Past 2 s, what comes late is dropped. A new stream (after a pause) starts at a
+  second. A phone whose music is not stamped is played as it comes, after a second gathered. How many cuts, with
+  *Keep logs*, ends the `[Session]` line, with the clock's figures (below).
+- While the phone's picture weighs what a video does (150 kB a second or more for 3 s: a map or a list weighs a few
+  tens, `platform/picture_load.hpp`) and the car stands still (in park, or the parking brake on), each picture waits
+  until the sound read with it is heard (`platform/picture_delay.hpp`): the phone stamps its picture and its music on
+  one clock (measured on a G20: 22 to 24 ms apart, steady), so a video's lips and sound come out together. Touches on
+  the picture then act a second later. A map in motion weighs as much as a video: in drive, pictures are never held.
+  `[Session]` says `a video: N frame(s) held, N ms at most, on the music's clock`, or `a video (the car not parked)`.
 - A route refused or not answered (15 s for the music, 4 s for a prompt or the Assistant's voice, whose `0x319` only
   falls back to `0x31A` as said above; each `ProcessingAck` gives the car that time
   again, 30 s at most; a request `vmostd` keeps refusing counts from its first try), or an output that does not open
@@ -761,6 +775,13 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `held`, `longest` | Wireless only: pictures held until 25 ms after the previous one, and the longest wait. Always 0 over USB |
 | `music: N acked by force` | Only with the *Android Auto sound (experimental)* box: the phone's music messages acked a second after they came, before the car played them (its route not granted, its output closed). Several while the music plays: the car's output is not keeping up |
 | `N cut(s)` | Same box: the times the car's music output ran out of sound and more came less than 1.5 s later: the music was cut. With a `longest silence` above 500 ms on the same line, a stall of the link; without, a pause, a skip or the gap between two tracks |
+| `clock +2 ms +70 ppm` | Same box, the music on the phone's clock: heard that late of its time (smoothed), and its playing rate against the car's |
+| `latency 1000 ms (0 kept late)` | The time after the quickest way at which the music is heard: a second, more for a while after sound came late and was kept (how many messages since the session started) |
+| `silence N ms (N)`, `dropped N ms (N)` | Silence put in where the phone's sound was missing (the start of the music, sound the phone lost), and sound dropped to stay on time (as a rule the start's silence, when the phone reads a burst at once) |
+| `moved N`, `jumps N`, `starts N`, `exact N` | Places moved to the phone's stamps, pauses or losses longer than half a second, the phone's clock started over, errors put right exactly once they stayed |
+| `picture N kB/s` | What the phone's picture weighed over the last second |
+| `a video: N frame(s) held, N ms at most, on the music's clock` | The picture weighed a video and the car stood still: its frames waited for their sound (`(the car not parked)`: shown as they came) |
+| `floors N ms apart` | How far apart the phone's picture and music stamps are: a few tens of ms means one clock |
 
 ### The phone's music jumping after a key
 

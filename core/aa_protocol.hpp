@@ -159,7 +159,7 @@ const uint32_t kInactive = 2;
 
 // Sound through Android Auto: what the phone does on one of its audio streams, channel 8 (guidance, speech) or 9
 // (media). kStart comes with the index of the configuration the phone chose among those the discovery offers, kData
-// with s16le PCM (its timestamp removed), kStop with nothing.
+// with s16le PCM (its timestamp removed, given in ms on 32 bits as its configuration), kStop with nothing.
 enum class AudioEvent { kStart, kData, kStop };
 
 // Sound through Android Auto: the music's rate, the one configuration (index 0) of the template's media sink (channel

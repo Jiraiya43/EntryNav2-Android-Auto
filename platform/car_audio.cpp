@@ -97,16 +97,45 @@ CarAudio::CarAudio()
       mediaAsked_(false),
       mediaUnknown_(false),
       converter_(aa::kMediaRate, kCarRate, kMediaChannels),
-      clipped_(0) {
+      clipped_(0),
+      clocked_(false) {
     pthread_mutex_init(&mu_, nullptr);
-    // The lead the music's acks give the phone, its whole window, and the message the last ack lets in.
-    media_.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
+    pthread_mutex_init(&clockMu_, nullptr);
+    // The lead the music's acks give the phone at its most, its whole window, and the message the last ack lets in.
+    media_.roomFor(aa::PlayedAcks::kWindow + 1, kMediaLeadMostMs);
     media_.realTime(true);  // ALSA holds 46 ms: see platform/evo_audio_out.hpp
 }
 
 CarAudio::~CarAudio() {
     stop();
+    pthread_mutex_destroy(&clockMu_);
     pthread_mutex_destroy(&mu_);
+}
+
+namespace {
+int64_t monoUs() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000 + ts.tv_nsec / 1000;
+}
+}  // namespace
+
+bool CarAudio::pictureDue(uint64_t ptsUs, uint32_t& dueMs) {
+    const bool plays = media_.isOpen();
+    const int64_t nowUs = monoUs();
+    int64_t dueUs = 0;
+    pthread_mutex_lock(&clockMu_);
+    const bool hold = clock_.pictureDue(nowUs, ptsUs, plays && clocked_, dueUs);
+    pthread_mutex_unlock(&clockMu_);
+    dueMs = static_cast<uint32_t>(dueUs / 1000);  // monoMs(): the same clock, in ms on 32 bits
+    return hold;
+}
+
+MusicClockStats CarAudio::clockStats() {
+    pthread_mutex_lock(&clockMu_);
+    MusicClockStats s = clock_.stats();
+    pthread_mutex_unlock(&clockMu_);
+    return s;
 }
 
 bool CarAudio::start(LossCallback loss, void* user) {
@@ -206,6 +235,12 @@ void CarAudio::onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, c
                 a->converter_.reset();  // a new stream: nothing of the last one in the filter
                 a->mediaRate_ = kCarRate;
                 a->media_.format(kCarRate, kMediaChannels);
+                // Placed again from its next stamp, on the same clocks, after what the output still holds of the
+                // last stream (a pause and a play again within the latency): neither of them cut.
+                const int64_t heldUs = static_cast<int64_t>(a->media_.aheadMs(now)) * 1000;
+                pthread_mutex_lock(&a->clockMu_);
+                a->clock_.newStream(heldUs);
+                pthread_mutex_unlock(&a->clockMu_);
             } else if (a->details_) {
                 ELOG("CarAudio", "music: the phone named configuration %u, not offered: not played", config);
             }
@@ -221,11 +256,38 @@ void CarAudio::onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, c
                 a->routes_.mediaStarted(now);
                 pthread_mutex_unlock(&a->mu_);
             }
+            // Placed on the phone's clock when it is stamped (`config`, the stamp in ms: platform/music_clock.hpp), at
+            // the speed that keeps the car's clock with the phone's; as it comes otherwise.
+            const int64_t nowUs = monoUs();
+            const unsigned frames = static_cast<unsigned>(len / (2 * kMediaChannels));
+            int64_t playAtUs = 0;
+            pthread_mutex_lock(&a->clockMu_);
+            const bool placed = a->clock_.place(nowUs, config, frames, aa::kMediaRate, playAtUs);
+            const double speed = a->clock_.speed();
+            const int tolerance = a->clock_.tolerance();
+            const bool dropLate = a->clock_.dropsLate();
+            const bool changed = placed != a->clocked_;
+            a->clocked_ = placed;
+            pthread_mutex_unlock(&a->clockMu_);
+            if (changed) {
+                a->media_.gather(placed ? 0 : kMediaGatherMs);  // on the clock, the start's silence takes its place
+            }
             // To the car's 44.1 kHz, as BMW's CarPlay writes its music: the plug then converts nothing.
+            a->converter_.setSpeed(placed ? speed : 1.0);
             a->converted_.clear();
             a->converter_.convert(pcm, len, a->converted_);
             a->clipped_ = static_cast<unsigned>(a->converter_.clipped());
-            a->media_.push(a->converted_.data(), a->converted_.size());
+            if (!placed) {
+                a->media_.push(a->converted_.data(), a->converted_.size());
+            } else {
+                bool corrected = false;
+                const int late =
+                    a->media_.pushAt(a->converted_.data(), a->converted_.size(), static_cast<uint32_t>(playAtUs / 1000),
+                                     tolerance, dropLate, corrected);
+                pthread_mutex_lock(&a->clockMu_);
+                a->clock_.heard(nowUs, late == EvoAudioOut::kNoTime ? +MusicClock::kNoError : late, corrected);
+                pthread_mutex_unlock(&a->clockMu_);
+            }
         }
     } else if (channel == aa::channel::kGuidanceAudio) {
         if (event == aa::AudioEvent::kData) {
@@ -251,7 +313,17 @@ bool CarAudio::takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uin
     if (channel != aa::channel::kMediaAudio || !given || !taken || !perSecond) {
         return false;
     }
-    static_cast<CarAudio*>(self)->media_.counts(*given, *taken, *perSecond);
+    CarAudio* a = static_cast<CarAudio*>(self);
+    a->media_.counts(*given, *taken, *perSecond);
+    // The acks' lead follows the music clock's latency: what it is above its second counts as taken, so that a message
+    // is still acked about a tenth of a second after it came while the music waits up to 2 s here, and the phone's
+    // window never fills (core/played_acks.hpp). The queue keeps room for it (kMediaLeadMostMs).
+    pthread_mutex_lock(&a->clockMu_);
+    const int64_t aboveUs = a->clocked_ ? a->clock_.latencyUs() - MusicClock::kLatencyUs : 0;
+    pthread_mutex_unlock(&a->clockMu_);
+    if (aboveUs > 0) {
+        *taken += static_cast<uint32_t>(static_cast<uint64_t>(*perSecond) * static_cast<uint64_t>(aboveUs) / 1000000);
+    }
     return true;
 }
 
@@ -260,6 +332,11 @@ void CarAudio::sessionEnded() {
     mediaAsked_ = false;
     mediaUnknown_ = false;
     converter_.reset();
+    pthread_mutex_lock(&clockMu_);
+    clock_.reset();  // the next session's phone is placed from scratch
+    clocked_ = false;
+    pthread_mutex_unlock(&clockMu_);
+    media_.gather(kMediaGatherMs);
     pthread_mutex_lock(&mu_);
     routes_.sessionEnded(monoMs());
     pthread_mutex_unlock(&mu_);

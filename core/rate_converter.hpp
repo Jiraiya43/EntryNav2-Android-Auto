@@ -16,6 +16,11 @@
 // end within a frame: the rest waits for the next). The output lags the input by half the filter, about kTaps / 2
 // input frames (0.67 ms at 48 kHz); the last of those stay in the filter until more comes or reset(). Samples beyond
 // the 16-bit range (a loud recording's peaks between its samples) are clipped and counted.
+//
+// setSpeed() plays the music a little faster or slower (within kSpeedMost), as CarPlay's receiver keeps
+// its sound on the phone's clock: each output frame then falls between two phases, and is the one of each, weighted by
+// where it falls (linear interpolation between neighbouring phases of a prototype 147 times finer than the input:
+// about 100 dB below the tones). At speed 1 every output frame falls on a phase: the same bytes as before.
 #ifndef ENTRY_AAD_CORE_RATE_CONVERTER_HPP
 #define ENTRY_AAD_CORE_RATE_CONVERTER_HPP
 
@@ -30,7 +35,8 @@ namespace aa {
 
 class RateConverter {
 public:
-    static const unsigned kTaps = 64;  // input frames each output frame is computed from (a multiple of 4)
+    static const unsigned kTaps = 64;           // input frames each output frame is computed from (a multiple of 4)
+    static constexpr double kSpeedMost = 0.02;  // setSpeed() within 1 +- this
 
     // inRate to outRate, both > 0, channels > 0; s16le interleaved.
     RateConverter(unsigned inRate, unsigned outRate, unsigned channels)
@@ -42,14 +48,22 @@ public:
         reset();
     }
 
+    // From the next frame on, the input taken that much faster (above 1: the music plays faster,
+    // fewer frames out for the same frames in) or slower; within 1 +- kSpeedMost. 1: as without it.
+    void setSpeed(double speed) {
+        speed = speed < 1.0 - kSpeedMost ? 1.0 - kSpeedMost : speed > 1.0 + kSpeedMost ? 1.0 + kSpeedMost : speed;
+        step_ = static_cast<uint64_t>(std::floor(static_cast<double>(down_) * kOne * speed + 0.5));
+    }
+
     unsigned up() const { return up_; }      // 147 for 48 to 44.1 kHz
     unsigned down() const { return down_; }  // 160
 
-    // A new stream: the filter emptied (silence before), nothing carried.
+    // A new stream: the filter emptied (silence before), nothing carried, at speed 1.
     void reset() {
         history_.assign(channels_, std::vector<float>(kTaps - 1, 0.0f));
         newest_ = kTaps - 1;  // the index, in history_, of the input frame the next output frame ends on
         phase_ = 0;
+        step_ = static_cast<uint64_t>(down_) * kOne;
         carry_.clear();
     }
 
@@ -149,21 +163,42 @@ private:
         }
     }
 
+    // One phase's sum over the kTaps input frames that end on `x`'s last one.
+    static float dot(const float* k, const float* x) {
+        // Four sums, so that each multiply-add need not wait for the one before.
+        float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+        for (unsigned t = 0; t < kTaps; t += 4) {
+            a0 += k[t] * x[t];
+            a1 += k[t + 1] * x[t + 1];
+            a2 += k[t + 2] * x[t + 2];
+            a3 += k[t + 3] * x[t + 3];
+        }
+        return (a0 + a1) + (a2 + a3);
+    }
+
     void produce(std::vector<uint8_t>& out) {
         const size_t available = history_[0].size();
+        const uint64_t cycle = static_cast<uint64_t>(up_) * kOne;  // one input frame, in steps of the phase
         while (newest_ < available) {
-            const float* k = &coefficients_[static_cast<size_t>(phase_) * kTaps];
+            const unsigned p = static_cast<unsigned>(phase_ / kOne);
+            const uint64_t fine = phase_ % kOne;
+            // Between phase p and the next one, which past the last phase is the first one of the next input frame:
+            // that frame must have come.
+            const bool between = fine != 0;
+            const bool nextFrame = between && p + 1 == up_;
+            if (nextFrame && newest_ + 1 >= available) {
+                break;
+            }
+            const float* k = &coefficients_[static_cast<size_t>(p) * kTaps];
+            const float* k1 = between ? &coefficients_[static_cast<size_t>(nextFrame ? 0 : p + 1) * kTaps] : k;
+            const float w = static_cast<float>(static_cast<double>(fine) / kOne);
             for (unsigned c = 0; c < channels_; ++c) {
                 const float* x = &history_[c][newest_ + 1 - kTaps];
-                // Four sums, so that each multiply-add need not wait for the one before.
-                float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
-                for (unsigned t = 0; t < kTaps; t += 4) {
-                    a0 += k[t] * x[t];
-                    a1 += k[t + 1] * x[t + 1];
-                    a2 += k[t + 2] * x[t + 2];
-                    a3 += k[t + 3] * x[t + 3];
+                float y = dot(k, x);
+                if (between) {
+                    y += w * (dot(k1, nextFrame ? x + 1 : x) - y);
                 }
-                long v = std::lround((a0 + a1) + (a2 + a3));
+                long v = std::lround(y);
                 if (v > 32767) {
                     v = 32767;
                     ++clipped_;
@@ -175,9 +210,9 @@ private:
                 out.push_back(static_cast<uint8_t>(u & 0xFF));
                 out.push_back(static_cast<uint8_t>(u >> 8));
             }
-            phase_ += down_;
-            newest_ += phase_ / up_;
-            phase_ %= up_;
+            phase_ += step_;
+            newest_ += static_cast<size_t>(phase_ / cycle);
+            phase_ %= cycle;
         }
         // The frames no output frame needs any more go.
         const size_t keepFrom = newest_ + 1 - kTaps;
@@ -193,7 +228,11 @@ private:
     std::vector<float> coefficients_;          // up_ phases of kTaps, each reversed
     std::vector<std::vector<float>> history_;  // per channel: the input frames still needed, then those to come
     size_t newest_;
-    unsigned phase_;
+    // The position of the next output frame past newest_, in 1 / kOne of a phase (a phase: 1 / up_ of an input frame),
+    // and how far each output frame moves it (down_ phases at speed 1).
+    static const uint64_t kOne = 1u << 24;
+    uint64_t phase_;
+    uint64_t step_;
     std::vector<uint8_t> carry_;  // the start of a frame a piece ended within
     unsigned long long clipped_;
 };

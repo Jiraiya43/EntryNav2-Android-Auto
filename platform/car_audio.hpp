@@ -43,6 +43,8 @@
 #include "aa_protocol.hpp"
 #include "audio_routes.hpp"
 #include "evo_audio_out.hpp"
+#include "music_clock.hpp"
+#include "played_acks.hpp"
 #include "rate_converter.hpp"
 #include "vmost_client.hpp"
 
@@ -58,12 +60,21 @@ const unsigned kMediaChannels = 2;
 const unsigned kGuidanceRates[] = {16000, 48000};
 // The car's DSP rate: the media output's.
 const unsigned kCarRate = 44100;
-// What may wait before its route is granted or the output plays: a second of music, 4 s of prompt (older sound is
-// dropped rather than played late).
-const unsigned kMediaWaitMs = 1000, kGuidanceWaitMs = 4000;
-// The music gathered before it starts playing: what covers a stall of the Wi-Fi link (evo_audio_out.hpp). A pause, a
-// skip or a new track is heard that much later.
-const unsigned kMediaGatherMs = 500;
+// What may wait before its route is granted or the output plays: 2 s of music (the music clock's most; the room for
+// the acks' lead and the phone's window is kept beyond it), 4 s of prompt (older sound is dropped rather than played
+// late).
+const unsigned kMediaWaitMs = 2000, kGuidanceWaitMs = 4000;
+// The lead the music's acks give the phone (core/played_acks.hpp) at its most: the music clock's latency above its
+// second is added to it (takenQuery). The music's queue keeps room for it and for the phone's whole window.
+const unsigned kMediaLeadMostMs =
+    aa::PlayedAcks::kLeadMs + static_cast<unsigned>((MusicClock::kLatencyMostUs - MusicClock::kLatencyUs) / 1000);
+// The music of a phone that stamps it (all those seen) is placed on the phone's clock (platform/music_clock.hpp, as
+// CarPlay plays its sound): heard a second after the quickest way through the link, more for a while after sound came
+// late, silence where its sound is missing, its speed following the phone's clock; and while the phone's picture is a
+// video and the car stands still, the picture is shown on that clock too, with its sound (platform/picture_delay.hpp).
+// A pause, a skip or a new track is heard that much later. Music that is not stamped is gathered this long before it
+// starts playing, what covers a stall of the Wi-Fi link (evo_audio_out.hpp), and plays as it comes.
+const unsigned kMediaGatherMs = 1000;
 // The service stops: the outputs' closing awaited this long, then the routes given back within kFinishMs.
 const uint32_t kCloseWaitMs = 500;
 const uint32_t kFinishMs = audio::kGiveBackAnswerMs + 1000;
@@ -111,6 +122,16 @@ public:
     void screenOwned(bool owned);
     // The music's cuts since the last call (EvoAudioOut::takeCuts): for the [Session] line.
     unsigned takeMusicCuts() { return media_.takeCuts(); }
+    // A picture of the phone stamped ptsUs, read now: true with dueMs (monoMs()) when it should wait to come out with
+    // its sound (the music placed on the phone's clock and played by the car). Every picture, so that the clock knows
+    // the picture's floor and stamps before a video. The session thread, as the music.
+    bool pictureDue(uint64_t ptsUs, uint32_t& dueMs);
+    // The music clock's figures, and the silence put in and the sound dropped by the output since the last call: for
+    // the [Session] line. Any thread.
+    MusicClockStats clockStats();
+    void takeTimed(unsigned& silenceMs, unsigned& silences, unsigned& droppedMs, unsigned& drops) {
+        media_.takeTimed(silenceMs, silences, droppedMs, drops);
+    }
 
     // ---- VmostPeer (the controller reader's thread) ----
     bool wants(const VmostMsgView& m) const override;
@@ -165,6 +186,11 @@ private:
     aa::RateConverter converter_;     // the music to the car's 44.1 kHz
     std::vector<uint8_t> converted_;  // what it gave for the message of the moment
     std::atomic<unsigned> clipped_;   // samples it clipped, for the log
+    // The music and the picture on the phone's clock. Taken by the session thread; clockMu_ for the main loop's
+    // figures.
+    MusicClock clock_;
+    bool clocked_;  // the music output plays the stamped music at its time (gather 0), not as it comes
+    mutable pthread_mutex_t clockMu_;
 };
 
 }  // namespace evo

@@ -86,10 +86,16 @@ def passed(result, expected):
     return "PASS" in result.stdout or result.stdout.rstrip().endswith(" OK")
 
 
+# Cases that play sound on the clock take longer under QEMU (the music clock's real-time test).
+TIMEOUTS = {"car-audio": 120}
+
+
 def run_case(out, name, command, expected):
     start = monotonic()
     try:
-        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=60)
+        result = subprocess.run(
+            command, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=TIMEOUTS.get(name, 60)
+        )
         status = "PASS" if passed(result, expected) else f"FAIL (exit {result.returncode})"
         log = result.stdout + result.stderr
     except subprocess.TimeoutExpired as exc:

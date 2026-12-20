@@ -30,6 +30,7 @@
 #include "kombi_nav.hpp"
 #include "media_recall.hpp"
 #include "peek_timing.hpp"
+#include "picture_delay.hpp"
 #include "tcp_server.hpp"
 #include "usb_loop.hpp"
 #include "volume_state.hpp"
@@ -79,6 +80,8 @@ public:
 
     // ---- callbacks, user = this ----
     static void frame(uint32_t, const uint8_t* data, size_t len, uint64_t pts, void* user);
+    // A frame at its time (PictureDelay's sink), on the session thread or on PictureDelay's.
+    static void shownFrame(const uint8_t* data, size_t len, uint64_t pts, void* user);
     static void codec(const uint8_t* data, size_t len, void* user);
     static void touchEvent(const aa::TouchEventOut& ev, void* user);
     static void volumeEvent(unsigned steps, void* user);
@@ -152,6 +155,16 @@ public:
     WifiLinkLog wifiLink;  // the Wi-Fi link's quality, logged while a wireless session runs
     unsigned sppLinks, tcpLinks, usbLinks;
     std::atomic<unsigned> videoFrames;  // counted on the session thread without mu
+    std::atomic<unsigned> videoBytes;   // the picture's weight (platform/picture_load.hpp), wrapping
+    // While the phone's picture is a video and the car stands still (the main loop says so: pictureWaits), its frames
+    // wait as long as the music does (platform/picture_delay.hpp). The decoder gave up on a frame handed over late:
+    // the session thread ends the session at its next frame.
+    PictureDelay pictureDelay;
+    std::atomic<bool> pictureWaits;
+    std::atomic<bool> decoderStalled;
+    // In park, or the parking brake on, as the car's last statuses say (CarVehicle): where a video may be watched. Any
+    // thread.
+    bool carStill() const;
     bool wppReply, wppAccepted;
     bool projectionOverUsb;  // the last session came over USB (its loss is not the wireless loop's business)
     unsigned lostWireless;   // wireless sessions ended without ByeBye, and connections refused for 802.11n (#203)

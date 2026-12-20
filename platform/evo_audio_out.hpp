@@ -11,13 +11,14 @@
 // open it; the route is given back only once it is closed (isOpen()). Sound that comes before the route waits, up to
 // the output's limit (the oldest dropped beyond it). The plug PCMs of the car convert rate, format and channels.
 //
-// Before it starts playing, the output gathers what it was built for (100 ms, the music 500 ms, kMediaGatherMs), for
-// that long at most. A phone sends its music as it plays it, a message of 42.67 ms every 42.67 ms on the phones seen
-// (#393), never ahead: what the car holds when it starts playing is all that covers a stall of the link. With 100 ms
-// that was ALSA's own 200 ms, and a Wi-Fi stall of 250 ms cut the music.
+// Before it starts playing, the output gathers what it was built for (100 ms; the music a second, kMediaGatherMs, when
+// it is not placed on the phone's clock by pushAt(), whose start's silence takes that place), for that long at most. A
+// phone sends its music as it plays it, a message of 42.67 ms every 42.67 ms on the phones seen (#393), never ahead:
+// what the car holds when it starts playing is all that covers a stall of the link. With 100 ms that was ALSA's own
+// 200 ms, and a Wi-Fi stall of 250 ms cut the music.
 //  - A prompts output gathers again each time its queue empties (prompts come in pieces).
 //  - The music does not: its queue empties between two messages while ALSA still holds sound, and waiting there for
-//    500 ms would run ALSA dry. It gathers again only after ALSA itself ran dry (an underrun: a cut, counted), or
+//    its gather would run ALSA dry. It gathers again only after ALSA itself ran dry (an underrun: a cut, counted), or
 //    after it closed.
 //
 // A prompts output (the guidance) plays its sound at once or not at all: what waited more than 1.5 s when it opens is
@@ -88,6 +89,26 @@ public:
     void push(const uint8_t* pcm, size_t len);
     // What waits is dropped: the session ended.
     void clear();
+    // The sound gathered before playing, from now on: gatherMs for sound pushed as it comes, 0 for sound placed by
+    // pushAt(), whose start's silence takes its place. Any thread.
+    void gather(unsigned ms);
+    // Sound whose first frame should be heard at playAtMs (monoMs(); platform/music_clock.hpp): appended as push()
+    // appends it, with silence before it when it would be heard more than toleranceMs early. When it would be heard
+    // more than toleranceMs late: with dropLate, the oldest sound is dropped down to its time; without, it is kept and
+    // heard late (the caller's latency grows by it, as CarPlay's jitter buffer re-buffers). 0: exactly. The first one
+    // after the output opens is put right exactly both ways, whatever is asked: the opening's own delay is not the
+    // phone's. Before the output opens nothing is dropped (what waits is heard from the opening): it is reckoned as if
+    // it played from now, and kNoTime returned. Otherwise how late it would have been heard before any correction (ms,
+    // negative: early); kNoTime without a format. `corrected` when silence was put before it or late sound dropped.
+    // The silence is never counted as given (counts()): the phone's acks follow its own sound. The session thread.
+    static const int kNoTime = -2147483647 - 1;
+    int pushAt(const uint8_t* pcm, size_t len, uint32_t playAtMs, int toleranceMs, bool dropLate, bool& corrected);
+    // The silence put in and the sound dropped by pushAt() since the last call, in ms, and how many times each. Any
+    // thread.
+    void takeTimed(unsigned& silenceMs, unsigned& silences, unsigned& droppedMs, unsigned& drops);
+    // How long sound pushed now would wait before it is heard: what waits here and what ALSA holds, in ms (0 before
+    // the output opens). Any thread; for the tests.
+    unsigned aheadMs(uint32_t nowMs);
     // The car's route is ours (true) or not: the output may open and play, or closes and drops what waits.
     void allow(bool on);
     // Allowed, with sound waiting, and not opened for kOpenFailMs.
@@ -128,13 +149,16 @@ private:
     size_t limitBytes() const;
     size_t gatherBytes() const;
 
-    void dropFront(size_t bytes);  // under mu_: from the queue and its arrival times
+    // Under mu_: whole frames of the phone's sound at the queue's end, with `silence` bytes of silence before them
+    // (pushAt()), then the oldest dropped past the limit.
+    void append(const uint8_t* pcm, size_t len, uint32_t nowMs, size_t silence);
+    void dropFront(size_t bytes);  // under mu_: from the queue and its pieces
     void dropOld(uint32_t nowMs);  // under mu_: a prompts output's sound older than kPromptMaxAgeMs
 
     const char* name_;  // under mu_
     unsigned maxMs_;
     bool prompts_;
-    unsigned gatherMs_;
+    unsigned gatherMs_;  // under mu_ once started
     unsigned roomPushes_, roomMs_;
     void* lib_;
     pthread_t thread_;
@@ -143,7 +167,16 @@ private:
     bool started_, quit_;
     // Under mu_.
     std::deque<uint8_t> queue_;
-    std::deque<std::pair<size_t, uint32_t>> arrivals_;  // bytes of the queue and when each push brought them
+    // The queue's pieces, oldest first: what each push brought and when, and the silence pushAt() put in.
+    struct Piece {
+        size_t bytes;
+        uint32_t atMs;
+        bool silence;
+    };
+    std::deque<Piece> arrivals_;
+    size_t silenceQueued_;  // bytes of the queue that are silence put in, not the phone's
+    bool freshOpen_;        // opened since the last pushAt(), which puts it right exactly
+    unsigned timedSilenceMs_, timedSilences_, timedDroppedMs_, timedDrops_;  // see takeTimed()
     unsigned rate_, channels_;
     bool allowed_;
     bool formatChanged_;     // the format or the device: an open output closes, opened again as asked
@@ -154,6 +187,12 @@ private:
     unsigned cuts_;         // ALSA ran dry with more sound to play, since takeCuts()
     bool opened_;           // the thread's output is open
     uint32_t lastWriteMs_;  // the last write, or the opening
+    // When the sound of now would be heard (pushAt()): what ALSA held after the last write and when, and what of the
+    // chunk in hand is not written yet.
+    size_t alsaBytes_;
+    uint32_t alsaAtMs_;
+    size_t restBytes_;
+    size_t aheadBytes(uint32_t nowMs) const;  // under mu_: all that plays before sound pushed now
     // Thread only.
     void* pcm_;
     bool gathering_;
@@ -170,7 +209,8 @@ private:
     int (*wait_)(void*, int);
     int (*recover_)(void*, int, int);
     int (*close_)(void*);
-    int (*start_)(void*);  // optional
+    int (*start_)(void*);         // optional
+    int (*delay_)(void*, long*);  // optional: snd_pcm_delay, what ALSA holds
 };
 
 }  // namespace evo

@@ -57,6 +57,12 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned
       lib_(nullptr),
       started_(false),
       quit_(false),
+      silenceQueued_(0),
+      freshOpen_(false),
+      timedSilenceMs_(0),
+      timedSilences_(0),
+      timedDroppedMs_(0),
+      timedDrops_(0),
       rate_(48000),
       channels_(2),
       allowed_(false),
@@ -68,6 +74,9 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned
       cuts_(0),
       opened_(false),
       lastWriteMs_(0),
+      alsaBytes_(0),
+      alsaAtMs_(0),
+      restBytes_(0),
       pcm_(nullptr),
       gathering_(true),
       realTimeWanted_(false),
@@ -82,7 +91,8 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned
       wait_(nullptr),
       recover_(nullptr),
       close_(nullptr),
-      start_(nullptr) {
+      start_(nullptr),
+      delay_(nullptr) {
     pthread_mutex_init(&mu_, nullptr);
     pthread_condattr_t attr;
     pthread_condattr_init(&attr);
@@ -113,6 +123,7 @@ bool EvoAudioOut::load() {
         lib_ = nullptr;
     } else {
         loadSymbol(lib_, "snd_pcm_start", start_);  // without it, a short tail waits for the next sound
+        loadSymbol(lib_, "snd_pcm_delay", delay_);  // without it, what ALSA holds is reckoned from the writes
     }
     return ok;
 }
@@ -155,6 +166,7 @@ void EvoAudioOut::format(unsigned rate, unsigned channels) {
         formatChanged_ = true;
         queue_.clear();  // sound of the old format would play at the wrong speed
         arrivals_.clear();
+        silenceQueued_ = 0;
         pthread_cond_signal(&cv_);
     }
     pthread_mutex_unlock(&mu_);
@@ -197,45 +209,146 @@ void EvoAudioOut::push(const uint8_t* pcm, size_t len) {
     }
     const uint32_t now = monoMs();
     pthread_mutex_lock(&mu_);
+    append(pcm, len, now, 0);
+    pthread_cond_signal(&cv_);
+    pthread_mutex_unlock(&mu_);
+}
+
+void EvoAudioOut::append(const uint8_t* pcm, size_t len, uint32_t now, size_t silence) {
     given_ += static_cast<uint32_t>(len);
     largestPush_ = len > largestPush_ ? len : largestPush_;
     const size_t frame = channels_ * 2;
     len -= len % frame;  // whole frames only: a cut one would swap the channels of what follows
+    silence -= silence % frame;
+    if (silence) {
+        queue_.insert(queue_.end(), silence, 0);
+        const Piece quiet = {silence, now, true};
+        arrivals_.push_back(quiet);
+        silenceQueued_ += silence;
+    }
     queue_.insert(queue_.end(), pcm, pcm + len);
-    arrivals_.push_back(std::make_pair(len, now));
+    const Piece piece = {len, now, false};
+    arrivals_.push_back(piece);
     const size_t limit = limitBytes();
     if (queue_.size() > limit) {
         size_t drop = queue_.size() - limit;
         drop += (frame - drop % frame) % frame;
         dropFront(drop > queue_.size() ? queue_.size() : drop);
     }
+}
+
+int EvoAudioOut::pushAt(const uint8_t* pcm, size_t len, uint32_t playAtMs, int toleranceMs, bool dropLate,
+                        bool& corrected) {
+    corrected = false;
+    if (!pcm || !len) {
+        return kNoTime;
+    }
+    const uint32_t now = monoMs();
+    pthread_mutex_lock(&mu_);
+    const uint64_t perSecond = static_cast<uint64_t>(rate_) * channels_ * 2;
+    if (!perSecond) {
+        append(pcm, len, now, 0);
+        pthread_cond_signal(&cv_);
+        pthread_mutex_unlock(&mu_);
+        return kNoTime;
+    }
+    // When this sound's first frame would be heard: after all that is ahead of it, here and in ALSA once open.
+    const size_t waiting = opened_ ? aheadBytes(now) : queue_.size();
+    const uint32_t aheadMs = static_cast<uint32_t>(static_cast<uint64_t>(waiting) * 1000 / perSecond);
+    const int late = static_cast<int32_t>(now + aheadMs - playAtMs);
+    int tolerance = toleranceMs;
+    if (opened_ && freshOpen_) {
+        tolerance = 0;  // what waited was reckoned from its pushes, the output started later
+        dropLate = true;
+        freshOpen_ = false;
+    }
+    size_t silence = 0;
+    if (late < -tolerance) {
+        corrected = true;
+        silence = static_cast<size_t>(static_cast<uint64_t>(-static_cast<int64_t>(late)) * perSecond / 1000);
+        timedSilenceMs_ += static_cast<unsigned>(-late);
+        ++timedSilences_;
+    }
+    append(pcm, len, now, silence);
+    if (late > tolerance && opened_ && dropLate) {
+        const size_t frame = channels_ * 2;
+        size_t drop = static_cast<size_t>(static_cast<uint64_t>(late) * perSecond / 1000);
+        drop = drop < queue_.size() ? drop : queue_.size();
+        drop -= drop % frame;
+        dropFront(drop);
+        corrected = true;
+        timedDroppedMs_ += static_cast<unsigned>(static_cast<uint64_t>(drop) * 1000 / perSecond);
+        ++timedDrops_;
+    }
+    const bool known = opened_;
     pthread_cond_signal(&cv_);
     pthread_mutex_unlock(&mu_);
+    return known ? late : kNoTime;  // before the opening, when it is heard is not known yet
+}
+
+void EvoAudioOut::takeTimed(unsigned& silenceMs, unsigned& silences, unsigned& droppedMs, unsigned& drops) {
+    pthread_mutex_lock(&mu_);
+    silenceMs = timedSilenceMs_;
+    silences = timedSilences_;
+    droppedMs = timedDroppedMs_;
+    drops = timedDrops_;
+    timedSilenceMs_ = timedSilences_ = timedDroppedMs_ = timedDrops_ = 0;
+    pthread_mutex_unlock(&mu_);
+}
+
+unsigned EvoAudioOut::aheadMs(uint32_t nowMs) {
+    pthread_mutex_lock(&mu_);
+    const size_t perMs = static_cast<size_t>(rate_) * channels_ * 2 / 1000;
+    const unsigned ms = opened_ && perMs ? static_cast<unsigned>(aheadBytes(nowMs) / perMs) : 0;
+    pthread_mutex_unlock(&mu_);
+    return ms;
 }
 
 void EvoAudioOut::clear() {
     pthread_mutex_lock(&mu_);
     queue_.clear();
     arrivals_.clear();
+    silenceQueued_ = 0;
     pthread_mutex_unlock(&mu_);
 }
 
 void EvoAudioOut::dropFront(size_t bytes) {
     queue_.erase(queue_.begin(), queue_.begin() + static_cast<long>(bytes));
     while (bytes && !arrivals_.empty()) {
-        const size_t part = arrivals_.front().first < bytes ? arrivals_.front().first : bytes;
-        arrivals_.front().first -= part;
+        Piece& front = arrivals_.front();
+        const size_t part = front.bytes < bytes ? front.bytes : bytes;
+        front.bytes -= part;
         bytes -= part;
-        if (!arrivals_.front().first) {
+        if (front.silence) {
+            silenceQueued_ -= part;
+        }
+        if (!front.bytes) {
             arrivals_.pop_front();
         }
     }
 }
 
+void EvoAudioOut::gather(unsigned ms) {
+    pthread_mutex_lock(&mu_);
+    gatherMs_ = ms;
+    pthread_cond_signal(&cv_);
+    pthread_mutex_unlock(&mu_);
+}
+
 void EvoAudioOut::dropOld(uint32_t nowMs) {
-    while (!arrivals_.empty() && nowMs - arrivals_.front().second > kPromptMaxAgeMs) {
-        dropFront(arrivals_.front().first);
+    while (!arrivals_.empty() && nowMs - arrivals_.front().atMs > kPromptMaxAgeMs) {
+        dropFront(arrivals_.front().bytes);
     }
+}
+
+// What waits here, what of the chunk in hand is not written, and what ALSA held after the last write less what it
+// played since.
+size_t EvoAudioOut::aheadBytes(uint32_t nowMs) const {
+    const size_t perMs = static_cast<size_t>(rate_) * channels_ * 2 / 1000;
+    const int32_t sinceMs = static_cast<int32_t>(nowMs - alsaAtMs_);  // a write after `now` (another thread): 0
+    const size_t playedSince = sinceMs > 0 ? static_cast<size_t>(sinceMs) * perMs : 0;
+    const size_t alsa = alsaBytes_ > playedSince ? alsaBytes_ - playedSince : 0;
+    return queue_.size() + restBytes_ + alsa;
 }
 
 void EvoAudioOut::allow(bool on) {
@@ -246,6 +359,7 @@ void EvoAudioOut::allow(bool on) {
         if (!on) {
             queue_.clear();  // the route went: what waited is no longer the sound of now
             arrivals_.clear();
+            silenceQueued_ = 0;
         }
         pthread_cond_signal(&cv_);
     }
@@ -270,7 +384,7 @@ bool EvoAudioOut::busy(uint32_t nowMs) {
     pthread_mutex_lock(&mu_);
     bool waiting = !queue_.empty();
     if (waiting && prompts_ && !arrivals_.empty()) {
-        waiting = nowMs - arrivals_.back().second <= kPromptMaxAgeMs;  // too old to be played: keeps nothing
+        waiting = nowMs - arrivals_.back().atMs <= kPromptMaxAgeMs;  // too old to be played: keeps nothing
     }
     const bool b = waiting || (opened_ && nowMs - lastWriteMs_ < kPlayingAfterWriteMs);
     pthread_mutex_unlock(&mu_);
@@ -280,7 +394,8 @@ bool EvoAudioOut::busy(uint32_t nowMs) {
 void EvoAudioOut::counts(uint32_t& given, uint32_t& taken, uint32_t& perSecond) {
     pthread_mutex_lock(&mu_);
     given = given_;
-    taken = given_ - static_cast<uint32_t>(queue_.size());  // what is not waiting any more
+    // What is not waiting any more: the phone's own sound, not the silence put in.
+    taken = given_ - static_cast<uint32_t>(queue_.size() - silenceQueued_);
     perSecond = rate_ * channels_ * 2;
     pthread_mutex_unlock(&mu_);
 }
@@ -333,6 +448,8 @@ void EvoAudioOut::closeOutput() {
         pcm_ = nullptr;
         pthread_mutex_lock(&mu_);
         opened_ = false;
+        alsaBytes_ = 0;  // nothing ahead in an output that is closed
+        restBytes_ = 0;
         pthread_mutex_unlock(&mu_);
     }
 }
@@ -407,7 +524,11 @@ void EvoAudioOut::loop() {
                 retryAt_ = 0;
                 failingSince_ = 0;
                 opened_ = true;
+                freshOpen_ = true;
                 lastWriteMs_ = monoMs();
+                alsaBytes_ = 0;
+                alsaAtMs_ = lastWriteMs_;
+                restBytes_ = 0;
                 pcm_ = pcm;
                 if (prompts_) {
                     dropOld(lastWriteMs_);  // a prompt that waited too long for its route is not played late
@@ -448,6 +569,7 @@ void EvoAudioOut::loop() {
             chunk.assign(queue_.begin(), queue_.begin() + static_cast<long>(take));
             dropFront(take);
             chunkAt = 0;
+            restBytes_ = chunk.size();
         }
         pthread_mutex_unlock(&mu_);
         if (chunk.empty()) {
@@ -458,9 +580,16 @@ void EvoAudioOut::loop() {
         if (n > 0) {
             spinTurns_ = 0;
             chunkAt += static_cast<size_t>(n) * frameBytes;
+            long held = 0;  // frames ALSA holds now; without snd_pcm_delay, what was written counts as held
+            const bool measured = delay_ && delay_(pcm_, &held) == 0 && held >= 0;
             pthread_mutex_lock(&mu_);
             played_ += static_cast<unsigned long long>(n) * frameBytes;
             lastWriteMs_ = monoMs();
+            alsaBytes_ =
+                measured ? static_cast<size_t>(held) * frameBytes
+                         : aheadBytes(lastWriteMs_) - queue_.size() - restBytes_ + static_cast<size_t>(n) * frameBytes;
+            alsaAtMs_ = lastWriteMs_;
+            restBytes_ = chunk.size() - chunkAt;
             const bool dry = chunkAt >= chunk.size() && queue_.empty();
             pthread_mutex_unlock(&mu_);
             if (dry && prompts_ && start_) {
@@ -479,6 +608,8 @@ void EvoAudioOut::loop() {
         if (n == -EPIPE) {
             pthread_mutex_lock(&mu_);
             ++cuts_;  // ALSA ran dry, and here is more sound: it was cut
+            alsaBytes_ = 0;
+            alsaAtMs_ = monoMs();
             pthread_mutex_unlock(&mu_);
         }
         if (recover_(pcm_, static_cast<int>(n), 1) < 0) {

@@ -43,6 +43,9 @@ ServiceApp::ServiceApp(uint16_t p, bool v, std::atomic<int>* quit)
       tcpLinks(0),
       usbLinks(0),
       videoFrames(0),
+      videoBytes(0),
+      pictureWaits(false),
+      decoderStalled(false),
       wppReply(false),
       wppAccepted(false),
       projectionOverUsb(false),
@@ -52,6 +55,7 @@ ServiceApp::ServiceApp(uint16_t p, bool v, std::atomic<int>* quit)
     pthread_mutex_init(&mu, nullptr);
     pthread_mutex_init(&connectMu, nullptr);
     pthread_mutex_init(&videoMu, nullptr);
+    pictureDelay.start(shownFrame, this);  // without its thread every frame goes as it comes
 }
 
 ServiceApp::~ServiceApp() {
@@ -60,6 +64,7 @@ ServiceApp::~ServiceApp() {
     mic.stop();
     kombi.stop();
     session.stop();
+    pictureDelay.stop();
     video.stop();
     bt.stop();
     pthread_mutex_destroy(&mu);
@@ -205,10 +210,16 @@ void ServiceApp::frame(uint32_t, const uint8_t* data, size_t len, uint64_t pts, 
         // Phone frames never wait for mu: the main loop holds it while LayerManagerControl runs (show/hide,
         // opacity), which would stall the picture.
         ++a->videoFrames;
-        const FrameFate fate = a->video.postVideoFrame(data, len, pts);
-        if (fate == FrameFate::kLost) {
-            a->session.postKeyframeRequest();  // the session decides whether and when to ask the phone
-        } else if (fate == FrameFate::kStalled) {
+        a->videoBytes += static_cast<unsigned>(len);
+        // A video's frame waits for its sound on the phone's clock while the car stands still (platform/
+        // music_clock.hpp, platform/picture_delay.hpp); any other goes to the decoder here, before put() returns. The
+        // clock sees every frame's stamp, from the session's start, to know the picture's floor and stamps before a
+        // video.
+        const uint32_t nowMs = monoMs();
+        uint32_t dueMs = 0;
+        const bool due = a->carAudio.pictureDue(pts, dueMs);
+        a->pictureDelay.put(data, len, pts, nowMs, due && a->pictureWaits.load(), dueMs);
+        if (a->decoderStalled.exchange(false)) {
             // Only a new decoder takes frames again, and the next connection starts one. The session ends as lost:
             // over Wi-Fi the phone's Bluetooth link is then closed for a fresh start (wireless_loop.cpp), over USB
             // the phone is asked again (usb_loop.cpp).
@@ -218,9 +229,27 @@ void ServiceApp::frame(uint32_t, const uint8_t* data, size_t len, uint64_t pts, 
     }
 }
 
+void ServiceApp::shownFrame(const uint8_t* data, size_t len, uint64_t pts, void* user) {
+    ServiceApp* a = static_cast<ServiceApp*>(user);
+    const FrameFate fate = a->video.postVideoFrame(data, len, pts);
+    if (fate == FrameFate::kLost) {
+        a->session.postKeyframeRequest();  // the session decides whether and when to ask the phone
+    } else if (fate == FrameFate::kStalled) {
+        a->decoderStalled = true;  // frame() ends the session: on the session thread, at once for a frame not held
+    }
+}
+
+bool ServiceApp::carStill() const {
+    const aa::CarReadings r = vehicle.readings();
+    return (r.hasGear && r.gear == aa::kGearPark) || (r.hasParkingBrake && r.parkingBrake);
+}
+
 void ServiceApp::codec(const uint8_t* data, size_t len, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     if (a->videoEnabled) {
+        // The frames that still wait belong to the stream before this config, and none is in the decoder's feed while
+        // the config changes (platform/picture_delay.hpp).
+        a->pictureDelay.drop();
         a->video.postCodecConfig(data, len);
     }
 }
@@ -596,7 +625,9 @@ void ServiceApp::startProjection(int fd, bool overUsb) {
     unlink(contract::kMediaRecallFile);
     pthread_mutex_unlock(&a->mu);
     ELOG("ServiceApp", "phone %s connection received; preparing the video and the AA session", overUsb ? "USB" : "TCP");
-    a->session.stop();  // join callbacks before destroying/reinitializing video buffers
+    a->session.stop();       // join callbacks before destroying/reinitializing video buffers
+    a->pictureDelay.drop();  // nor does a frame that waited reach the decoder from here on
+    a->decoderStalled = false;
     if (!overUsb && a->phoneMustRejoin()) {
         close(fd);
         a->server.notifySessionEnded();

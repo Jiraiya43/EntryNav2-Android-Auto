@@ -1979,8 +1979,9 @@ std::string phoneSound() {
     if (!sounds[0].empty() || !sounds[1].empty() || lossSent[0] || lossSent[1]) {
         return "a session on Bluetooth reached the sound callback or told the phone of a loss";
     }
+    // A data message comes with its stamp in ms (0x3039 us: 12 ms) as its configuration.
     const std::vector<std::string> want = {
-        "sound ch=8 start config=1 -", "sound ch=8 data config=0 11223344",         "sound ch=8 stop config=0 -",
+        "sound ch=8 start config=1 -", "sound ch=8 data config=12 11223344",        "sound ch=8 stop config=0 -",
         "sound ch=9 start config=0 -", "sound ch=9 data config=0 0001020304050607", "sound ch=9 stop config=0 -",
     };
     if (sounds[2] != want) {
@@ -2347,7 +2348,8 @@ bool carCounts(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perS
     }
     *given = g_given.load();
     *taken = g_taken.load();
-    *perSecond = 40;  // a lead of 16 bytes: two messages of 8
+    // A lead of 16 bytes, two messages of 8, whatever the lead's length.
+    *perSecond = (16 * 1000 + aa::PlayedAcks::kLeadMs - 1) / aa::PlayedAcks::kLeadMs;
     return true;
 }
 unsigned acksOn(const std::vector<std::string>& log, unsigned channel) {

@@ -251,6 +251,85 @@ double speed() {
     return seconds;
 }
 
+// A little faster or slower (setSpeed). Speed 1: the same bytes as without it; another speed, the same
+// bytes in any pieces. At 0.5 % and 0.05 % either way, a tone comes out at its frequency times the speed, at its level
+// within 0.05 dB and 78 dB clean, and one second in gives a second divided by the speed. A speed changed in the middle
+// of a tone leaves no step: the largest change of slope stays the tone's own.
+void speeds(double& worstClean) {
+    {
+        const std::vector<uint8_t> in = tone(20000, 3000, 12000);
+        aa::RateConverter c(kIn, kOut, 2);
+        c.setSpeed(1.0);
+        std::vector<uint8_t> out;
+        c.convert(in.data(), in.size(), out);
+        CHECK(out == convertAll(in));
+    }
+    // At a speed other than 1, the same bytes in one piece or in pieces of any size, one ending within a frame: an
+    // output frame that falls between the last phase and the next input frame waits for that frame.
+    for (double speed : {0.9953, 1.0047}) {
+        const std::vector<uint8_t> in = tone(30000, 3000, 12000);
+        aa::RateConverter whole(kIn, kOut, 2);
+        whole.setSpeed(speed);
+        std::vector<uint8_t> once;
+        whole.convert(in.data(), in.size(), once);
+        for (unsigned seed = 1; seed <= 3; ++seed) {
+            srand(seed);
+            aa::RateConverter c(kIn, kOut, 2);
+            c.setSpeed(speed);
+            std::vector<uint8_t> out;
+            for (size_t at = 0; at < in.size();) {
+                const size_t n = 1 + static_cast<size_t>(rand()) % 997;
+                const size_t take = n < in.size() - at ? n : in.size() - at;
+                c.convert(&in[at], take, out);
+                at += take;
+            }
+            CHECK(out == once);
+        }
+    }
+    worstClean = 1000;
+    const double speedsTried[] = {0.995, 0.9995, 1.0005, 1.005};
+    const double hzs[] = {1000, 10000, 17000};
+    for (double speed : speedsTried) {
+        for (double hz : hzs) {
+            const double amplitude = 20000;
+            const std::vector<uint8_t> in = tone(kIn, hz, amplitude);
+            aa::RateConverter c(kIn, kOut, 2);
+            c.setSpeed(speed);
+            std::vector<uint8_t> raw;
+            c.convert(in.data(), in.size(), raw);
+            const std::vector<double> out = channel(raw, 0);
+            CHECK(fabs(static_cast<double>(out.size()) - kOut / speed) <= 2);
+            const Fit f = fit(out, hz * speed, kOut, 200, out.size() - 200);
+            const double clean = db(f.amplitude / sqrt(2.0) / f.residual);
+            CHECK(fabs(db(f.amplitude / amplitude)) < 0.05);
+            CHECK(clean >= 78);
+            worstClean = clean < worstClean ? clean : worstClean;
+        }
+    }
+    // Speed changed in the middle, three times, in pieces of any size.
+    const double amplitude = 20000, hz = 1000;
+    const std::vector<uint8_t> in = tone(kIn, hz, amplitude);
+    aa::RateConverter c(kIn, kOut, 2);
+    std::vector<uint8_t> raw;
+    const double changes[] = {1.0, 1.004, 0.997, 1.0};
+    const size_t quarter = in.size() / 4 / 4 * 4;
+    for (unsigned i = 0; i < 4; ++i) {
+        c.setSpeed(changes[i]);
+        const size_t from = i * quarter, to = i == 3 ? in.size() : from + quarter;
+        c.convert(&in[from], to - from - 2, raw);  // ending within a frame: the rest comes with the next piece
+        c.convert(&in[to - 2], 2, raw);
+    }
+    const std::vector<double> out = channel(raw, 0);
+    const double w = 2 * kPi * hz * 1.004 / kOut;
+    const double ownSlope = amplitude * (2 - 2 * cos(w)) + 2;  // the tone's largest change of slope, and rounding
+    double largest = 0;
+    for (size_t i = 200; i + 1 < out.size(); ++i) {
+        const double d2 = fabs(out[i + 1] - 2 * out[i] + out[i - 1]);
+        largest = d2 > largest ? d2 : largest;
+    }
+    CHECK(largest <= ownSlope);
+}
+
 }  // namespace
 
 int main() {
@@ -270,5 +349,11 @@ int main() {
         "car's linear interpolation %.0f dB), at 15 kHz %.0f dB (%.0f dB); the folded image 85 dB down\n",
         ours10k, linear10k, ours15k, linear15k);
     printf("PASS rate converter, speed: 10 s of music in %.3f s\n", speed());
+    double worstClean = 0;
+    speeds(worstClean);
+    printf(
+        "PASS rate converter, speeds: speed 1 the same bytes, 0.5 %% and 0.05 %% either way at the tone's level "
+        "and %.0f dB clean at worst (1, 10 and 17 kHz), a speed changed mid-tone without a step\n",
+        worstClean);
     return 0;
 }

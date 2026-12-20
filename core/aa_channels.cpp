@@ -369,7 +369,9 @@ void AASession::onMedia(uint8_t channel, uint16_t id, const Message& message) {
         // sinks (sound through Android Auto); otherwise sound plays over the car's Bluetooth and it is only counted.
         if (message.size() > kTimestampedHeader) {
             if (audioOverAa_ && audio_.fn) {
-                audio_.fn(channel, AudioEvent::kData, 0, &message[kTimestampedHeader],
+                // The phone's stamp of the message, in ms on 32 bits (platform/music_clock.hpp).
+                const uint32_t stampMs = static_cast<uint32_t>(bigEndian64(&message[kMessageIdSize]) / 1000);
+                audio_.fn(channel, AudioEvent::kData, stampMs, &message[kTimestampedHeader],
                           message.size() - kTimestampedHeader, audio_.user);
                 uint32_t given = 0, taken = 0, perSecond = 0;
                 if (channel == channel::kMediaAudio && audioTaken_ &&

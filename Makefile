@@ -241,6 +241,12 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	./tests/test-vtable-check
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_skip_hook.cpp -o tests/test-skip-hook
 	./tests/test-skip-hook
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_picture_load.cpp -o tests/test-picture-load
+	./tests/test-picture-load
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_picture_delay.cpp -o tests/test-picture-delay
+	./tests/test-picture-delay
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_music_clock.cpp -o tests/test-music-clock
+	./tests/test-music-clock
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_voice_key.cpp -o tests/test-voice-key
 	./tests/test-voice-key
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_posted_task.cpp -o tests/test-posted-task
@@ -349,6 +355,12 @@ test-unit-sanitizers:
 	./tests/test-vtable-check
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_skip_hook.cpp -o tests/test-skip-hook
 	./tests/test-skip-hook
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_picture_load.cpp -o tests/test-picture-load
+	./tests/test-picture-load
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_picture_delay.cpp -o tests/test-picture-delay
+	./tests/test-picture-delay
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_music_clock.cpp -o tests/test-music-clock
+	./tests/test-music-clock
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_voice_key.cpp -o tests/test-voice-key
 	./tests/test-voice-key
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_pending_restart.cpp -o tests/test-pending-restart
