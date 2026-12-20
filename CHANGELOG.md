@@ -13,6 +13,36 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.3] - 2026-12-20 · PC
+
+Release candidate. For a driver: a box of the menu makes Android Auto's text and icons larger on the small screens, and
+turning the volume before the car reports its level no longer veils the screen. Tested on PC. On an F20 with iDrive
+software 201811150004, 1.2.0-rc.2's steering wheel voice key opened the phone's Assistant without freezing iDrive
+([#418](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/418), [discussion
+#28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)). Installs from a USB stick on a car that runs
+0.13.0-rc.10 or later.
+
+### Added
+
+- *Larger text and icons* box in the menu: the phone is told a density of 160 instead of 140 and draws Android Auto's
+  text and icons larger, for the 6.5" 800x480 screens where they look small. Android Auto restarts by itself when the
+  box changes; unticked, nothing changes. Proposed by oguzkarcan, co-author. Tested on PC only
+  ([#437](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/437)).
+
+### Fixed
+
+- No grey veil when the volume is turned before the car reports its level. On iDrive software 201811150004 the car
+  reports no media volume until a media source plays: a volume key then dimmed Android Auto for 2.5 s so that iDrive's
+  own bar could show through, but iDrive opened none either. The pill now shows the level as soon as the car reports
+  one, and the picture dims only where the pill cannot show the car's levels. Reported by berseker. Tested on PC only
+  ([#438](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/438)).
+
+### Changed
+
+- The README thanks the people who sponsor the project
+  ([#433](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/433),
+  [#436](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/436)).
+
 ## [1.2.0-rc.2] - 2026-12-20 · PC
 
 Release candidate. For a driver: with the *Android Auto sound* box, the music plays on the phone's clock as BMW's
@@ -1233,7 +1263,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.2...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.3...HEAD
+[1.2.0-rc.3]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.3
 [1.2.0-rc.2]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.2
 [1.1.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.0.0

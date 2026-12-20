@@ -35,7 +35,7 @@ its own `INSTALLATION.md`: for an older version, follow the one in its archive (
 From the PC, in the archive's folder:
 
 ```sh
-scp entrynav2-android-auto-1.2.0-rc.2-armhf.tar root@169.254.1.0:/tmp/
+scp entrynav2-android-auto-1.2.0-rc.3-armhf.tar root@169.254.1.0:/tmp/
 ssh root@169.254.1.0
 ```
 
@@ -47,7 +47,7 @@ flash memory yet.
 Nothing is changed during this step.
 
 ```sh
-V=1.2.0-rc.2
+V=1.2.0-rc.3
 cd /tmp && rm -rf entrynav2-android-auto-$V && tar -xf entrynav2-android-auto-$V-armhf.tar && cd entrynav2-android-auto-$V
 md5sum -c MD5SUMS
 head -n 1 /etc/version
