@@ -481,10 +481,11 @@ int main(int argc, char** argv) {
         if (!touch.start(input, evo::ServiceApp::touchEvent, &app)) {
             ELOG("Main", "touchscreen unavailable for this run");
         }
-        ELOG("Main",
-             "volume: pill over AA from the first level received (before that: picture dimmed %u ms); driving mode: "
-             "picture aside %u ms after %u ms; NAV/MAP/MEDIA/COM = AA apps, MENU/OPTION = iDrive",
-             evo::kVolumePeekMs, evo::kDriveModeShowMs, evo::kDriveModeDelayMs);
+        ELOG(
+            "Main",
+            "volume: pill over AA with each level received (picture dimmed %u ms only without the pill); driving mode: "
+            "picture aside %u ms after %u ms; NAV/MAP/MEDIA/COM = AA apps, MENU/OPTION = iDrive",
+            evo::kVolumePeekMs, evo::kDriveModeShowMs, evo::kDriveModeDelayMs);
         if (video && !app.pill.start(evo::kPillSurfaceId, app.videoConfig.layerId, app.videoConfig.displayWidth,
                                      app.videoConfig.displayHeight)) {
             ELOG("Main", "volume pill not started: the volume dims the picture");

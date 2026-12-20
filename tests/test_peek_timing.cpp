@@ -44,12 +44,30 @@ bool volumePill(uint32_t t) {
     CHECK(!p.volumeKey(t + 10, true) && !p.dimUntil() && !p.hideUntil());
     p.turn(t + 20, false);
     CHECK(!p.volumeLevel(true));  // picture gone: no pill over iDrive
-    evo::PeekTiming fresh = shownAt(t);
-    CHECK(fresh.volumeKey(t, true));  // no level seen yet: dimmed even with the pill ready
     // The car's level known at the start, not shown (#288): the first key already leaves the picture to the pill.
     evo::PeekTiming started = shownAt(t);
     started.levelKnown();
     CHECK(started.levelSeen() && !started.volumeKey(t, true) && !started.dimUntil() && !started.hideUntil());
+    return true;
+}
+
+// Keys before the car's first level (F20 201811150004, D#28): its media volume not reported until a source plays,
+// iDrive's own bar shut too. With the pill showing the car's levels, the picture stays as it is: no veil over nothing.
+bool beforeFirstLevel(uint32_t t) {
+    evo::PeekTiming p = shownAt(t);
+    CHECK(!p.levelSeen());
+    for (unsigned i = 0; i < 9; ++i) {  // a turn of the knob, step after step
+        CHECK(!p.volumeKey(t + i * 100, true) && !p.dimUntil() && !p.hideUntil());
+        const evo::PeekTiming::Picture picture = p.turn(t + i * 100 + 50, true);
+        CHECK(picture.shown && picture.opacity == 1.f && p.visible());
+    }
+    // The first level, 2 s after the last key (MEDIA started a source): nothing to give way to.
+    CHECK(p.volumeLevel(true) && p.levelSeen() && !p.dimUntil());
+    CHECK(!p.volumeKey(t + 3000, true) && !p.dimUntil() && !p.hideUntil());
+    // The car's levels not copied to us (vmostd refused the copy): none will ever come, iDrive's bar is the only one.
+    evo::PeekTiming uncopied = shownAt(t);
+    CHECK(uncopied.volumeKey(t, false) && uncopied.dimUntil() == t + evo::kVolumePeekMs);
+    CHECK(uncopied.turn(t + 100, true).opacity == evo::kVolumeDim);
     return true;
 }
 
@@ -120,7 +138,8 @@ bool hardKeyAndScreen(uint32_t t) {
 
 // Every case, at an ordinary time and across the 32-bit wrap of the millisecond clock.
 bool all(uint32_t t) {
-    return volumeDims(t) && volumePill(t) && opacityRefused(t) && driveMode(t) && popup(t) && hardKeyAndScreen(t);
+    return volumeDims(t) && volumePill(t) && beforeFirstLevel(t) && opacityRefused(t) && driveMode(t) && popup(t) &&
+           hardKeyAndScreen(t);
 }
 
 bool zeroMeansNone() {
@@ -139,6 +158,8 @@ int main() {
     if (!all(1000) || !all(0xFFFFF000u) || !all(0xFFFFFFFFu - evo::kDriveModeDelayMs) || !zeroMeansNone()) {
         return 1;
     }
-    puts("PASS peeks: volume dim then pill, refused opacity steps aside, driving mode, popup, hard key, clock wrap");
+    puts(
+        "PASS peeks: volume dim then pill, no veil before the first level, refused opacity steps aside, driving mode, "
+        "popup, hard key, clock wrap");
     return 0;
 }

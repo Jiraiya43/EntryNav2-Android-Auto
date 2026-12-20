@@ -260,13 +260,16 @@ void ServiceApp::touchEvent(const aa::TouchEventOut& ev, void* user) {
     static_cast<ServiceApp*>(user)->session.postTouchEvent(ev);
 }
 
-// Volume key (knob or steering wheel). With the pill working, the level message that follows shows it.
+// Volume key (knob or steering wheel; vMOST thread). With the pill working, the level message that follows shows it;
+// without one nothing shows, as nothing shows under the picture either (peek_timing.hpp). The picture dims only when
+// the pill cannot show the car's levels: not ready, or those levels not copied to us.
 void ServiceApp::volumeEvent(unsigned steps, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
+    const bool copied = !a->knob || a->knob->levelsCopied();  // the knob's own thread: no lock needed
     pthread_mutex_lock(&a->mu);
     const uint32_t now = monoMs();
     a->volume.volumeKey(now);
-    const bool start = a->peek.volumeKey(now, a->pill.ready());
+    const bool start = a->peek.volumeKey(now, a->pill.ready() && copied);
     const bool refused = a->peek.dimRefused();
     pthread_mutex_unlock(&a->mu);
     if (start) {
@@ -277,7 +280,7 @@ void ServiceApp::volumeEvent(unsigned steps, void* user) {
 
 // Volume level from the car (vMOST thread): the pill over Android Auto, which stays opaque. Only a change, or a level
 // right after a volume key, shows; another source's level only during a call, as the call's volume (volume_state.hpp).
-// The first one, the car's answer at the start, shows nothing but makes the pill take the first key's place.
+// The first one, the car's answer at the start, shows nothing.
 void ServiceApp::volumeLevel(const VolumeLevel& level, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);

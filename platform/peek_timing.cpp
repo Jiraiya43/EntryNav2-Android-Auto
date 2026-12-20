@@ -27,9 +27,10 @@ void PeekTiming::hide(uint32_t now, uint32_t from, unsigned ms) {
     }
 }
 
-bool PeekTiming::volumeKey(uint32_t now, bool pillReady) {
-    const bool usePill = levelSeen_ && pillReady;
-    if (!shownNow_ || usePill) {  // Android Auto not on screen, or the pill shows the level
+bool PeekTiming::volumeKey(uint32_t now, bool pillShows) {
+    // Android Auto not on screen, or the pill shows the level that follows. Before the car's first one there is none
+    // to show, under the picture either: dimming would only veil it (D#28).
+    if (!shownNow_ || pillShows) {
         return false;
     }
     if (!dimRefused_) {

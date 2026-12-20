@@ -212,6 +212,9 @@ public:
         volCb_ = cb;
         volUser_ = user;
     }
+    // vmostd copies us what the AudioMaster tells iDrive about the volume level (its copy accepted): without it no
+    // level ever comes. The knob thread only: the volume callback reads it.
+    bool levelsCopied() const { return levelRegistered_; }
     // Hard key left to iDrive (keycode 0 after configureHardKeys), on key-down: name = MENU, COM, MEDIA, NAV...
     using HardKeyCallback = void (*)(const char*, void*);
     void setHardKeyCallback(HardKeyCallback cb, void* user) {

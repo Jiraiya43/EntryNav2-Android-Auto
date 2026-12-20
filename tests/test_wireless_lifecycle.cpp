@@ -239,7 +239,7 @@ int main() {
         assert(!app.peek.hideUntil());
         onScreen(app, false);
     }
-    {  // Volume: dimmed until the car reports a level; the pill only once it is ready, never over iDrive
+    {  // Volume: dimmed while the pill cannot show the levels (here it never started), never over iDrive
         evo::ServiceApp::volumeEvent(1, &app);
         assert(!app.peek.dimUntil() && !app.peek.hideUntil());  // Android Auto not on screen: nothing
         onScreen(app, true);
