@@ -146,7 +146,7 @@ private:
     int (*processMessages_)();
     int (*disconnect_)();
     int (*send_)(void*);
-    int (*ownAddress_)(uint16_t*);          // optional, or null
+    int (*ownAddress_)(uint16_t*);  // optional, or null
     int (*register_)(uint8_t, uint8_t);
     int (*deregister_)(uint8_t, uint8_t);
     int (*flush_)(uint16_t, uint8_t, uint8_t, uint16_t, int);
