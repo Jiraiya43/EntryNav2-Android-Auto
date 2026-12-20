@@ -658,17 +658,18 @@ bool enterServiceDir() {
     }
     return chdir(evo::contract::kServiceDir) == 0;
 }
-// The iDrive app hands us an append-only log as stdout: keep it bounded. On the data partition (kept_log.hpp): 512 KB,
-// the previous 512 KB in the old file. In /tmp (RAM): emptied at 16 MB.
+// The iDrive app hands us an append-only log as stdout: keep it bounded. On the data partition (kept_log.hpp): 2 MB
+// where the partition has room (512 KB otherwise), as much again in the old file. In /tmp (RAM): emptied at 16 MB.
 void boundLog() {
+    const off_t max = evo::keptLogMax(evo::contract::kServiceLogKept);
     const evo::KeptLogTrim trim =
-        evo::trimKeptLog(1, evo::contract::kServiceLogKept, evo::contract::kServiceLogKeptOld, evo::kKeptLogMax);
+        evo::trimKeptLog(1, evo::contract::kServiceLogKept, evo::contract::kServiceLogKeptOld, max);
     if (trim == evo::KeptLogTrim::kMoved) {
-        ELOG("Supervisor", "log full (%ld KB): moved to %s", static_cast<long>(evo::kKeptLogMax / 1024),
+        ELOG("Supervisor", "log full (%ld KB): moved to %s", static_cast<long>(max / 1024),
              evo::contract::kServiceLogKeptOld);
     } else if (trim == evo::KeptLogTrim::kEmptied) {
-        ELOG("Supervisor", "log full (%ld KB): emptied without a copy in %s",
-             static_cast<long>(evo::kKeptLogMax / 1024), evo::contract::kServiceLogKeptOld);
+        ELOG("Supervisor", "log full (%ld KB): emptied without a copy in %s", static_cast<long>(max / 1024),
+             evo::contract::kServiceLogKeptOld);
     }
     struct stat st;
     if (trim == evo::KeptLogTrim::kNotKept && fstat(1, &st) == 0 && S_ISREG(st.st_mode) &&

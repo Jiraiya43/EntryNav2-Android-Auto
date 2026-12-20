@@ -4,12 +4,13 @@
 //
 // The service used to write into /tmp, which is gone when the car sleeps: the log of a drive was lost before anyone
 // could fetch it (#101, #88). In the maintenance profile it now goes to the data partition, bounded: at most
-// kKeptLogMax in the current file and as much in the old one. BMW's own settings live on that partition too: a log
-// must never fill it.
+// keptLogMax() in the current file and as much in the old one, 2 MB where the partition has 32 MB free when the log is
+// first opened (an evening's drive), 512 KB otherwise. BMW's own settings live on that partition too: a log must never
+// fill it.
 // - The iDrive app opens it for the supervisor and the service (openServiceLog). A full current file first becomes
 //   the old one; then it is opened in append mode. The /tmp name becomes a link to it, so what reads the log there
 //   (scp, the installer's report) still finds it. Should the data partition refuse it, the log goes to /tmp as before.
-// - While they run, the supervisor checks it every 5 s on its own stdout (trimKeptLog): over kKeptLogMax, the content
+// - While they run, the supervisor checks it every 5 s on its own stdout (trimKeptLog): over keptLogMax(), the content
 //   is copied to the old file and the current one emptied. The writers keep their descriptors: in append mode, their
 //   next lines start the emptied file. Lines written during the copy itself can be lost. Should the copy fail, the
 //   log is emptied all the same: bounded first.
@@ -20,12 +21,42 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 namespace evo {
 
 const off_t kKeptLogMax = 512 * 1024;
+const off_t kKeptLogLargeMax = 2 * 1024 * 1024;     // ... where the partition has room:
+const long long kKeptLogRoom = 32LL * 1024 * 1024;  // that much free at the first look
+
+// The limit for a partition with `free` bytes free.
+inline off_t keptLogMaxFor(long long free) {
+    return free >= kKeptLogRoom ? kKeptLogLargeMax : kKeptLogMax;
+}
+// The limit of the log at `path`: its partition looked at once per process, at the first call.
+inline off_t keptLogMax(const char* path) {
+    static off_t max = 0;
+    if (!max) {
+        char dir[256];
+        const int n = snprintf(dir, sizeof(dir), "%s", path);
+        long long free = 0;
+        if (n > 0 && n < static_cast<int>(sizeof(dir))) {
+            char* const slash = strrchr(dir, '/');
+            if (slash && slash != dir) {
+                *slash = 0;
+            }
+            struct statvfs fs;
+            if (statvfs(dir, &fs) == 0) {
+                free = static_cast<long long>(fs.f_bavail) * static_cast<long long>(fs.f_frsize);
+            }
+        }
+        max = keptLogMaxFor(free);
+    }
+    return max;
+}
 
 // Up to the last maxBytes of fd into path, through a temporary file renamed over it (never following symlinks). One
 // fixed name: one writer (the supervisor), and a copy cut short by a power-off is replaced by the next, never left
@@ -97,7 +128,7 @@ inline int openServiceLog(const char* marker, const char* kept, const char* kept
         return open("/dev/null", O_WRONLY | O_CLOEXEC);
     }
     struct stat st;
-    if (stat(kept, &st) == 0 && st.st_size > kKeptLogMax) {
+    if (stat(kept, &st) == 0 && st.st_size > keptLogMax(kept)) {
         rename(kept, keptOld);  // nothing writes into it now: the supervisor that did has ended
     }
     const int fd = open(kept, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0644);

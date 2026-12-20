@@ -110,7 +110,8 @@ struct AlpsSppLink::Impl {
     bool phoneKnown;
     PhoneAudioRecall recall;  // its calls and audio, asked for again while a wireless session runs
     uint32_t connectAskedAt;
-    bool connectAsked;  // a connection request of ours waits for its confirmation (logged, nothing else)
+    bool connectAsked;   // a connection request of ours waits for its confirmation (logged, nothing else)
+    unsigned loopLines;  // lines of the other serial links that close and open again (see below)
 
     Impl()
         : conn(nullptr),
@@ -140,7 +141,8 @@ struct AlpsSppLink::Impl {
           rxOffset(0),
           phoneKnown(false),
           connectAskedAt(0),
-          connectAsked(false) {
+          connectAsked(false),
+          loopLines(0) {
         memset(phone, 0, sizeof(phone));
         pair[0] = pair[1] = -1;
         pthread_mutex_init(&mu, nullptr);
@@ -353,7 +355,15 @@ struct AlpsSppLink::Impl {
             // comes with the reason the car's Bluetooth service gives (btmbt: 2 is the other side closing).
             const char* who =
                 !phoneKnown ? "" : (memcmp(phone, addr, sizeof(phone)) ? ", another device" : ", the phone");
-            if (connecting) {
+            // The phone's other serial links (CarPlay's, BMW's apps') close and open again every 12 to 13 s for the
+            // whole of a session on many cars (5 lines each time, a tenth of a kept log): the first 40 of these are
+            // written, then one in forty. Android Auto's own link, whatever failed, was lost (reasons 3 and 4) or is
+            // another profile is always written.
+            const bool loop =
+                instance != inst && function == 1 && (status & 0x7f) == 0 && (connecting || reason == 1 || reason == 2);
+            const bool written = !loop || ++loopLines < 40 || loopLines % 40 == 0;
+            if (!written) {
+            } else if (connecting) {
                 ELOG("SPP", "%s instance=%u function=%llu status=%u%s", member, instance, (unsigned long long)function,
                      status, who);
             } else {

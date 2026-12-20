@@ -15,7 +15,7 @@ namespace {
 const unsigned kPingsLogged = 5;  // then one in kPingsLogEvery
 const unsigned kPingsLogEvery = 300;
 const unsigned kNavigationLogEvery = 50;
-const unsigned kMediaLogEvery = 30;
+const unsigned kMediaLogEvery = 900;  // a frame every 30 s: the kept log lasts a drive
 const unsigned kAudioLoggedFirst = 3;
 const unsigned kAudioLogEvery = 500;
 const unsigned kTrackJumpsLogged = 16;  // per session

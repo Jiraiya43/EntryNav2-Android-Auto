@@ -91,7 +91,7 @@ The car side of the Android Auto protocol, with nothing specific to BMW.
 | `picture_load.hpp` | Whether the phone's picture is a video, from what it weighs a second (pure, tested on PC) |
 | `evo_wlan`, `evo_ap` | The car's Wi-Fi, switched on as CarPlay does |
 | `preflight_wait.hpp` | The supervisor's 5 s between two start checks, ended early by a stop, or by the hotspot coming up while wland was just asked for it (pure, tested on PC) |
-| `kept_log.hpp` | Service log kept on the data partition in the maintenance profile, bounded to 512 KB plus the old one |
+| `kept_log.hpp` | Service log kept on the data partition in the maintenance profile, bounded to 2 MB (512 KB on a partition with less than 32 MB free) plus the old one |
 | `log_copy` | Logs copied to a USB stick from iDrive's menu (`aa-supervisor --copy-logs`); USB sticks mounted by the car |
 | `update_package`, `update_key.hpp` | Update archive read from the USB stick: bounded tar reader, signed `UPDATE` list, versions, checksums and signature (the car's libcrypto), the project's public keys |
 | `update_install` | Update from a USB stick (`aa-supervisor --update-check`, `--update-install`): check without writing anything, `.new` files read back then renamed one by one, journal that finishes a cut update, report; on a fake car in the tests |

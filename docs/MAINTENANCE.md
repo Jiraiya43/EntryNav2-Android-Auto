@@ -689,10 +689,12 @@ touch /var/local/data/AA/maintenance
 | Log | Location | Size |
 |---|---|---|
 | iDrive app | `/var/local/data/AA/app.log`, and `app.old.log` after rotation | 512 KB at most each |
-| Android Auto service | `/var/local/data/AA/service.log`, and `service.old.log`; `/tmp/entry-aa-service.log` is a link to it | 512 KB at most each, kept after the car goes to sleep |
+| Android Auto service | `/var/local/data/AA/service.log`, and `service.old.log`; `/tmp/entry-aa-service.log` is a link to it | 2 MB at most each where the partition has 32 MB free (512 KB otherwise), kept after the car goes to sleep |
 
 The service log is on the data partition, like the app's: the supervisor watches it every
-5 s, and beyond 512 KB it copies it to `service.old.log` then empties it. If the partition refuses to open it, it
+5 s, and beyond that size it copies it to `service.old.log` then empties it. One video frame line in 3000, one music
+frame line in 900, and past the first 40 the lines of the phone's other serial links (not Android Auto's own) that
+close and open again every 12 s one in 40: a kept log lasts an evening's drive. If the partition refuses to open it, it
 goes to RAM in `/tmp/entry-aa-service.log`, as before (lost when the car goes to sleep).
 
 From the PC:

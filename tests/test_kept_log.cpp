@@ -64,12 +64,19 @@ int main() {
     struct stat link;
     assert(lstat(ram.c_str(), &link) == 0 && S_ISLNK(link.st_mode) && sizeOf(ram) == 100);
 
+    // The limit follows the room on the partition, looked at once: 2 MB with 32 MB free, 512 KB otherwise.
+    assert(evo::keptLogMaxFor(evo::kKeptLogRoom) == evo::kKeptLogLargeMax);
+    assert(evo::keptLogMaxFor(evo::kKeptLogRoom - 1) == evo::kKeptLogMax && evo::keptLogMaxFor(0) == evo::kKeptLogMax);
+    const off_t limit = evo::keptLogMax(kept.c_str());
+    assert((limit == evo::kKeptLogLargeMax || limit == evo::kKeptLogMax) &&
+           evo::keptLogMax("/nowhere/at/all") == limit);
+
     // A full log at the next start becomes the old part; the new start begins empty.
     fd = open(kept.c_str(), O_WRONLY | O_APPEND);
-    writeBytes(fd, static_cast<size_t>(evo::kKeptLogMax), 'b');
+    writeBytes(fd, static_cast<size_t>(limit), 'b');
     close(fd);
     fd = evo::openServiceLog(marker.c_str(), kept.c_str(), old.c_str(), ram.c_str(), &where);
-    assert(fd >= 0 && kept == where && sizeOf(kept) == 0 && sizeOf(old) == evo::kKeptLogMax + 100);
+    assert(fd >= 0 && kept == where && sizeOf(kept) == 0 && sizeOf(old) == limit + 100);
 
     // While it runs: within the limit nothing moves; over it, the content goes to the old part and the log empties,
     // and the writer's next line, through the same descriptor, starts the emptied file.
