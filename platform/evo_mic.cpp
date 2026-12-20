@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <time.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -29,6 +30,10 @@ const uint32_t kSilenceMs = 2000;
 const unsigned kReopenPauseMs = 1000;
 // Failed captures in a row that never gave a frame: the microphone is left alone until the phone asks again.
 const unsigned kSilentFailuresBeforeRest = 3;
+// A capture another client holds (the open answers EBUSY, or EAGAIN): opened again this often while the phone wants
+// the microphone. On a G20 the phone asked for it to hear the reply to a message while the car still played the
+// Assistant's question: the single open was refused, and the reply was lost. Who held the capture is not known.
+const unsigned kBusyRetryMs = 100;
 
 // The absolute CLOCK_MONOTONIC time `ms` from now, for pthread_cond_timedwait on cv_.
 struct timespec monotonicDeadline(unsigned ms) {
@@ -44,8 +49,9 @@ struct timespec monotonicDeadline(unsigned ms) {
 }
 }  // namespace
 
-EvoMic::EvoMic()
-    : cb_(nullptr),
+EvoMic::EvoMic(uint32_t busyForMs)
+    : busyForMs_(busyForMs),
+      cb_(nullptr),
       user_(nullptr),
       lib_(nullptr),
       started_(false),
@@ -180,20 +186,35 @@ void EvoMic::restUntilAskedAgain(unsigned seen) {
     pthread_mutex_unlock(&mu_);
 }
 
-void* EvoMic::openCapture() {
-    void* pcm = nullptr;
-    int err = open_(&pcm, kPcm, kStreamCapture, kOpenNonBlocking);
-    if (err >= 0) {
-        err = setParams_(pcm, kFormatS16LE, kAccessRwInterleaved, 1, kRate, 1, 100000);
-    }
-    if (err < 0) {
-        ELOG("Mic", "cannot open %s: %s", kPcm, strerror_(err));
+// The capture, set up. While another client holds it, opened again every kBusyRetryMs as long as the phone wants the
+// microphone, for busyForMs_ at most; busyMs: how long it stayed busy, 0 when it opened at once. nullptr when it could
+// not be opened, said in the log with how long it was tried.
+void* EvoMic::openCapture(uint32_t& busyMs) {
+    const uint32_t from = monoMs();
+    for (bool first = true;; first = false) {
+        void* pcm = nullptr;
+        int err = open_(&pcm, kPcm, kStreamCapture, kOpenNonBlocking);
+        if (err >= 0) {
+            err = setParams_(pcm, kFormatS16LE, kAccessRwInterleaved, 1, kRate, 1, 100000);
+        }
+        busyMs = first ? 0 : monoMs() - from;
+        if (err >= 0) {
+            return pcm;
+        }
         if (pcm) {
             close_(pcm);
         }
+        const bool busy = err == -EBUSY || err == -EAGAIN;
+        if (busy && busyMs < busyForMs_ && pauseWhileWanted(kBusyRetryMs)) {
+            continue;
+        }
+        char tried[32] = "";
+        if (busy || !first) {
+            snprintf(tried, sizeof(tried), " for %u ms", static_cast<unsigned>(monoMs() - from));
+        }
+        ELOG("Mic", "cannot open %s%s: %s", kPcm, tried, strerror_(err));
         return nullptr;
     }
-    return pcm;
 }
 
 // Reads until the phone closes the mic or stop() (true), or until the capture fails (false): an error the stream
@@ -242,12 +263,17 @@ void EvoMic::listen() {
         pthread_mutex_lock(&mu_);
         const unsigned seen = asks_;
         pthread_mutex_unlock(&mu_);
-        void* pcm = openCapture();
+        uint32_t busyMs = 0;
+        void* pcm = openCapture(busyMs);
         if (!pcm) {
-            restUntilAskedAgain(seen);  // an open that fails is not retried until the phone asks again
+            restUntilAskedAgain(seen);  // not opened, or busy for too long: nothing more until the phone asks again
             return;
         }
-        ELOG("Mic", "open for the phone (%s)", kPcm);
+        char busy[32] = "";
+        if (busyMs) {
+            snprintf(busy, sizeof(busy), ", after %u ms busy", static_cast<unsigned>(busyMs));
+        }
+        ELOG("Mic", "open for the phone (%s%s)", kPcm, busy);
         unsigned long frames = 0;
         unsigned errors = 0;
         const bool closed = captureUntilClosed(pcm, frames, errors);

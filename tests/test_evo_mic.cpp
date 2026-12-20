@@ -1,11 +1,15 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The car microphone (platform/evo_mic.cpp) on tests/fake_libasound.c: sound reaches the phone, and a silent or broken
-// microphone neither holds stop() nor reopens in a loop.
+// microphone neither holds stop() nor reopens in a loop; a busy one is opened again while the phone wants it, for a
+// bounded time.
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <unistd.h>
+
+#include <cstdlib>
+#include <string>
 
 #include "evo_log.hpp"
 #include "evo_mic.hpp"
@@ -31,6 +35,8 @@ void (*behave)(int);
 int (*opens)();
 int (*openNow)();
 int (*lastMode)();
+void (*busy)(int);
+int (*busyAnswers)();
 
 volatile size_t g_bytes;
 void onSound(const uint8_t*, size_t n, void*) {
@@ -63,6 +69,42 @@ uint32_t timedStop(evo::EvoMic& mic) {
     return evo::monoMs() - from;
 }
 
+// The microphone's log lines (ELOG writes to stdout) caught in a temporary file while a test runs, then echoed.
+class LogCapture {
+public:
+    LogCapture() : file_(tmpfile()), saved_(-1) {
+        CHECK(file_);
+        fflush(stdout);
+        saved_ = dup(STDOUT_FILENO);
+        CHECK(saved_ >= 0 && dup2(fileno(file_), STDOUT_FILENO) >= 0);
+    }
+    std::string stop() {
+        fflush(stdout);
+        CHECK(dup2(saved_, STDOUT_FILENO) >= 0);
+        close(saved_);
+        rewind(file_);
+        std::string text;
+        char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), file_)) > 0) {
+            text.append(buf, n);
+        }
+        fclose(file_);
+        fputs(text.c_str(), stdout);
+        return text;
+    }
+
+private:
+    FILE* file_;
+    int saved_;
+};
+
+// The number the log writes right after `before`; -1 when no line has it.
+long numberAfter(const std::string& text, const std::string& before) {
+    const size_t at = text.find(before);
+    return at == std::string::npos ? -1 : strtol(text.c_str() + at + before.size(), nullptr, 10);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -77,7 +119,9 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(&opens) = dlsym(fake, "fake_mic_opens");
     *reinterpret_cast<void**>(&openNow) = dlsym(fake, "fake_mic_open_now");
     *reinterpret_cast<void**>(&lastMode) = dlsym(fake, "fake_mic_last_mode");
-    CHECK(behave && opens && openNow && lastMode);
+    *reinterpret_cast<void**>(&busy) = dlsym(fake, "fake_mic_busy");
+    *reinterpret_cast<void**>(&busyAnswers) = dlsym(fake, "fake_mic_busy_answers");
+    CHECK(behave && opens && openNow && lastMode && busy && busyAnswers);
 
     // A working microphone: opened non-blocking, its sound handed on, closed by stop().
     {
@@ -127,8 +171,87 @@ int main(int argc, char** argv) {
         CHECK(opens() == 4 && openNow() == 0);
         CHECK(timedStop(mic) < kPromptMs);
     }
+
+    // Another client holds the capture when the phone asks (on a G20, while the car still played the Assistant's
+    // question): opened again every 100 ms, without a new request from the phone; once free, the sound goes to the
+    // phone and the open's line says how long it was busy.
+    {
+        behave(kSound);
+        busy(3);
+        g_bytes = 0;
+        LogCapture log;
+        evo::EvoMic mic;
+        CHECK(mic.start(onSound, nullptr));
+        mic.request(true);
+        sleepMs(150);
+        CHECK(opens() == 0 && busyAnswers() >= 1 && busyAnswers() <= 2);
+        sleepMs(550);  // 0.7 s: free at the fourth open, about 300 ms after the first
+        CHECK(busyAnswers() == 3 && opens() == 1 && openNow() == 1 && g_bytes > 0);
+        CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
+        const std::string text = log.stop();
+        const long waited = numberAfter(text, "open for the phone (mic1, after ");
+        CHECK(waited >= 300 && waited < 700 && text.find("cannot open") == std::string::npos);
+    }
+
+    // Busy until the phone closes the microphone: nothing more after the close, the line says how long it was tried,
+    // the phone's next request tries again, and stop() during a pause returns at once.
+    {
+        behave(kSound);
+        busy(-1);
+        LogCapture log;
+        evo::EvoMic mic;
+        CHECK(mic.start(onSound, nullptr));
+        mic.request(true);
+        sleepMs(1050);
+        const int tried = busyAnswers();
+        CHECK(tried >= 5 && tried <= 12 && opens() == 0);  // about one open every 100 ms, not a loop
+        mic.request(false);
+        sleepMs(300);
+        const int after = busyAnswers();
+        sleepMs(500);
+        CHECK(busyAnswers() == after && after <= tried + 1 && opens() == 0);
+        mic.request(true);
+        sleepMs(250);
+        CHECK(busyAnswers() > after && opens() == 0);
+        CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
+        const std::string text = log.stop();
+        const long closedAfter = numberAfter(text, "cannot open mic1 for ");
+        CHECK(closedAfter >= 1000 && closedAfter < 1500);
+        CHECK(text.find(" ms: fake busy device") != std::string::npos &&
+              text.find("open for the phone") == std::string::npos);
+        busy(0);
+    }
+
+    // Busy for longer than the bound (here 500 ms) while the phone keeps asking: given up, nothing more until the
+    // phone's next request, which tries again and opens it once free.
+    {
+        behave(kSound);
+        busy(-1);
+        LogCapture log;
+        evo::EvoMic mic(500);
+        CHECK(mic.start(onSound, nullptr));
+        mic.request(true);
+        sleepMs(900);
+        const int tried = busyAnswers();
+        CHECK(tried >= 3 && tried <= 7);  // 0 to 500 ms
+        sleepMs(500);
+        CHECK(busyAnswers() == tried && opens() == 0);  // given up, the phone still asking
+        mic.request(true);                              // its next request
+        sleepMs(250);
+        CHECK(busyAnswers() > tried && opens() == 0);
+        busy(0);  // the other client lets go
+        sleepMs(250);
+        CHECK(opens() == 1 && openNow() == 1);
+        CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
+        const std::string text = log.stop();
+        const long gaveUpAfter = numberAfter(text, "cannot open mic1 for ");
+        CHECK(gaveUpAfter >= 500 && gaveUpAfter < 900);
+        CHECK(numberAfter(text, "open for the phone (mic1, after ") >= 100);
+    }
     puts(
-        "PASS micro : ouvert sans blocage, son transmis, stop() immediat avec un micro muet ou en panne, 2 s sans son "
-        "= echec, reouverture apres 1 s, abandon apres 3 echecs sans son jusqu'a la demande suivante");
+        "PASS mic: opened without blocking, sound passed on, stop() at once with a silent, broken or busy microphone, "
+        "2 s without sound = failure, opened again after 1 s, left after 3 failures without sound until the next "
+        "request; a busy one opened again every 100 ms while the phone wants it, for a bounded time, the line saying "
+        "how long");
     return 0;
 }

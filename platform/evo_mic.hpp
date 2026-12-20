@@ -5,7 +5,8 @@
 #define ENTRY_AAD_PLATFORM_EVO_MIC_HPP
 // Reads the HU's shared capture PCM "mic1" (/etc/asound.conf: dsnoop ipc_key 1025 on the Dirana capture, channel 0,
 // shared with natp, so no conflict with BMW telephony), through the HU's own libasound.so.2 loaded with dlopen.
-// Read-only on the car: nothing is sent on vMOST/MOST. Samples go to the phone as read.
+// Read-only on the car: nothing is sent on vMOST/MOST. Samples go to the phone as read. A capture another client holds
+// (the open answers busy) is opened again while the phone wants the microphone, for busyForMs at most.
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -15,7 +16,10 @@ namespace evo {
 class EvoMic {
 public:
     using DataCallback = void (*)(const uint8_t*, size_t, void*);
-    EvoMic();
+    static const uint32_t kBusyForMs = 10000;
+    // busyForMs: how long a busy capture is opened again before it is left until the phone's next request (kBusyForMs
+    // in the service, shorter in the tests).
+    explicit EvoMic(uint32_t busyForMs = kBusyForMs);
     ~EvoMic();
     // Starts the worker thread (idle until request(true)). False when libasound or one of its functions is missing,
     // or when the thread cannot be created.
@@ -30,11 +34,12 @@ private:
     void loop();
     bool load();
     void listen();
-    void* openCapture();
+    void* openCapture(uint32_t& busyMs);
     bool captureUntilClosed(void* pcm, unsigned long& frames, unsigned& errors);
     bool wanted();
     bool pauseWhileWanted(unsigned ms);
     void restUntilAskedAgain(unsigned seen);
+    const uint32_t busyForMs_;
     DataCallback cb_;
     void* user_;
     void* lib_;

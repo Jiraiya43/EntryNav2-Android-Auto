@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 /* PC-only stand-in for the HU's libasound.so.2: the calls platform/evo_mic.cpp makes, on a microphone the test
- * chooses with fake_mic_behave() (tests/test_evo_mic.cpp), and those of platform/evo_audio_out.cpp, on outputs that
+ * chooses with fake_mic_behave() and makes busy for a number of opens with fake_mic_busy() (tests/test_evo_mic.cpp),
+ * and those of platform/evo_audio_out.cpp, on outputs that
  * take every frame but play only once started, as ALSA after snd_pcm_set_params (a whole buffer, 200 ms, written or
  * snd_pcm_start), refuse to open as many times as fake_play_refuse() says, or report one underrun
  * (tests/test_car_audio.cpp); with counters each test reads back. An output made real-time (fake_play_realtime) plays
@@ -52,6 +53,7 @@ static int g_closeDelayMs; /* an output's close takes that long */
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_behaviour = kSound;
 static int g_opens, g_openNow, g_lastMode = -1;
+static int g_busyOpens, g_busyAnswers; /* capture opens still to answer busy (-1: every one), and those answered so */
 
 static long long nowMs(void) {
     struct timespec t;
@@ -98,6 +100,20 @@ int fake_mic_open_now(void) {
 int fake_mic_last_mode(void) {
     pthread_mutex_lock(&g_mu);
     const int n = g_lastMode;
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+/* The next `opens` capture opens answer EBUSY, as mic1 does while another client holds the capture (-1: every one,
+ * 0: none); the count of those answers starts again from zero. */
+void fake_mic_busy(int opens) {
+    pthread_mutex_lock(&g_mu);
+    g_busyOpens = opens;
+    g_busyAnswers = 0;
+    pthread_mutex_unlock(&g_mu);
+}
+int fake_mic_busy_answers(void) {
+    pthread_mutex_lock(&g_mu);
+    const int n = g_busyAnswers;
     pthread_mutex_unlock(&g_mu);
     return n;
 }
@@ -181,6 +197,19 @@ int snd_pcm_open(void** pcm, const char* name, int stream, int mode) {
         pthread_mutex_unlock(&g_mu);
         if (refused) {
             return -EINVAL; /* as dshare answers for channels another process holds */
+        }
+    } else {
+        pthread_mutex_lock(&g_mu);
+        const int busy = g_busyOpens != 0; /* < 0: every open */
+        if (busy) {
+            ++g_busyAnswers;
+            if (g_busyOpens > 0) {
+                --g_busyOpens;
+            }
+        }
+        pthread_mutex_unlock(&g_mu);
+        if (busy) {
+            return -EBUSY;
         }
     }
     struct fake_pcm* p = calloc(1, sizeof(*p));
@@ -409,5 +438,5 @@ int snd_pcm_close(void* pcm) {
     return 0;
 }
 const char* snd_strerror(int err) {
-    return err == -EIO ? "fake I/O error" : "fake error";
+    return err == -EIO ? "fake I/O error" : err == -EBUSY ? "fake busy device" : "fake error";
 }
