@@ -108,6 +108,15 @@ public:
 };
 
 // The machine in the car: its clocks, the service, iDrive's notifications.
+// How many times `what` appears in `text`.
+size_t countOf(const std::string& text, const char* what) {
+    size_t n = 0;
+    for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) {
+        ++n;
+    }
+    return n;
+}
+
 struct Car {
     Recorder io;
     HoldMachine hold;
@@ -269,7 +278,7 @@ void automaticStartRefused() {
         CHECK(c.hold.holding());
         CHECK(c.logged("even through our menu: Android Auto stays, without the hold"));
         c.polls(3);
-        CHECK_OUT(c, "event 51, event 51, event 51");  // our menu, every second
+        CHECK_OUT(c, "event 51, event 51, event 50");  // our menu every second, the third time iDrive's main menu
         c.menu(true);                                  // iDrive performs our events again
         CHECK_OUT(c, "event 52");
         c.blankShown();
@@ -368,14 +377,42 @@ void waitsAsideForIdrive() {
         c.poll();
         CHECK_OUT(c, "");  // the poll that sees it on screen
         c.polls(60);
-        CHECK(c.take().size() == 60 * 8 + 59 * 2);  // "event 51" sixty times, nothing else
+        const std::string asked = c.take();
+        CHECK(asked.size() == 60 * 8 + 59 * 2);  // an event at each poll, nothing else
+        // The first request once shown without the hold is for one of iDrive's own screens (the one it shows is not
+        // known: its main menu, then its Media/Radio list), then one in five; the others are for our menu.
+        CHECK(asked.find("event 50, event 51, event 51, event 51, event 51, event 54, event 51, event 51, event 51, "
+                         "event 51, event 50, event 51") == 0);
+        CHECK(countOf(asked, "event 50") + countOf(asked, "event 54") == 12 && countOf(asked, "event 52") == 0);
+        c.polls(30);  // past the first minute, one request in thirty
+        const std::string later = c.take();
+        CHECK(countOf(later, "event 50") + countOf(later, "event 54") == 1 &&
+              later.compare(0, 18, "event 50, event 51") == 0);
         c.menu(true);
         CHECK_OUT(c, "event 52");
-        CHECK(c.logged("iDrive opened our menu after 62 request(s): taking the hold"));
+        CHECK(c.logged("iDrive opened our menu after 92 request(s), 13 of them for its own screen: taking the hold"));
         c.blankShown();
         c.polls(20);
         CHECK_OUT(c, "");
         CHECK(c.hold.holding() && c.hold.blankShown());
+    }
+    {  // iDrive on its main menu refuses: its Media/Radio list is asked for, then its main menu once it shows the list
+        Car c;
+        connected(c);
+        c.screen(evo::app::kMainMenuScreen);
+        c.overlay(2);
+        c.polls(3);
+        c.overlay(1);
+        c.poll();
+        c.take();
+        c.polls(2);
+        CHECK_OUT(c, "event 54, event 51");
+        c.screen(20);  // iDrive performed it and shows its list: still refused, its main menu next time
+        c.polls(5);
+        CHECK_OUT(c, "event 51, event 51, event 51, event 50, event 51");
+        c.menu(true);  // and now our menu
+        CHECK_OUT(c, "event 52");
+        CHECK(c.logged("iDrive opened our menu after 9 request(s), 2 of them for its own screen: taking the hold"));
     }
     {  // shown without the hold, then MENU: the service steps aside, nothing more is asked
         Car c;
@@ -455,7 +492,7 @@ void olderServiceRefused() {
     c.polls(7);
     CHECK_OUT(c, "event 51, own popup 1, event 52, own popup 0, event 51, event 51, event 52");
     c.polls(3);
-    CHECK_OUT(c, "event 51, event 51, event 51");
+    CHECK_OUT(c, "event 51, event 51, event 50");  // the third request for iDrive's main menu
     c.menu(true);
     CHECK_OUT(c, "event 52");
     c.blankShown();
@@ -828,11 +865,11 @@ void parkAssist() {
         CHECK_OUT(c, "");
         CHECK(c.hold.holding());
         c.polls(3);
-        CHECK_OUT(c, "event 51, event 51, event 51");
+        CHECK_OUT(c, "event 51, event 51, event 50");  // the third request for iDrive's main menu
         CHECK(!c.logged("without the hold") && !c.logged("our own popup opened") && !c.logged("try 1"));
-        c.menu(true);  // the driver moved iDrive: it performs our events again
+        c.menu(true);  // iDrive moved to its main menu: it performs our events again
         CHECK_OUT(c, "event 52");
-        CHECK(c.logged("iDrive opened our menu after 3 request(s): taking the hold"));
+        CHECK(c.logged("iDrive opened our menu after 3 request(s), 1 of them for its own screen: taking the hold"));
         c.blankShown();
         c.polls(5);
         CHECK_OUT(c, "");

@@ -86,12 +86,14 @@
         <synonyms/>
       </textIdModel>
       <raIntModel id="40" modelType="NativeStateID" value="1"/>
+      <raIntModel id="48" modelType="NativeStateID" value="20"/>
     </models>
     <events>
       <focusEvent id="50" targetModel="40"/>
       <focusEvent id="51" target="10"/>
       <focusEvent id="52" target="13"/>
       <popupEvent id="53" target="14" priority="10"/>
+      <focusEvent id="54" targetModel="48"/>
     </events>
     <hmiStates>
       <hmiState id="10" text="Android Auto" textModel="3">

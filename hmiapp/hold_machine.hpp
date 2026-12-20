@@ -23,14 +23,18 @@
 //   state under it a second later, closes it and sends "show". Should iDrive refuse even that, Android Auto
 //   is on screen without the hold: the touchscreen is the phone's, the knob also reaches the iDrive screen
 //   underneath, and our menu is asked for once a second until it opens (event 52 then).
-//   Our popup cannot pass every iDrive popup. iDrive gives an app's popup activity type 10, 11, 12 or 15 (priority 10
-//   in EntryAad.xml is type 10, CAbstractPopupHmiState::openPopup), and its table (CHmiPopupService::ms_priority)
-//   puts none of them above its own types 0, 1, 3, 4, 6 and 13. Read in HmiMain3D, not traced on a car: started on
-//   the Media/Radio list (where the app's entry is, so where iDrive starts after it was switched off on our pages)
-//   with the last audio source not there yet, iDrive opens "source not available" over that list (state 1491, type
-//   1, no timeout: CEntBestStateService::handleBestState), and the screen it reports stays the list. On the
-//   reference car a phone's arrival was refused 31 times out of 36 on that list and once out of 24 on the main
-//   menu, the request under our popup failed 34 times out of 35, and the refusals ended when the driver moved iDrive.
+//   Why iDrive refuses at a phone's arrival (measured in a car, G20 on 202111011321, December 2026): iDrive keeps the
+//   last app the driver was on and the pages of it he left (its last user mode, CRhmiLUMHandler), and refills that
+//   record from the driver's profile at the end of its start-up. While it holds pages of ours from the last drive,
+//   what we ask for is hung under them, which are not open, and nothing opens: no answer, no trace. On the reference
+//   car a phone's arrival was refused 31 times out of 36 on the Media/Radio list and once out of 24 on the main menu,
+//   and the refusals ended only when iDrive moved to one of its own screens. So the third request of a refusal, then
+//   one in five, one in thirty past the first minute, asks for one of iDrive's own screens instead of our menu: its
+//   main menu (event 50), or its Media/Radio list (event 54) when it shows its main menu already; our menu opened at
+//   the next request each time (3 refusals out of 3). Nothing of ours passes while iDrive's message page (Check
+//   Control, screen 681) shows. Our popup cannot pass every iDrive popup either: iDrive gives an app's popup activity
+//   type 10, 11, 12 or 15 (priority 10 in EntryAad.xml is type 10, CAbstractPopupHmiState::openPopup), and its table
+//   (CHmiPopupService::ms_priority) puts none of them above its own types 0, 1, 3, 4, 6 and 13.
 // - Shown without the hold, Android Auto steps aside for the camera or park assist: iDrive still refuses our pages
 //   when the picture comes back (12 times out of 12 on that car), so our menu is asked for once a second again,
 //   without our popup and the other tries. With the blank state shown before them, iDrive gives it the focus back
@@ -109,6 +113,11 @@ const int kGearUnknown = -1000;  // no driving.gear value received yet
 const int kParkAssistOn = 1;     // sensors.PDCStatus
 const int kPdcUnknown = -1000;   // no sensors.PDCStatus value received yet
 const int kScreenUnknown = -1;   // hmi.graphicalContext: no screen since the blank state last showed
+const int kMainMenuScreen = 3;   // hmi.graphicalContext: iDrive's main menu
+// The requests of a refusal made for one of iDrive's own screens instead of our menu (see the top of this file): the
+// kNativeAskFirst-th, then one in kNativeAskOften for the next kNativeAskEarly requests, one in kNativeAskSeldom past
+// them (iDrive's start-up may not be over at the first; its message page lets nothing through while it shows).
+const int kNativeAskFirst = 3, kNativeAskOften = 5, kNativeAskEarly = 60, kNativeAskSeldom = 30;
 // hmi.graphicalContext visibleContext of iDrive's FM station page (LT_Button_Ent_Radio_StationEntry), the one iDrive
 // raises by itself when the tuner follows the station (#138, X1 F48; the same number on NBT Evo). Its saved stations
 // page (1325 on NBT Evo) has not been seen on EntryNav2.
@@ -117,7 +126,7 @@ const int kRadioStationScreen = 523;
 // What the machine does and reads: the app (iDrive, the service's control port, files, app.log), a recorder in tests.
 class HoldIo {
 public:
-    virtual void triggerEvent(unsigned event) = 0;  // a focusEvent of EntryAad.xml: 50, 51 or 52
+    virtual void triggerEvent(unsigned event) = 0;  // a focusEvent of EntryAad.xml: 50, 51, 52 or 54
     virtual void ownPopup(bool open) = 0;           // the app's empty popup (popupEvent 53)
     virtual void send(const char* message) = 0;     // a control message to the service ("show", "hide", ...)
     virtual void log(const char* line) = 0;         // one line of the app's log
@@ -253,6 +262,7 @@ private:
     long waitSince_;   // when the wait began (a call or the reverse gear start it again)
     long askedAt_;     // last event 51 fired for it, 0: none yet
     int asks_;         // events 51 fired for it
+    int nativeAsks_;   // ... of them, events for one of iDrive's own screens instead (50 or 54)
     // iDrive was refusing our pages when Android Auto stepped aside for the camera or park assist: the last poll that
     // saw them on, 0: it was not
     long refusedAside_;

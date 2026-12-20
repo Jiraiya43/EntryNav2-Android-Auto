@@ -25,6 +25,7 @@ const unsigned kEvHoldAa = 52;    // -> state 13 (the blank state)
 // focus event when the topmost popup is an app's (CFocusEvent::isCurrentlyAllowed), and a popup event is not
 // subject to that test (CPopupEvent::perform): 3 popups at a time for a local app, given back when they close.
 const unsigned kEvOwnPopup = 53;
+const unsigned kEvGoList = 54;  // -> NativeStateID 20 (iDrive's Media/Radio list, where our entry is)
 
 // ---- raActions -----------------------------------------------------------------------------------------------------
 const unsigned kActEntry = 2;  // entry button "Android Auto" (iDrive Media menu)

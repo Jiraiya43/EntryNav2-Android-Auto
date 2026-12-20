@@ -40,6 +40,7 @@ HoldMachine::HoldMachine(HoldIo& io)
       waitSince_(0),
       askedAt_(0),
       asks_(0),
+      nativeAsks_(0),
       refusedAside_(0),
       inCall_(false),
       callEnd_(0),
@@ -200,6 +201,7 @@ void HoldMachine::dropOwnPopup() {
     popupTried_ = false;
     if (waiting_) {
         asks_ = 0;
+        nativeAsks_ = 0;
     }
     say("hold: our own popup closed: %s on top", inCall_ ? "iDrive's call screen" : "the camera");
 }
@@ -395,7 +397,8 @@ void HoldMachine::menuFocus(unsigned state, bool focused, long now, int64_t nowM
     }
     say("menu state %u focus -> %d", state, static_cast<int>(focused));
     if (focused && unheld_ && !waiting_) {
-        say("hold: iDrive opened our menu after %d request(s): taking the hold", asks_);
+        say("hold: iDrive opened our menu after %d request(s), %d of them for its own screen: taking the hold", asks_,
+            nativeAsks_);
     }
     if (focused && waiting_ && !inCall_ && !cameraWins()) {
         // Our menu has the focus: iDrive performs our events. Android Auto was waiting for exactly that.
@@ -484,6 +487,7 @@ void HoldMachine::beginWait(long now) {
     waitSince_ = now;
     askedAt_ = 0;
     asks_ = 0;
+    nativeAsks_ = 0;
 }
 
 // The service keeps Android Auto aside for us: iDrive on our pages first, when it lets us.
@@ -551,6 +555,16 @@ void HoldMachine::askWithoutHold(long now) {
         fireHold("our menu opened under Android Auto", now);
         return;
     }
+    // One of iDrive's own screens instead, now and then: what clears the record that makes it refuse (top of
+    // hold_machine.hpp). Its main menu, or its Media/Radio list when it shows its main menu already; one then the
+    // other when the screen it shows is not known. Our menu again at the next request.
+    const int nth = asks_ - kNativeAskFirst;
+    if (nth >= 0 && nth % (nth < kNativeAskEarly ? kNativeAskOften : kNativeAskSeldom) == 0) {
+        const bool list = screen_ == kMainMenuScreen || (screen_ == kScreenUnknown && (nth / kNativeAskOften) % 2 == 1);
+        ++nativeAsks_;
+        io_.triggerEvent(list ? kEvGoList : kEvGoHome);
+        return;
+    }
     io_.triggerEvent(kEvOpenMenu);
 }
 
@@ -607,6 +621,7 @@ void HoldMachine::poll(const ServiceState& service, long now) {
             unheld_ = true;
             askedAt_ = 0;
             asks_ = 0;
+            nativeAsks_ = 0;
         } else if (!aaVisible_) {
             holdViaMenu("Android Auto came on screen over an iDrive screen", now);
         }
@@ -742,6 +757,7 @@ void HoldMachine::poll(const ServiceState& service, long now) {
             unheld_ = true;
             askedAt_ = now;
             asks_ = 0;
+            nativeAsks_ = 0;
             say("hold: iDrive did not show state %u, even through our menu: Android Auto stays, without the hold",
                 kAaState);
         }
