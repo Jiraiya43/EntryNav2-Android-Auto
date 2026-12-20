@@ -291,6 +291,14 @@ This project is free and stays free; nothing is expected in return. If you want 
 [GitHub Sponsors](https://github.com/sponsors/Jiraiya43). Support will go towards fitting an MGU head unit (iDrive 7)
 to my G20 and offering open-source apps for iDrive 7.
 
+Thank you to the people who support it:
+
+<p align="center">
+  <a href="https://github.com/sponsors/Jiraiya43">
+    <img src="docs/images/sponsors.svg" alt="The project's sponsors on GitHub Sponsors" width="800">
+  </a>
+</p>
+
 ## Credits
 
 This project started as a port of [Supra-iDrive6-Android-Auto](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) by
