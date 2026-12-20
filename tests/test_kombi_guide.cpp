@@ -26,11 +26,11 @@ using kombitest::modelType;
 using kombitest::Step;
 using kombitest::textIn;
 
-// Records what the guide sends; the outcomes can be scripted, one per send.
+// Records what the guide sends; the outcomes can be scripted, one per send, a failure at request failAt.
 class Recorder : public GuideOutput {
 public:
-    Recorder() : cancels(0), cancelAnswer(true) {}
-    SendOutcome send(const std::vector<Request>& requests, std::string*) override {
+    Recorder() : failAt(1), cancels(0), cancelAnswer(true) {}
+    SendOutcome send(const std::vector<Request>& requests, std::string*, size_t* failedAt) override {
         SendOutcome outcome = kSent;
         if (!script.empty()) {
             outcome = script.front();
@@ -40,6 +40,7 @@ public:
             sent.insert(sent.end(), requests.begin(), requests.end());
             batches.push_back(requests.size());
         }
+        *failedAt = outcome == kSent ? 0 : failAt;
         return outcome;
     }
     bool cancel(std::string*) override {
@@ -50,6 +51,7 @@ public:
     std::vector<Request> sent;
     std::vector<size_t> batches;
     std::vector<SendOutcome> script;
+    size_t failAt;
     int cancels;
     bool cancelAnswer;
 };
@@ -458,8 +460,8 @@ void lanesInPlace() {
 class LinkOutput : public GuideOutput {
 public:
     LinkOutput(uint16_t port) : link("127.0.0.1", port, 500), cancels(0) {}
-    SendOutcome send(const std::vector<Request>& requests, std::string* why) override {
-        return link.send(requests, why);
+    SendOutcome send(const std::vector<Request>& requests, std::string* why, size_t* failedAt) override {
+        return link.send(requests, why, failedAt);
     }
     bool cancel(std::string* why) override {
         ++cancels;
@@ -541,6 +543,76 @@ void noRoadInLog() {
     CHECK(text.find("Secrets") == std::string::npos);
 }
 
+// Only a whole route start refused past its next maneuver's part (14 requests, 15 with lanes) says so: the cluster had
+// acknowledged every request of the part, which the service then sends alone (an X3 G01 of software 146 refuses
+// request 18). Not a refusal within the part, nor of a distance or an update in place, nor of the part itself. The
+// FAILED line gives the refused request's number.
+void refusedPastTheNextManeuver() {
+    const struct {
+        size_t at;
+        bool lanes;
+        bool past;
+    } refusals[] = {{1, false, false}, {8, false, false}, {14, false, false}, {15, false, true},
+                    {18, false, true}, {97, false, true}, {15, true, false},  {16, true, true}};
+    for (size_t k = 0; k < sizeof(refusals) / sizeof(refusals[0]); ++k) {
+        Rig r;
+        r.out.failAt = refusals[k].at;
+        r.out.script.push_back(kRefused);
+        Step s(7, "TEST ST");
+        if (refusals[k].lanes) {
+            s.with(junction(0));
+        }
+        r.tick(0, s, 320, "0.2", 5);
+        CHECK(r.guide.stopped() == Guide::kStoppedRefused && r.out.cancels == 1);
+        CHECK(r.guide.refusedPastNextManeuver() == refusals[k].past);
+        r.guide.resumeAfterStop();
+        CHECK(!r.guide.refusedPastNextManeuver());
+    }
+    {
+        // The part alone, as the service sends it then: 14 requests, its update block in place, its distance.
+        Rig r(inPlace());
+        r.out.failAt = 18;
+        r.out.script.push_back(kRefused);
+        r.tick(0, Step(7, "TEST ST"), 400, "0.3", 5);
+        CHECK(r.guide.refusedPastNextManeuver() && r.count() == 0);
+        r.guide.useExtent(RouteGraph::kNextManeuver);
+        r.guide.resumeAfterStop();
+        r.tick(1, Step(7, "TEST ST"), 400, "0.3", 5);
+        CHECK(r.count() == 14 && r.guide.showing() && r.guide.extent() == RouteGraph::kNextManeuver);
+        r.tick(2, Step(8, "MAIN ST"), 400, "0.3", 5);
+        CHECK(r.count() == 14 + 8 && r.shape(14, 22) == "3/3 e/28 a/22 a/1d a/f c/20 4/0 9/21 ");
+        r.tick(3, Step(8, "MAIN ST"), 300, "0.2", 5);
+        CHECK(r.count() == 14 + 8 + 1 && r.lastDistance() == "0.2");
+        // The part refused in turn, whatever the request: nothing past it.
+        r.guide.clear("test");
+        r.out.failAt = 14;
+        r.out.script.push_back(kRefused);
+        r.tick(4, Step(7, "OAK AVE"), 400, "0.3", 5);
+        CHECK(r.guide.stopped() == Guide::kStoppedRefused && !r.guide.refusedPastNextManeuver());
+    }
+    {
+        // A distance or an update in place refused, whatever the number given: not a route start.
+        Rig r(inPlace());
+        r.tick(0, Step(7, "TEST ST"), 400, "0.3", 5);
+        r.out.failAt = 18;
+        r.out.script.push_back(kRefused);
+        r.tick(1, Step(7, "TEST ST"), 300, "0.2", 5);
+        CHECK(r.guide.stopped() == Guide::kStoppedRefused && !r.guide.refusedPastNextManeuver());
+        r.guide.resumeAfterStop();
+        r.tick(2, Step(7, "TEST ST"), 400, "0.3", 5);
+        r.out.script.push_back(kRefused);
+        r.tick(3, Step(8, "MAIN ST"), 400, "0.3", 5);  // in place refused, then the whole route start sent
+        CHECK(r.guide.stopped() == Guide::kRunning && !r.guide.refusedPastNextManeuver() && r.count() == 97 * 3);
+    }
+    const std::string text = logOf([]() {
+        Rig r;
+        r.out.failAt = 18;
+        r.out.script.push_back(kRefused);
+        r.tick(0, Step(7, "TEST ST"), 400, "0.3", 5);
+    });
+    CHECK(text.find("graph: 97 request(s) FAILED at request 18") != std::string::npos);
+}
+
 int main() {
     demoDriveInPlace();
     gapsAndRefusals();
@@ -551,8 +623,10 @@ int main() {
     lanesWithGraphs();
     lanesInPlace();
     noRoadInLog();
+    refusedPastTheNextManeuver();
     puts(
         "PASS kombi guide: in place and whole graphs, distances, lanes and positions, grace, approach, refusals, "
-        "roundabout exit in iDrive's language, no road name in the log");
+        "roundabout exit in iDrive's language, no road name in the log, the next maneuver's part after a refusal past "
+        "it");
     return 0;
 }

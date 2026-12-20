@@ -10,7 +10,9 @@
 //   lanes added or changed   -> the same, at most every laneGraphEveryS; then a route position the cluster checks the
 //                               lane row against, at most every lanePositionEveryS and only when it moved by 1 m
 //   no guidance for graceS   -> the factory cancel (the arrow is cleared)
-// A request the cluster refuses, or a link that fails, stops the machine until resumeAfterStop(); it clears first.
+// A request the cluster refuses, or a link that fails, stops the machine until resumeAfterStop(); it clears first. A
+// whole route start refused past its next maneuver's part, every request of which the cluster acknowledged, says so:
+// the service may then build that part alone (RouteGraph::Extent, useExtent()).
 // Single-threaded; now is in seconds of a monotonic clock.
 #ifndef ENTRY_AAD_PLATFORM_KOMBI_GUIDE_HPP
 #define ENTRY_AAD_PLATFORM_KOMBI_GUIDE_HPP
@@ -51,7 +53,8 @@ struct GuideSettings {
 class GuideOutput {
 public:
     virtual ~GuideOutput() {}
-    virtual SendOutcome send(const std::vector<Request>& requests, std::string* why) = 0;
+    // why: a short reason when it fails; failedAt: the number of the request it failed at, from 1 (0: unknown).
+    virtual SendOutcome send(const std::vector<Request>& requests, std::string* why, size_t* failedAt) = 0;
     virtual bool cancel(std::string* why) = 0;  // the factory cancel; true: acknowledged
 };
 
@@ -71,11 +74,20 @@ public:
     // again, without a cancel.
     void restartOnNewLink() { forget(); }
 
+    // The graphs from the next one on: the whole route start (the default) or its next maneuver's part.
+    void useExtent(RouteGraph::Extent extent) { extent_ = extent; }
+    RouteGraph::Extent extent() const { return extent_; }
+
     bool showing() const { return showing_; }
     bool sentAny() const { return sentAny_; }
     bool lastCancelOk() const { return cancelOk_; }
     Stop stopped() const { return stop_; }
-    void resumeAfterStop() { stop_ = kRunning; }
+    // Stopped by a whole route start refused past its next maneuver's part, all of which the cluster acknowledged.
+    bool refusedPastNextManeuver() const { return refusedPast_; }
+    void resumeAfterStop() {
+        stop_ = kRunning;
+        refusedPast_ = false;
+    }
 
 private:
     // A condition and when it began.
@@ -97,16 +109,19 @@ private:
     bool settleDistance(Maneuver& m, double now);
     void fitForCluster(Maneuver& m) const;
     void show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, bool lanesChanged, double now);
+    bool pastNextManeuver(const ClusterManeuver& m, size_t failedAt) const;
     bool updateDistance(const Maneuver& m, double now);
     void reportPosition(const Maneuver& m, double now, bool forced);
-    SendOutcome deliver(const char* what, const std::vector<Request>& requests, bool quiet);
-    bool sendOrStop(const char* what, const std::vector<Request>& requests, bool quiet = false);
+    SendOutcome deliver(const char* what, const std::vector<Request>& requests, bool quiet, size_t* failedAt);
+    bool sendOrStop(const char* what, const std::vector<Request>& requests, bool quiet = false,
+                    size_t* failedAt = nullptr);
     void keepSection(const ClusterLanes& lanes, const LaneSection& section);
     void forget();
 
     const RouteGraph& graph_;
     GuideOutput& output_;
     const GuideSettings settings_;
+    RouteGraph::Extent extent_;
 
     // On the cluster
     bool showing_;
@@ -131,6 +146,7 @@ private:
     bool sentAny_;
     bool cancelOk_;  // the last clear's cancel was acknowledged
     Stop stop_;
+    bool refusedPast_;  // refusedPastNextManeuver()
 };
 
 }  // namespace kombi

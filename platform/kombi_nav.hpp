@@ -13,7 +13,10 @@
 //     or a fatal signal arrives (async-signal-safe cancel).
 //   - Fail closed: a request the cluster refuses stops the arrows until the next Android Auto session (a wrong car or a
 //     stale instance handle is refused at the first request). Five link failures in a row without an arrow do the
-//     same; otherwise the link is tried again 30 s after the failed send ended.
+//     same; otherwise the link is tried again 30 s after the failed send ended. Only a whole route start refused past
+//     its next maneuver's part (kombi_graph.hpp), every request of that part acknowledged, gets that part alone
+//     instead, until the session ends: an X3 G01 of software 146 refuses the template's second road, request 18, and
+//     showed the arrows with the part. A cluster that takes the whole route sees no change.
 //   - The BMW navigation wins: while it guides (the probe given to start(), a read-only D-Bus getter), the arrows stop
 //     writing without a cancel, and come back when it ends.
 //   - Except over the phone's own guidance: when the phone starts guiding, the watch stops the BMW guidance (the stop
@@ -101,7 +104,7 @@ private:
     class Output : public GuideOutput {
     public:
         explicit Output(Arrows& arrows) : arrows_(arrows) {}
-        SendOutcome send(const std::vector<Request>& requests, std::string* why) override;
+        SendOutcome send(const std::vector<Request>& requests, std::string* why, size_t* failedAt) override;
         bool cancel(std::string* why) override;
 
     private:

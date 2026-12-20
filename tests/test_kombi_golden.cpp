@@ -649,8 +649,8 @@ public:
     }
 
 private:
-    km::SendOutcome send(const std::vector<km::Request>& frames, std::string* detail) override {
-        return client_.send(frames, detail);
+    km::SendOutcome send(const std::vector<km::Request>& frames, std::string* detail, size_t* failedAt) override {
+        return client_.send(frames, detail, failedAt);
     }
     bool cancel(std::string* detail) override { return client_.cancel(graph_, 0.0, 0.2, nullptr, nullptr, detail); }
 
@@ -1747,6 +1747,23 @@ void runtimeSection(Golden& out) {
         r.expect("next session", 1 + 6 + 97, 0.3);
         r.stop();
         r.expect("stop", 1 + 6 + 97 + 6, 0.1);
+    }
+    {
+        // Refused past the next maneuver's part (request 18, where an X3 G01 of software 146 refuses the second road):
+        // the part alone for the rest of the session, the whole route again at the next one.
+        RuntimeRun r(out, "refused past the next maneuver: its part until the next session");
+        r.kombi().answerWithError(18);
+        r.start(false);
+        r.send(test);
+        r.expect("refused, then the part", 18 + 6 + 14, 0.6);
+        r.send(guiding(Step(7, "TEST ST"), positionMessage(700, "0.4", 5)));
+        r.expect("distance", 18 + 6 + 14 + 1);
+        r.sessionEnded();
+        r.expect("session ended", 18 + 6 + 14 + 1 + 6);
+        r.send(test);
+        r.expect("next session", 18 + 6 + 14 + 1 + 6 + 97, 0.3);
+        r.stop();
+        r.expect("stop", 18 + 6 + 14 + 1 + 6 + 97 + 6, 0.1);
     }
 }
 

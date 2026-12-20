@@ -52,22 +52,30 @@ struct LaneSection {
 class RouteGraph {
 public:
     static const int kTemplateBar = -1;
+    // How much of the captured route start a graph holds. The next maneuver's part is its first requests, through the
+    // first maneuver list, init and guidance state 2 (14, 15 with a lane model), byte for byte the whole route start's:
+    // maneuver 0 alone, none of the template's other roads, texts and maneuvers. For a cluster that refuses what comes
+    // after: an X3 G01 of software 146 refused the whole route at its second road, and showed the arrows with the part.
+    enum Extent { kWholeRoute = 0, kNextManeuver = 1 };
 
     // handle: the guidance instance. bar: the red bar's percentage in maneuver 0's distance; negative (kTemplateBar)
     // keeps the template's.
     explicit RouteGraph(uint32_t handle = 0xC8, int bar = 255);
 
-    // The whole route start, in the factory's order. With lanes, *section gets the lane row's section. False: the
-    // template doesn't have the layout this code expects (nothing is to be sent).
-    bool routeStart(const ClusterManeuver& m, std::vector<Request>& out, LaneSection* section = nullptr) const;
+    // The route start of that extent, in the factory's order. With lanes, *section gets the lane row's section. False:
+    // the template doesn't have the layout this code expects (nothing is to be sent).
+    bool routeStart(const ClusterManeuver& m, std::vector<Request>& out, LaneSection* section = nullptr,
+                    Extent extent = kWholeRoute) const;
     // A new maneuver 0 on a route already shown: the factory's own update block (text, road, thresholds, guiding model,
-    // distance, [lane model,] description, list, init, guidance state 2), byte for byte the one routeStart() holds.
-    // No route-start state 1, so the cluster keeps its route. withGuiding false leaves the 0x07 guiding model out.
+    // distance, [lane model,] description, list, init, guidance state 2), byte for byte the one routeStart() of the
+    // same extent holds; the next maneuver's part has no guiding model. No route-start state 1, so the cluster keeps
+    // its route. withGuiding false leaves the 0x07 guiding model out.
     bool maneuverUpdate(const ClusterManeuver& m, bool withGuiding, std::vector<Request>& out,
-                        LaneSection* section = nullptr) const;
-    // Maneuver 0's distance alone: the template's last maneuver-0 ManeuverDistance.
-    bool distanceUpdate(const std::string& text, int unit, std::vector<Request>& out) const;
-    // One destination info (0x11) with the car's route position.
+                        LaneSection* section = nullptr, Extent extent = kWholeRoute) const;
+    // Maneuver 0's distance alone: the last maneuver-0 ManeuverDistance of the extent's template.
+    bool distanceUpdate(const std::string& text, int unit, std::vector<Request>& out,
+                        Extent extent = kWholeRoute) const;
+    // One destination info (0x11) with the car's route position, the same in both extents.
     bool positionUpdate(double routePosition, std::vector<Request>& out) const;
     // The factory cancel: guidance state 7, 5, 0, an empty maneuver list, init, the destination cleared.
     void cancel(std::vector<Request>& out) const;

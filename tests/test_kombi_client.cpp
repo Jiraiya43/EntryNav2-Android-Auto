@@ -52,9 +52,10 @@ void reconnectOnce() {
     k.hangUpAt(5);
     k.hangUpAt(6);  // twice in a row: the link is down
     std::string why;
-    CHECK(link.send(requests, &why) == kLinkDown && !why.empty());
+    size_t failedAt = 9;
+    CHECK(link.send(requests, &why, &failedAt) == kLinkDown && !why.empty() && failedAt == 1);
     // Closed while idle: the next send reconnects.
-    CHECK(link.send(requests) == kSent);
+    CHECK(link.send(requests, nullptr, &failedAt) == kSent && failedAt == 0);
     k.hangUpAll();
     usleep(100000);
     CHECK(link.send(requests) == kSent);
@@ -65,8 +66,9 @@ void refusedNotRetried() {
     ClusterLink link("127.0.0.1", k.port());
     k.refuse(2);
     std::string why;
-    CHECK(link.send(someRequests(3), &why) == kRefused && why.find("return code 0x01") != std::string::npos);
-    CHECK(k.count() == 2);
+    size_t failedAt = 0;
+    CHECK(link.send(someRequests(3), &why, &failedAt) == kRefused && why.find("return code 0x01") != std::string::npos);
+    CHECK(k.count() == 2 && failedAt == 2);  // the refused request's number, from 1
     // A method outside the list is refused before it leaves.
     std::vector<Request> create(1);
     create[0].method = 0x0001;

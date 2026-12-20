@@ -44,9 +44,17 @@ const uint16_t kManeuverMethod = 0x000A;  // maneuver models
 const uint16_t kGuidingMethod = 0x000B;   // guiding model
 const uint16_t kLaneMethod = 0x0010;      // lane models (setLaneGuidingData)
 
+// The next maneuver's part of the template: through its first maneuver list, init and guidance state 2.
+const size_t kNextManeuverCount = 14;
+
 const uint32_t kOurLaneModel = 0x1B000000;  // lane model 0
 const double kFallbackSpan = 120.0;         // when the template's car position isn't before maneuver 0
 const double kSectionLead = 100.0;          // the section also starts this far before the car position reported
+
+// The template's requests a graph of that extent is made of.
+size_t templateCount(RouteGraph::Extent extent) {
+    return extent == RouteGraph::kNextManeuver ? kNextManeuverCount : tmpl::phase_b_count;
+}
 
 uint8_t modelType(const Bytes& b) {
     return b.size() > kModelTypeAt ? b[kModelTypeAt] : 0;
@@ -239,7 +247,8 @@ bool setLaneModels(Bytes& b, const std::vector<uint32_t>& ids) {
 }  // namespace
 
 RouteGraph::RouteGraph(uint32_t handle, int bar) : handle_(handle), bar_(bar), carRequest_(-1), carAt_(0) {
-    // The car's position in the template: its last destination info with a route position (4132 m).
+    // The car's position in the template: its last destination info with a route position (4132 m), request 5, which
+    // the next maneuver's part holds too.
     const size_t count = tmpl::phase_b_count;
     for (size_t i = 0; i < count; ++i) {
         const tmpl::Frame& t = tmpl::phase_b[i];
@@ -303,9 +312,10 @@ bool RouteGraph::patch(Request& r, const ClusterManeuver& m) const {
     return true;
 }
 
-bool RouteGraph::routeStart(const ClusterManeuver& m, std::vector<Request>& out, LaneSection* section) const {
+bool RouteGraph::routeStart(const ClusterManeuver& m, std::vector<Request>& out, LaneSection* section,
+                            Extent extent) const {
     out.clear();
-    const size_t count = tmpl::phase_b_count;
+    const size_t count = templateCount(extent);
     out.reserve(count);
     for (size_t i = 0; i < count; ++i) {
         out.push_back(copied(i));
@@ -365,10 +375,10 @@ bool RouteGraph::addLanes(std::vector<Request>& requests, const ClusterLanes& la
 }
 
 bool RouteGraph::maneuverUpdate(const ClusterManeuver& m, bool withGuiding, std::vector<Request>& out,
-                                LaneSection* section) const {
+                                LaneSection* section, Extent extent) const {
     out.clear();
     std::vector<Request> all;
-    if (!routeStart(m, all, section)) {
+    if (!routeStart(m, all, section, extent)) {
         return false;
     }
     // The block opens with the last maneuver-0 text resource and closes with the next guidance state.
@@ -400,9 +410,9 @@ bool RouteGraph::maneuverUpdate(const ClusterManeuver& m, bool withGuiding, std:
     return true;
 }
 
-bool RouteGraph::distanceUpdate(const std::string& text, int unit, std::vector<Request>& out) const {
+bool RouteGraph::distanceUpdate(const std::string& text, int unit, std::vector<Request>& out, Extent extent) const {
     out.clear();
-    const size_t count = tmpl::phase_b_count;
+    const size_t count = templateCount(extent);
     for (size_t i = count; i-- > 0;) {
         if (tmpl::phase_b[i].method != kManeuverMethod) {
             continue;

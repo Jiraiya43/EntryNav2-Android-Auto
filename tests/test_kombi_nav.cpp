@@ -399,6 +399,64 @@ void offUntilNextSession() {
     CHECK(k.count() == 1 + 6 + 97 + 6);
 }
 
+// The whole route start refused past its next maneuver's part (request 18, where an X3 G01 of software 146 refuses the
+// second road): cleared, then the part alone at the next tick, the whole route start's first 14 requests again, for
+// the rest of the session; the next session tries the whole route again. The part refused in turn: off until then.
+void nextManeuverAfterALateRefusal() {
+    {
+        FakeKombi k;
+        Place p;
+        k.refuse(18);
+        Arrows arrows(p.config(k.port()));
+        LogCapture log;
+        arrows.start();
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        CHECK(k.waitFor(18 + 6 + 14));
+        usleep(300000);
+        CHECK(k.count() == 18 + 6 + 14 && exists(p.marker));
+        tell(arrows, Step(7, "TEST ST"), 700, "0.4", kUnitMilesTenths);  // its distance
+        CHECK(k.waitFor(18 + 6 + 14 + 1));
+        arrows.onSessionEnded();
+        CHECK(k.waitFor(18 + 6 + 14 + 1 + 6));
+        usleep(400000);
+        const size_t base = 18 + 6 + 14 + 1 + 6;
+        tell(arrows, Step(8, "MAIN ST"), 300, "0.2", kUnitMilesTenths);  // the next session's route
+        CHECK(k.waitFor(base + 97));
+        arrows.stop();
+        CHECK(k.count() == base + 97 + 6 && !exists(p.marker));
+        const std::vector<kombitest::Seen> seen = k.seen();
+        for (size_t i = 0; i < 14; ++i) {
+            CHECK(seen[18 + 6 + i].method == seen[i].method && seen[18 + 6 + i].body == seen[i].body);
+        }
+        const std::string text = log.stop();
+        CHECK(occurrences(text, "graph: 97 request(s) FAILED at request 18: method 0x000E") == 1);
+        CHECK(occurrences(text,
+                          "the KOMBI rejected a frame: the next maneuver's graph alone until the next Android "
+                          "Auto session") == 1);
+        CHECK(occurrences(text, "graph: 14 request(s) sent") == 1 &&
+              occurrences(text, "graph: 97 request(s) sent") == 1);
+        CHECK(occurrences(text, "arrows off until the next Android Auto session") == 0);
+    }
+    {
+        FakeKombi k;
+        Place p;
+        k.refuse(18);
+        k.refuse(18 + 6 + 3);
+        Arrows arrows(p.config(k.port()));
+        LogCapture log;
+        arrows.start();
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        CHECK(k.waitFor(18 + 6 + 3 + 6));
+        tell(arrows, Step(7, "TEST ST"), 700, "0.4", kUnitMilesTenths);
+        usleep(1000000);
+        arrows.stop();
+        CHECK(k.count() == 18 + 6 + 3 + 6);
+        const std::string text = log.stop();
+        CHECK(occurrences(text, "graph: 14 request(s) FAILED at request 3: method 0x0009") == 1);
+        CHECK(occurrences(text, "the KOMBI rejected a frame: arrows off until the next Android Auto session") == 1);
+    }
+}
+
 // The MOST cluster's side of the arrows: what reaches vmostd.
 class CountingPort : public evo::VmostPort {
 public:
@@ -620,6 +678,7 @@ int main() {
     bmwStopSchedule();
     bmwGuidanceStopped();
     offUntilNextSession();
+    nextManeuverAfterALateRefusal();
     mostAloneWithEthernet();
     ethernetLeftToMost();
     announcedPort();
@@ -627,7 +686,8 @@ int main() {
     configuredPort();
     puts(
         "PASS kombi nav: whole route, menu setting, session end, exit, marker of a killed run, BMW navigation, "
-        "its guidance stopped for the phone's (once, one more at most, never without it), refusal, MOST "
+        "its guidance stopped for the phone's (once, one more at most, never without it), refusal, the next maneuver's "
+        "part after a refusal past it, MOST "
         "cluster left alone by an Ethernet KOMBI, Ethernet KOMBI left once the MOST fields answered, port announced by "
         "the cluster, followed, configured without announcement");
     return 0;

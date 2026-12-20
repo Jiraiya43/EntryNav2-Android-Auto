@@ -54,8 +54,8 @@ ArrowsConfig::ArrowsConfig()
       markerFile(evo::contract::kKombiShown),
       bmwStopCheckS(kBmwStopCheckS) {}
 
-SendOutcome Arrows::Output::send(const std::vector<Request>& requests, std::string* why) {
-    return arrows_.link_.send(requests, why);
+SendOutcome Arrows::Output::send(const std::vector<Request>& requests, std::string* why, size_t* failedAt) {
+    return arrows_.link_.send(requests, why, failedAt);
 }
 
 bool Arrows::Output::cancel(std::string* why) {
@@ -393,6 +393,7 @@ void Arrows::tick(double now) {
             guide_.clear("Android Auto session ended");
         }
         guide_.resumeAfterStop();
+        guide_.useExtent(RouteGraph::kWholeRoute);  // the next session tries the whole route again
         offUntilNextSession_ = false;
         retryAt_ = 0;
         linkFailures_ = 0;
@@ -434,10 +435,17 @@ void Arrows::tick(double now) {
         }
     }
     if (guide_.stopped() == Guide::kStoppedRefused) {
-        ELOG(kTag,
-             "the KOMBI rejected a frame: arrows off until the next Android Auto session (another instance "
-             "handle on this car?)");
-        offUntilNextSession_ = true;
+        // Past the next maneuver's part, which the cluster took: that part alone, sent at the next tick. Any other
+        // refusal, the part's own included, turns the arrows off.
+        const bool part = guide_.refusedPastNextManeuver();
+        ELOG(kTag, "the KOMBI rejected a frame: %s",
+             part ? "the next maneuver's graph alone until the next Android Auto session"
+                  : "arrows off until the next Android Auto session (another instance handle on this car?)");
+        if (part) {
+            guide_.useExtent(RouteGraph::kNextManeuver);
+        } else {
+            offUntilNextSession_ = true;
+        }
         guide_.resumeAfterStop();
     } else if (guide_.stopped() == Guide::kStoppedLink) {
         guide_.resumeAfterStop();

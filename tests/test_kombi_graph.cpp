@@ -410,6 +410,73 @@ void someipFraming() {
     CHECK(!isAllowedMethod(0x0001) && !isAllowedMethod(0x0005) && !isAllowedMethod(0x000D) && !isAllowedMethod(0x0011));
 }
 
+// The next maneuver's part (an X3 G01 of software 146 refused the whole route at its second road, request 18, and
+// showed the arrows with the part): maneuver 0 alone, closed by guidance state 2, and the whole route start's first
+// requests byte for byte, with or without lanes, so a cluster that refused a later request had acknowledged all of it.
+void nextManeuverPart() {
+    const RouteGraph g(0xC8, 255);
+    const ClusterManeuver m(kLeft, "FIRST", "250", kClusterMetres);
+    std::vector<Request> whole, part;
+    CHECK(g.routeStart(m, whole) && g.routeStart(m, part, nullptr, RouteGraph::kNextManeuver));
+    CHECK(whole.size() == 97 && part.size() == 14);
+    int texts = 0, roads = 0, descriptions = 0;
+    Bytes partDistance;
+    for (size_t i = 0; i < part.size(); ++i) {
+        const Request& r = part[i];
+        CHECK(r.method == whole[i].method && r.body == whole[i].body);
+        CHECK(indexOf(r) == 0);  // every model and text resource is maneuver 0's
+        if (r.method == 0x0003) {
+            CHECK(textIn(r.body) == "FIRST");
+            ++texts;
+        } else if (r.method == 0x000E) {
+            CHECK(readBE32(&r.body[4]) == 0x27000000 && readBE32(&r.body[32]) == 0x03000000);  // its road, on its text
+            ++roads;
+        } else if (is(r, 0x000A, 15, 0)) {
+            CHECK(r.body[33] == kLeft);
+            ++descriptions;
+        } else if (is(r, 0x000A, 29, 0)) {
+            partDistance = r.body;
+        }
+    }
+    CHECK(texts == 1 && roads == 1 && descriptions == 1 && !partDistance.empty());
+    CHECK(part.back().method == 0x0009 && part.back().body[30] == 2);
+    // Its distance is its own distance model's, at the same route position.
+    std::vector<Request> distance;
+    CHECK(g.distanceUpdate("200", kClusterMetres, distance, RouteGraph::kNextManeuver) && distance.size() == 1);
+    CHECK(!memcmp(&partDistance[23], &distance[0].body[23], 8) && textIn(distance[0].body) == "200");
+    // Its update block: text, road, thresholds, distance, description, list, init, guidance state 2; no guiding model.
+    std::vector<Request> update;
+    CHECK(g.maneuverUpdate(ClusterManeuver(kRight, "NEXT", "100", kClusterMetres), true, update, nullptr,
+                           RouteGraph::kNextManeuver));
+    CHECK(update.size() == 8 && update[0].method == 0x0003 && textIn(update[0].body) == "NEXT");
+    for (size_t i = 0; i < update.size(); ++i) {
+        CHECK(indexOf(update[i]) == 0 && update[i].method != 0x000B);
+        if (is(update[i], 0x000A, 15, 0)) {
+            CHECK(update[i].body[33] == kRight);
+        }
+    }
+    CHECK(update.back().method == 0x0009 && update.back().body[30] == 2);
+    // The destination info that route positions update is one of its requests.
+    std::vector<Request> position;
+    CHECK(g.positionUpdate(4132.0, position) && position.size() == 1);
+    bool held = false;
+    for (size_t i = 0; i < part.size(); ++i) {
+        held = held || (part[i].method == position[0].method && part[i].body == position[0].body);
+    }
+    CHECK(held);
+    // With a lane row: its lane model before the description, still the whole route start's first requests.
+    const ClusterManeuver laned(kLeft, "LANES", "50", kClusterMetres, ClusterLanes(1, ClusterLane(1, 1)));
+    LaneSection wholeSection = {0, 0}, partSection = {0, 0};
+    CHECK(g.routeStart(laned, whole, &wholeSection) &&
+          g.routeStart(laned, part, &partSection, RouteGraph::kNextManeuver));
+    CHECK(whole.size() == 93 && part.size() == 15 && part[10].method == 0x0010 && is(part[11], 0x000A, 15, 0));
+    for (size_t i = 0; i < part.size(); ++i) {
+        CHECK(part[i].method == whole[i].method && part[i].body == whole[i].body && indexOf(part[i]) == 0);
+    }
+    CHECK(partSection.maneuverAt == wholeSection.maneuverAt && partSection.span == wholeSection.span);
+    CHECK(g.maneuverUpdate(laned, true, update, nullptr, RouteGraph::kNextManeuver) && update.size() == 9);
+}
+
 }  // namespace
 
 int main() {
@@ -422,6 +489,10 @@ int main() {
     lanes();
     noImages();
     someipFraming();
-    puts("PASS kombi graph: route start, update block, distance, lanes and positions as on the car, SOME/IP framing");
+    nextManeuverPart();
+    puts(
+        "PASS kombi graph: route start, update block, distance, lanes and positions as on the car, SOME/IP framing, "
+        "the "
+        "next maneuver's part");
     return 0;
 }

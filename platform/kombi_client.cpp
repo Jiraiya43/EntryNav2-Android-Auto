@@ -282,9 +282,12 @@ bool ClusterLink::readQueued(std::string* why) {
     }
 }
 
-SendOutcome ClusterLink::send(const std::vector<Request>& requests, std::string* why) {
+SendOutcome ClusterLink::send(const std::vector<Request>& requests, std::string* why, size_t* failedAt) {
     bool wrote = false;  // a request went out on a connection, in this call
     for (size_t i = 0; i < requests.size(); ++i) {
+        if (failedAt) {
+            *failedAt = i + 1;  // until it is acknowledged
+        }
         for (int attempt = 1;; ++attempt) {
             if (fd_ < 0) {
                 fd_ = open();
@@ -312,6 +315,9 @@ SendOutcome ClusterLink::send(const std::vector<Request>& requests, std::string*
                 return wrote ? kLinkDown : kUnreachable;
             }
         }
+    }
+    if (failedAt) {
+        *failedAt = 0;
     }
     return kSent;
 }

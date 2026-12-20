@@ -34,8 +34,9 @@ public:
     ClusterLink(const std::string& address, uint16_t port, int timeoutMs = kTimeoutMs);
     ~ClusterLink();
 
-    // The requests in order, on the shared connection. why: a short reason when it fails.
-    SendOutcome send(const std::vector<Request>& requests, std::string* why = nullptr);
+    // The requests in order, on the shared connection. why: a short reason when it fails; failedAt: the number of the
+    // request it failed at, counted from 1 (those before were acknowledged), 0 when every one was.
+    SendOutcome send(const std::vector<Request>& requests, std::string* why = nullptr, size_t* failedAt = nullptr);
 
     // The factory cancel on a new connection, else its guidance-state-0 requests. When both fail, again every pauseS
     // until retryForS has passed or giveUp(user) says so. True: the cluster acknowledged it.

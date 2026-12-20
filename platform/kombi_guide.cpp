@@ -3,6 +3,8 @@
 // The guidance state machine: see kombi_guide.hpp.
 #include "kombi_guide.hpp"
 
+#include <cstdio>
+
 #include "evo_log.hpp"
 
 namespace evo {
@@ -34,6 +36,7 @@ Guide::Guide(const RouteGraph& graph, GuideOutput& output, const GuideSettings& 
     : graph_(graph),
       output_(output),
       settings_(settings),
+      extent_(RouteGraph::kWholeRoute),
       showing_(false),
       graphAt_(0),
       rebuildNext_(false),
@@ -45,7 +48,8 @@ Guide::Guide(const RouteGraph& graph, GuideOutput& output, const GuideSettings& 
       positionAt_(0),
       sentAny_(false),
       cancelOk_(true),
-      stop_(kRunning) {
+      stop_(kRunning),
+      refusedPast_(false) {
     laneSection_.maneuverAt = 0;
     laneSection_.span = 0;
 }
@@ -191,9 +195,10 @@ void Guide::show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, boo
     LaneSection section;
     bool sent = false;
     if (showing_ && !rebuildNext_ && inPlaceOk_ && settings_.inPlace > GuideSettings::kFullGraphs &&
-        graph_.maneuverUpdate(shown, settings_.inPlace != GuideSettings::kInPlaceWithoutGuiding, requests, &section)) {
+        graph_.maneuverUpdate(shown, settings_.inPlace != GuideSettings::kInPlaceWithoutGuiding, requests, &section,
+                              extent_)) {
         keepSection(lanes, section);
-        const SendOutcome outcome = deliver("maneuver", requests, false);
+        const SendOutcome outcome = deliver("maneuver", requests, false, nullptr);
         if (outcome == kSent) {
             sent = true;
         } else if (outcome == kRefused) {
@@ -206,14 +211,17 @@ void Guide::show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, boo
         }
     }
     if (!sent) {
-        if (!graph_.routeStart(shown, requests, &section)) {
+        if (!graph_.routeStart(shown, requests, &section, extent_)) {
             ELOG(kTag, "internal error: the graph template has an unexpected layout");
             stop_ = kStoppedRefused;
             clear("template layout");
             return;
         }
         keepSection(lanes, section);
-        if (!sendOrStop("graph", requests)) {
+        size_t failedAt = 0;
+        if (!sendOrStop("graph", requests, false, &failedAt)) {
+            refusedPast_ =
+                stop_ == kStoppedRefused && extent_ == RouteGraph::kWholeRoute && pastNextManeuver(shown, failedAt);
             return;
         }
     }
@@ -230,6 +238,13 @@ void Guide::show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, boo
     }
 }
 
+// The request refused at `failedAt` of a whole route start comes after the next maneuver's part: that part's requests
+// are the first ones of the whole route start, byte for byte, so the cluster acknowledged every one of them.
+bool Guide::pastNextManeuver(const ClusterManeuver& m, size_t failedAt) const {
+    std::vector<Request> part;
+    return graph_.routeStart(m, part, nullptr, RouteGraph::kNextManeuver) && failedAt > part.size();
+}
+
 // False when the machine stopped.
 bool Guide::updateDistance(const Maneuver& m, double now) {
     if (m.sameDistance(lastDistance_) || now - distanceAt_ < settings_.distanceEveryS) {
@@ -237,7 +252,7 @@ bool Guide::updateDistance(const Maneuver& m, double now) {
     }
     const int unit = clusterUnit(m.distanceUnit);
     std::vector<Request> requests;
-    if (!graph_.distanceUpdate(m.distanceText, unit, requests)) {
+    if (!graph_.distanceUpdate(m.distanceText, unit, requests, extent_)) {
         ELOG(kTag, "internal error: the distance template has an unexpected layout");
         stop_ = kStoppedRefused;
         clear("template layout");
@@ -286,23 +301,31 @@ void Guide::keepSection(const ClusterLanes& lanes, const LaneSection& section) {
     }
 }
 
-SendOutcome Guide::deliver(const char* what, const std::vector<Request>& requests, bool quiet) {
+SendOutcome Guide::deliver(const char* what, const std::vector<Request>& requests, bool quiet, size_t* failedAt) {
     std::string why;
-    const SendOutcome outcome = output_.send(requests, &why);
+    size_t at = 0;
+    const SendOutcome outcome = output_.send(requests, &why, &at);
     // Only what reached a connection can be on the cluster: nothing to cancel after a KOMBI that cannot be reached
     // (each cancel would retry for a minute, the arrows' thread blocked, on every try of an F-series car).
     sentAny_ = sentAny_ || outcome != kUnreachable;
     if (outcome == kSent && !quiet) {
         ELOG(kTag, "%s: %u request(s) sent", what, static_cast<unsigned>(requests.size()));
     } else if (outcome != kSent) {
-        ELOG(kTag, "%s: %u request(s) FAILED%s%s", what, static_cast<unsigned>(requests.size()),
+        char where[32] = "";
+        if (at) {
+            snprintf(where, sizeof(where), " at request %u", static_cast<unsigned>(at));
+        }
+        ELOG(kTag, "%s: %u request(s) FAILED%s%s%s", what, static_cast<unsigned>(requests.size()), where,
              why.empty() ? "" : ": ", why.c_str());
+    }
+    if (failedAt) {
+        *failedAt = outcome == kSent ? 0 : at;
     }
     return outcome;
 }
 
-bool Guide::sendOrStop(const char* what, const std::vector<Request>& requests, bool quiet) {
-    const SendOutcome outcome = deliver(what, requests, quiet);
+bool Guide::sendOrStop(const char* what, const std::vector<Request>& requests, bool quiet, size_t* failedAt) {
+    const SendOutcome outcome = deliver(what, requests, quiet, failedAt);
     if (outcome == kSent) {
         return true;
     }
