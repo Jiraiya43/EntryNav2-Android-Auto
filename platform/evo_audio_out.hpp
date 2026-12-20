@@ -29,7 +29,14 @@
 // phone's music as it plays (core/played_acks.hpp): the phone then keeps a lead and a window of messages ahead and no
 // more. The queue keeps room for both whatever the phone's message size (roomFor), so that a phone held to them never
 // has its sound dropped.
-// Nothing is logged: a failure shows in failing(), which the caller turns into Bluetooth for what follows.
+//
+// The music's output writes at a real-time priority (realTime): ALSA holds only 46 ms on the car (asound.conf, buffer
+// 2048 frames at 44.1 kHz), and at a normal priority the writing thread came 30 ms late or more 47 times in two
+// evenings in a car, never at SCHED_RR 50 (below the car's own sound threads). A wait that says "room" while the write
+// takes nothing would make that thread turn without ever sleeping and starve the rest: past kSpinTurns such turns
+// within kSpinMs it gives the priority up for good and sleeps a millisecond at each turn.
+// Nothing is logged: a failure shows in failing(), which the caller turns into Bluetooth for what follows; the
+// priority in priority().
 #ifndef ENTRY_AAD_PLATFORM_EVO_AUDIO_OUT_HPP
 #define ENTRY_AAD_PLATFORM_EVO_AUDIO_OUT_HPP
 
@@ -54,6 +61,12 @@ public:
     static const uint32_t kPromptMaxAgeMs = 1500;
     // Gathered before playing, unless the output is built for more.
     static const unsigned kGatherMs = 100;
+    // realTime(): SCHED_RR at this priority, given up after kSpinTurns turns without a write within kSpinMs.
+    static const int kRealTimePriority = 50;
+    static const unsigned kSpinTurns = 100;
+    static const uint32_t kSpinMs = 100;
+    // priority(): what the writing thread runs at.
+    enum Priority { kPriorityGivenUp = -2, kPriorityRefused = -1, kPriorityNormal = 0, kPriorityRealTime = 1 };
 
     // pcm: the ALSA name, kept as given. maxMs: what may wait, at the format of the moment. prompts: a prompts output
     // (see above). gatherMs: the sound gathered before it starts playing.
@@ -98,6 +111,11 @@ public:
         roomPushes_ = pushes;
         roomMs_ = ms;
     }
+    // The writing thread at a real-time priority from the output's first opening. Before start().
+    void realTime(bool on) { realTimeWanted_ = on; }
+    // One of Priority: normal until the output first opens with realTime(), then real-time, refused by the system, or
+    // given up after the thread turned without writing. Any thread.
+    int priority();
 
 private:
     static void* threadStub(void* arg);
@@ -105,6 +123,7 @@ private:
     bool load();
     void* openOutput(const char* name, unsigned rate, unsigned channels);
     void closeOutput();
+    void spinGuard();  // the thread's: a turn that wrote nothing
     // Under mu_: what the format allows to wait, and what is gathered before playing.
     size_t limitBytes() const;
     size_t gatherBytes() const;
@@ -138,6 +157,10 @@ private:
     // Thread only.
     void* pcm_;
     bool gathering_;
+    bool realTimeWanted_;
+    int priority_;  // one of Priority; written by the thread, under mu_
+    unsigned spinTurns_;
+    uint32_t spinSince_;
     uint32_t gatherFrom_;  // the first sound gathered, 0 when none
     uint32_t retryAt_;
     // libasound entry points (resolved with dlsym).

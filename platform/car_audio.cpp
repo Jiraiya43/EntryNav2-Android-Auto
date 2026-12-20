@@ -101,6 +101,7 @@ CarAudio::CarAudio()
     pthread_mutex_init(&mu_, nullptr);
     // The lead the music's acks give the phone, its whole window, and the message the last ack lets in.
     media_.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
+    media_.realTime(true);  // ALSA holds 46 ms: see platform/evo_audio_out.hpp
 }
 
 CarAudio::~CarAudio() {
@@ -401,14 +402,20 @@ void CarAudio::logDetails() {
     const bool mediaOpen = media_.isOpen(), guidanceOpen = guidance_.isOpen();
     if (mediaOpen != mediaWasOpen_) {
         mediaWasOpen_ = mediaOpen;
+        const int priority = media_.priority();
+        const char* const written = priority == EvoAudioOut::kPriorityRealTime  ? "written at real-time priority"
+                                    : priority == EvoAudioOut::kPriorityRefused ? "real-time priority refused"
+                                    : priority == EvoAudioOut::kPriorityGivenUp
+                                        ? "real-time priority given up (the writing thread turned without writing)"
+                                        : "written at normal priority";
         if (mediaOpen) {
-            ELOG("CarAudio", "music output %s opened (%u Hz, %u ch, the phone's %u Hz converted)", kMediaPcm,
-                 mediaRate_.load(), kMediaChannels, aa::kMediaRate);
+            ELOG("CarAudio", "music output %s opened (%u Hz, %u ch, the phone's %u Hz converted, %s)", kMediaPcm,
+                 mediaRate_.load(), kMediaChannels, aa::kMediaRate, written);
         } else if (clipped_.load()) {
-            ELOG("CarAudio", "music output %s closed (%u samples clipped by the conversion so far)", kMediaPcm,
-                 clipped_.load());
+            ELOG("CarAudio", "music output %s closed (%u samples clipped by the conversion so far, %s)", kMediaPcm,
+                 clipped_.load(), written);
         } else {
-            ELOG("CarAudio", "music output %s closed", kMediaPcm);
+            ELOG("CarAudio", "music output %s closed (%s)", kMediaPcm, written);
         }
     }
     if (guidanceOpen != guidanceWasOpen_) {

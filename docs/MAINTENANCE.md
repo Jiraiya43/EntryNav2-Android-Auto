@@ -166,8 +166,17 @@ below it. The service's converter (`core/rate_converter.hpp`) is a polyphase fil
 frame: flat to 20 kHz within 0.05 dB, and what would fold below 20 kHz at least 85 dB down (measured on the PC by
 `tests/test_rate_converter.cpp`: 90 dB clean at 10 kHz, 92 dB at 15 kHz). The music is half a millisecond later, for
 about 5.6 million multiply-adds a second. With *Keep logs*, the `music output entertainment opened (44100 Hz, 2 ch, the
-phone's 48000 Hz converted)` line, and at the output's closing how many samples the conversion clipped so far, if any
-(a loud recording's peaks between its samples, beyond 16 bits). The music's acks count in bytes of 44.1 kHz.
+phone's 48000 Hz converted, written at real-time priority)` line, and at the output's closing how many samples the
+conversion clipped so far, if any (a loud recording's peaks between its samples, beyond 16 bits). The music's acks count
+in bytes of 44.1 kHz.
+
+The music's writing thread runs at a real-time priority (`SCHED_RR` 50, below the car's own sound threads) from the
+output's first opening. The car's outputs hold only 46 ms of sound (`/etc/asound.conf`: a buffer of 2048 frames at
+44.1 kHz), and at a normal priority that thread came 30 ms late or more 47 times in two evenings in a car, which cuts
+the music; never at that priority. The opening and closing lines say `written at real-time priority`, `real-time
+priority refused` (the system's answer: it then writes at a normal priority), or `real-time priority given up` (the
+thread turned without writing, a wait that said "room" while the write took nothing: it would starve every other
+thread, so it gives the priority up for good and sleeps at each such turn).
 
 The Assistant's voice. The phone sends it on the same channel as the navigation prompts (channel 8: the description
 has no other sink for speech). A prompt that starts while the phone's microphone is open (the Assistant listens), or
@@ -209,7 +218,7 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 | `build of 0x315 given up (handle 0xea00): granted all the same, removed again` | A build answered after it was given up |
 | `vmostd did not take the request (build): again in 500 ms` | A request `vmostd` refused to send |
 | `vMOST link lost: nothing more can be asked` | The link gone |
-| `music output entertainment opened (44100 Hz, 2 ch, the phone's 48000 Hz converted)`, `music output entertainment closed` (or `closed (12 samples clipped by the conversion so far)`), `prompt output carplay_alt opened (16000 Hz, 1 ch)`, `prompt output tts opened (16000 Hz, 1 ch)`, `prompt output tts closed` | An output opened or closed: the music at the car's 44.1 kHz, with the samples a loud recording's peaks took beyond 16 bits if any, a prompt at the phone's rate; `tts` for the Assistant's voice |
+| `music output entertainment opened (44100 Hz, 2 ch, the phone's 48000 Hz converted, written at real-time priority)`, `music output entertainment closed (written at real-time priority)` (or `closed (12 samples clipped by the conversion so far, ...)`), `prompt output carplay_alt opened (16000 Hz, 1 ch)`, `prompt output tts opened (16000 Hz, 1 ch)`, `prompt output tts closed` | An output opened or closed: the music at the car's 44.1 kHz, with the samples a loud recording's peaks took beyond 16 bits if any, a prompt at the phone's rate; `tts` for the Assistant's voice |
 | `0x319 not asked again: the car refused its speech route; the Assistant's voice on 0x31a` (`the car did not answer for its speech route`, `the car's speech output did not open`) | `0x319` given up until Android Auto restarts |
 | `music: the phone named configuration 2, not offered: not played` | The phone's music started at a configuration the description did not offer |
 

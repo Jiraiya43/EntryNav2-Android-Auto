@@ -42,6 +42,8 @@ struct fake_output {
     unsigned rate, channels;
     int realtime;
     long long underruns;
+    int stuck;       /* a wait says "room" at once while a write takes nothing */
+    long long waits; /* snd_pcm_wait calls */
 };
 static struct fake_output g_outputs[kOutputs];
 static int g_xrunOnce;
@@ -138,21 +140,29 @@ void fake_play_realtime(const char* name) {
     }
     pthread_mutex_unlock(&g_mu);
 }
+void fake_play_stuck(const char* name, int on) {
+    pthread_mutex_lock(&g_mu);
+    const int i = outputSlot(name);
+    if (i >= 0) {
+        g_outputs[i].stuck = on;
+    }
+    pthread_mutex_unlock(&g_mu);
+}
 void fake_play_xrun_once(void) {
     pthread_mutex_lock(&g_mu);
     g_xrunOnce = 1;
     pthread_mutex_unlock(&g_mu);
 }
-/* What: 0 bytes written, 1 opens, 2 open now, 3 last rate, 4 last channels, 5 underruns (real-time). */
+/* What: 0 bytes written, 1 opens, 2 open now, 3 last rate, 4 last channels, 5 underruns (real-time), 6 waits. */
 long long fake_play_count(const char* name, int what) {
     pthread_mutex_lock(&g_mu);
     const int i = outputSlot(name);
     long long n = 0;
     if (i >= 0) {
         const struct fake_output* o = &g_outputs[i];
-        const long long counts[6] = {o->written,  o->opens, o->openNow, (long long)o->rate, (long long)o->channels,
-                                     o->underruns};
-        n = what >= 0 && what < 6 ? counts[what] : 0;
+        const long long counts[7] = {o->written,   o->opens, o->openNow, (long long)o->rate, (long long)o->channels,
+                                     o->underruns, o->waits};
+        n = what >= 0 && what < 7 ? counts[what] : 0;
     }
     pthread_mutex_unlock(&g_mu);
     return n;
@@ -267,6 +277,10 @@ long snd_pcm_writei(void* pcm, const void* buffer, unsigned long size) {
         return -EBADF;
     }
     pthread_mutex_lock(&g_mu);
+    if (g_outputs[p->output].stuck) {
+        pthread_mutex_unlock(&g_mu);
+        return -EAGAIN;
+    }
     if (g_outputs[p->output].realtime) {
         const long n = rtWrite(p, size);
         pthread_mutex_unlock(&g_mu);
@@ -337,6 +351,13 @@ int snd_pcm_wait(void* pcm, int timeout) {
     if (p->output >= 0) {
         /* An output has room, at once or, real-time, once 10 ms of its buffer played. */
         const long long until = nowMs() + timeout;
+        pthread_mutex_lock(&g_mu);
+        ++g_outputs[p->output].waits;
+        const int stuck = g_outputs[p->output].stuck;
+        pthread_mutex_unlock(&g_mu);
+        if (stuck) {
+            return 1;
+        }
         for (;;) {
             pthread_mutex_lock(&g_mu);
             const int room = !g_outputs[p->output].realtime || !p->running ||

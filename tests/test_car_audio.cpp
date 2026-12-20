@@ -41,8 +41,9 @@ void (*refuseOpens)(const char*, int);
 void (*closeDelay)(int);
 void (*xrunOnce)();
 void (*realtime)(const char*);
+void (*stuck)(const char*, int);
 long long (*count)(const char*, int);
-const int kWritten = 0, kOpens = 1, kOpenNow = 2, kRate = 3, kChannels = 4, kUnderruns = 5;
+const int kWritten = 0, kOpens = 1, kOpenNow = 2, kRate = 3, kChannels = 4, kUnderruns = 5, kWaits = 6;
 
 // Polls `what` for up to ms milliseconds.
 template <typename F>
@@ -196,6 +197,45 @@ void checkOutput() {
 // left its queue, written or dropped, and its format's bytes a second; the queue keeps room for the lead and the
 // phone's whole window whatever its message size; and a phone held to them plays on the car's clock: nothing
 // dropped, the output never ran dry, never more than the lead and the window waiting.
+// The music's writing thread: at a real-time priority once its output opened (or refused it, on a PC without the
+// right), never for an output that did not ask; and a wait that says "room" while the write takes nothing does not
+// make it turn without sleeping, the priority given up then.
+void checkWritingThread() {
+    const std::vector<uint8_t> second = pcm(1000, 48000, 2);
+    {
+        evo::EvoAudioOut out("test-normal", 1000);
+        CHECK(out.start());
+        out.format(48000, 2);
+        out.push(second.data(), second.size());
+        out.allow(true);
+        CHECK(within(2000, [] { return count("test-normal", kWritten) == 192000; }));
+        CHECK(out.priority() == evo::EvoAudioOut::kPriorityNormal);
+        out.stop();
+    }
+    evo::EvoAudioOut out("test-spin", 3000);
+    out.realTime(true);
+    CHECK(out.start());
+    out.format(48000, 2);
+    CHECK(out.priority() == evo::EvoAudioOut::kPriorityNormal);  // not before the output opens
+    out.push(second.data(), second.size());
+    out.allow(true);
+    CHECK(within(2000, [] { return count("test-spin", kWritten) == 192000; }));
+    const int at = out.priority();
+    CHECK(at == evo::EvoAudioOut::kPriorityRealTime || at == evo::EvoAudioOut::kPriorityRefused);
+    stuck("test-spin", 1);
+    const long long waits = count("test-spin", kWaits);
+    out.push(second.data(), second.size());
+    usleep(300000);
+    const long long turns = count("test-spin", kWaits) - waits;
+    CHECK(turns > 0 && turns < 3000);  // about a hundred quick turns per 100 ms, then a millisecond's sleep each
+    CHECK(out.priority() == (at == evo::EvoAudioOut::kPriorityRealTime ? evo::EvoAudioOut::kPriorityGivenUp
+                                                                       : evo::EvoAudioOut::kPriorityRefused));
+    stuck("test-spin", 0);
+    CHECK(within(2000, [] { return count("test-spin", kWritten) == 2 * 192000; }));
+    out.stop();
+    puts("PASS car audio, the music's writing thread: real-time once open, never spinning when the writes stall");
+}
+
 void checkPlayedCounts() {
     const size_t kSecond = 48000 * 2 * 2;
     uint32_t given = 1, taken = 1, perSecond = 0;
@@ -1245,8 +1285,8 @@ void checkDetails() {
             "asks 0x315 (handle 0x",
             "build of 0x315 granted after ",
             "0x315 took the place of 0x001",
-            "music output entertainment opened (44100 Hz, 2 ch, the phone's 48000 Hz converted)",
-            "music output entertainment closed",
+            "music output entertainment opened (44100 Hz, 2 ch, the phone's 48000 Hz converted, ",
+            "music output entertainment closed (",
             "gives back 0x315: builds 0x001 again",
             "rebuild of 0x001 granted after ",
             "0x315 gone from the table",
@@ -1257,7 +1297,12 @@ void checkDetails() {
             }
             CHECK(all.find(steps[i]) != std::string::npos);
         }
-        CHECK(all.find("refused") == std::string::npos && lines < 20);
+        // No route refused (a PC without the right refuses the writing thread's priority: not a route).
+        std::string routes = all;
+        for (size_t at; (at = routes.find("real-time priority refused")) != std::string::npos;) {
+            routes.erase(at, strlen("real-time priority refused"));
+        }
+        CHECK(routes.find("refused") == std::string::npos && lines < 20);
     }
     puts("PASS car audio, maintenance profile: each step of the exchange logged; without it, nothing");
 }
@@ -1274,8 +1319,10 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(&closeDelay) = dlsym(fake, "fake_play_close_delay");
     *reinterpret_cast<void**>(&count) = dlsym(fake, "fake_play_count");
     *reinterpret_cast<void**>(&realtime) = dlsym(fake, "fake_play_realtime");
-    CHECK(refuseOpens && xrunOnce && count && closeDelay && realtime);
+    *reinterpret_cast<void**>(&stuck) = dlsym(fake, "fake_play_stuck");
+    CHECK(refuseOpens && xrunOnce && count && closeDelay && realtime && stuck);
     checkOutput();
+    checkWritingThread();
     checkPlayedCounts();
     checkMusicReserve();
     // The service's lines go to a file for the time of the car's checks.

@@ -5,7 +5,9 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <sched.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <cstring>
 #include <vector>
@@ -68,6 +70,10 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned
       lastWriteMs_(0),
       pcm_(nullptr),
       gathering_(true),
+      realTimeWanted_(false),
+      priority_(kPriorityNormal),
+      spinTurns_(0),
+      spinSince_(0),
       gatherFrom_(0),
       retryAt_(0),
       open_(nullptr),
@@ -294,6 +300,13 @@ unsigned EvoAudioOut::takeCuts() {
     return n;
 }
 
+int EvoAudioOut::priority() {
+    pthread_mutex_lock(&mu_);
+    const int p = priority_;
+    pthread_mutex_unlock(&mu_);
+    return p;
+}
+
 void* EvoAudioOut::threadStub(void* arg) {
     static_cast<EvoAudioOut*>(arg)->loop();
     return nullptr;
@@ -368,7 +381,23 @@ void EvoAudioOut::loop() {
             formatChanged_ = false;
             pthread_mutex_unlock(&mu_);
             void* pcm = openOutput(name, rate, channels);
+            int priority = kPriorityNormal;
+            if (pcm && realTimeWanted_) {
+                pthread_mutex_lock(&mu_);
+                priority = priority_;
+                pthread_mutex_unlock(&mu_);
+                if (priority == kPriorityNormal) {
+                    struct sched_param param;
+                    memset(&param, 0, sizeof(param));
+                    param.sched_priority = kRealTimePriority;
+                    priority =
+                        pthread_setschedparam(pthread_self(), SCHED_RR, &param) ? kPriorityRefused : kPriorityRealTime;
+                }
+            }
             pthread_mutex_lock(&mu_);
+            if (pcm && realTimeWanted_) {
+                priority_ = priority;  // asked once: kept, refused or given up, for every later opening
+            }
             if (!pcm) {
                 retryAt_ = now + kReopenPauseMs;
                 if (!failingSince_) {
@@ -427,6 +456,7 @@ void EvoAudioOut::loop() {
         const unsigned long frames = (chunk.size() - chunkAt) / frameBytes;
         long n = writei_(pcm_, &chunk[chunkAt], frames);
         if (n > 0) {
+            spinTurns_ = 0;
             chunkAt += static_cast<size_t>(n) * frameBytes;
             pthread_mutex_lock(&mu_);
             played_ += static_cast<unsigned long long>(n) * frameBytes;
@@ -441,6 +471,7 @@ void EvoAudioOut::loop() {
         if (n == 0 || n == -EAGAIN) {
             const int ready = wait_(pcm_, kWaitSliceMs);
             if (ready >= 0) {
+                spinGuard();
                 continue;  // room, or the slice is over: look at allow() and stop() again
             }
             n = ready;  // an underrun or a suspend, reported by the wait
@@ -463,6 +494,32 @@ void EvoAudioOut::loop() {
             gatherFrom_ = 0;
         }
     }
+}
+
+// A turn of the loop that wrote nothing. kSpinTurns of them within kSpinMs: the thread turns without sleeping (a wait
+// that says "room" while the write takes nothing); at a real-time priority that would starve every other thread, so
+// the priority is given up for good, and each such turn sleeps a millisecond.
+void EvoAudioOut::spinGuard() {
+    const uint32_t now = monoMs();
+    if (!spinTurns_ || now - spinSince_ > kSpinMs) {
+        spinSince_ = now;
+        spinTurns_ = 0;
+    }
+    if (++spinTurns_ < kSpinTurns) {
+        return;
+    }
+    pthread_mutex_lock(&mu_);
+    const bool was = priority_ == kPriorityRealTime;
+    if (was) {
+        priority_ = kPriorityGivenUp;
+    }
+    pthread_mutex_unlock(&mu_);
+    if (was) {
+        struct sched_param param;
+        memset(&param, 0, sizeof(param));
+        pthread_setschedparam(pthread_self(), SCHED_OTHER, &param);
+    }
+    usleep(1000);
 }
 
 }  // namespace evo
