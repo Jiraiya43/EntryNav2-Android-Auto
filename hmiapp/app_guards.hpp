@@ -12,6 +12,7 @@
 //   gps-telephone present: the phone keeps its own GPS, the car's position is not offered to it (platform/evo_gps.hpp)
 //   android-auto-sound  present: the car plays the phone's media and guidance itself, when it allows it (experimental,
 //                 platform/car_audio.hpp); absent: over the car's Bluetooth, as always
+//   larger-text   present: Android Auto draws its text and icons larger (density 160, not 140: core/display_plan.hpp)
 //   bootguard     the automatic starts of the last 15 minutes not followed by 15 s of running (or of this start of the
 //                 unit); at 3, the automatic start is skipped (Start in the menu still works). Removed by a manual
 //                 start and once the HMI has been up 2 minutes.
@@ -46,6 +47,10 @@ void togglePhoneGps();
 // reads it at its start, like the link.
 bool phoneAudioOn();
 void togglePhoneAudio();
+// "Larger text and icons": the density told to the phone, 160 instead of 140 (#434: small on the 6.5" panels). The
+// service reads it at its start, like the link.
+bool largerTextOn();
+void toggleLargerText();
 // The "keep logs" box: the maintenance profile's file (log_profile.hpp). The app's log follows at once, the
 // service's from its next start. Unticking keeps the logs already written, for a copy to a USB stick.
 bool keepLogsOn();

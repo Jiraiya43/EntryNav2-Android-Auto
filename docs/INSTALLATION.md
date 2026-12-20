@@ -128,6 +128,9 @@ If the position moves by itself in Android Auto while the car is stopped, tick *
 keeps its own GPS instead of the car's. It is also the right choice for a car without BMW's factory navigation, which may
 have no GPS antenna.
 
+If Android Auto's text and icons look small, on the 6.5" screen for instance, tick *Larger text and icons*: the phone
+then draws them larger.
+
 The *Android Auto sound (experimental)* box, off by default, has the car play the phone's music and guidance itself, as
 it plays CarPlay's, instead of over Bluetooth. The sound then travels uncompressed over the same Wi-Fi as the picture
 (about 1.5 Mbit/s): leave it unticked if the wireless picture already lags. It has not been tried in a car yet: see

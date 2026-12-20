@@ -225,6 +225,16 @@ void togglePhoneAudio() {
     logToggle("Android Auto sound", on, phoneAudioOn());
 }
 
+bool largerTextOn() {
+    return fileExists(contract::kLargerText);
+}
+
+void toggleLargerText() {
+    const bool on = largerTextOn();
+    setSwitch("larger text", contract::kLargerText, !on, "");  // empty, as `touch` leaves it
+    logToggle("larger text and icons", on, largerTextOn());
+}
+
 bool keepLogsOn() {
     return fileExists(contract::kMaintenance);
 }

@@ -244,10 +244,12 @@ void showSettings(bmw::PluginApp* app) {
     app->updateModel(kUsbCableModel, usbCableOn());
     app->updateModel(kPhoneGpsModel, phoneGpsOn());
     app->updateModel(kPhoneAudioModel, phoneAudioOn());
+    app->updateModel(kLargerTextModel, largerTextOn());
     app->updateModel(kKeepLogsModel, keepLogsOn());
     g_settingsShown = true;
 }
-PendingRestart g_restart;  // a checkbox the service reads at its start (USB cable, GPS, sound) changed while it ran
+PendingRestart
+    g_restart;  // a checkbox the service reads at its start (USB cable, GPS, sound, text) changed while it ran
 // "Update from USB stick" (hmiapp/update_flow.hpp): a press checks the stick; a second one installs.
 UpdateFlow g_update;
 
@@ -437,6 +439,25 @@ bool onPhoneAudioToggle(void*, const bmw::Parcel&) {
         throw;  // a thread being cancelled
     } catch (...) {
         alog("exception in onPhoneAudioToggle");
+    }
+    return true;
+}
+
+// Android Auto's text and icons, larger on a small panel (#434): the density the service tells the phone at its start.
+bool onLargerTextToggle(void*, const bmw::Parcel&) {
+    try {
+        if (!g_runApp) {
+            return true;
+        }
+        if (!guardedByOverlay("larger text")) {
+            toggleLargerText();
+            restartForSetting("text size");
+        }
+        showSettings(g_runApp);
+    } catch (abi::__forced_unwind&) {
+        throw;  // a thread being cancelled
+    } catch (...) {
+        alog("exception in onLargerTextToggle");
     }
     return true;
 }
@@ -762,6 +783,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addAction(self, kActUsbCable, &onUsbCableToggle);
         addAction(self, kActPhoneGps, &onPhoneGpsToggle);
         addAction(self, kActPhoneAudio, &onPhoneAudioToggle);
+        addAction(self, kActLargerText, &onLargerTextToggle);
         addAction(self, kActKeepLogs, &onKeepLogsToggle);
         addAction(self, kActCopyLogs, &onCopyLogs);
         addAction(self, kActUpdate, &onUpdate);
@@ -778,9 +800,9 @@ bool appOnInit(bmw::PluginApp* self) {
         armVoiceKeyHook(&onVoiceKey);
         alog(
             "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
-            "Android Auto sound %s",
+            "Android Auto sound %s, larger text %s",
             static_cast<int>(ok), autostartOn() ? "on" : "off", usbCableOn() ? "on" : "off",
-            phoneGpsOn() ? "on" : "off", phoneAudioOn() ? "on" : "off");
+            phoneGpsOn() ? "on" : "off", phoneAudioOn() ? "on" : "off", largerTextOn() ? "on" : "off");
         g_runApp = self;
         makeRunnable(g_subRunnable, &subscribeRun);
         postRunnable(self, g_subRunnable, 1500);

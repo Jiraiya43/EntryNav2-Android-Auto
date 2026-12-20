@@ -155,10 +155,10 @@ static bool service(const std::vector<uint8_t>& sdr, uint64_t channel, std::vect
     }
     return false;
 }
-// What a description tells the phone about the picture: canvas number, the two margins, the insets, the
-// touchscreen's size.
+// What a description tells the phone about the picture: canvas number, the two margins, the two densities, the
+// insets, the touchscreen's size.
 struct Shown {
-    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density;
+    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density, realDensity;
 };
 static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     std::vector<uint8_t> video, sink, config, ui, insets, input, source, touch;
@@ -170,6 +170,7 @@ static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     s.marginW = value(config, 3);
     s.marginH = value(config, 4);
     s.density = value(config, 5);
+    s.realDensity = value(config, 9);
     s.top = value(insets, 1);
     s.bottom = value(insets, 2);
     s.left = value(insets, 3);
@@ -396,7 +397,15 @@ int main() {
     const std::vector<uint8_t> forSmall =
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, small);
     CHECK(shown(forSmall, s) && s.resolution == 1 && s.marginW == 0 && s.marginH == 0 && s.density == 140 &&
-          s.top == 0 && s.bottom == 0 && s.left == 0 && s.right == 0 && s.touchW == 800 && s.touchH == 480);
+          s.realDensity == 140 && s.top == 0 && s.bottom == 0 && s.left == 0 && s.right == 0 && s.touchW == 800 &&
+          s.touchH == 480);
+    // The menu's "Larger text and icons" box (#434): both densities told to the phone at 160, nothing else changed.
+    aa::DisplayPlan larger = small;
+    larger.density = aa::DisplayPlan::kLargerDensity;
+    const std::vector<uint8_t> forLarger =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, larger);
+    CHECK(shown(forLarger, s) && s.density == 160 && s.realDensity == 160 && s.resolution == 1 && s.marginW == 0 &&
+          s.marginH == 0 && s.bottom == 0 && s.touchW == 800 && s.touchH == 480);
     // A 1440x540 panel: the large canvas, its UI kept in the top-left 1440x540.
     const std::vector<uint8_t> forWide =
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, wide);

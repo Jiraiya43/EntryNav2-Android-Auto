@@ -23,6 +23,12 @@ struct DisplayPlan {
     uint32_t canvasWidth, canvasHeight;  // what the phone streams
     uint32_t resolution;                 // the canvas as the protocol numbers it: 1, 2 or 3
     uint32_t hiddenSide;                 // panel columns hidden on each side by the surround
+    // The density told to the phone, in dots per inch: the higher, the larger Android Auto draws its text and icons.
+    // kDensity, or kLargerDensity with the menu's "Larger text and icons" box (#434: 140 looks small on the 6.5"
+    // 800x480 panels).
+    static const uint32_t kDensity = 140;
+    static const uint32_t kLargerDensity = 160;
+    uint32_t density;
     // The reference car.
     DisplayPlan()
         : width(1280),
@@ -32,7 +38,8 @@ struct DisplayPlan {
           canvasWidth(1280),
           canvasHeight(720),
           resolution(2),
-          hiddenSide(0) {}
+          hiddenSide(0),
+          density(kDensity) {}
     uint32_t bottomInset() const { return canvasHeight - shownHeight; }
     uint32_t leftInset() const { return hiddenSide; }
     uint32_t rightInset() const { return canvasWidth - shownWidth + hiddenSide; }

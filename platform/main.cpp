@@ -346,6 +346,9 @@ int main(int argc, char** argv) {
         }
     }
     const aa::CarBrand brand = readCarBrand();
+    if (access(evo::contract::kLargerText, F_OK) == 0) {  // the menu's box; the [SDR] line says the density sent
+        display.density = aa::DisplayPlan::kLargerDensity;
+    }
     display.hiddenSide = aa::surroundSide(brand, display.shownWidth);
     if (display.hiddenSide) {
         ELOG("Main",

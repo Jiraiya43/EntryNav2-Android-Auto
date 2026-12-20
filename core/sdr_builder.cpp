@@ -36,7 +36,6 @@ const uint32_t kSensorSourceField = 2;   // in a service
 const uint32_t kSourceFuelTypes = 3;     // in a sensor source, repeated
 const uint32_t kSourceEvConnectors = 4;  // in a sensor source, repeated
 
-const uint32_t kDensity = 140;
 const uint64_t kGuidanceAudio = 1;
 const uint8_t kSystemAudio = 2;
 
@@ -119,7 +118,7 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const DisplayPlan& dis
             return true;
         }
         if (field.type == pb::kVarint && (field.number == kDensityField || field.number == kRealDensityField)) {
-            pb::appendUint(to, field.number, kDensity);
+            pb::appendUint(to, field.number, display.density);  // 140, or 160 with the menu's box
             return true;
         }
         if (pb::isMessage(field, kUiConfigField)) {
@@ -245,7 +244,7 @@ bool tuneMainDisplay(std::vector<uint8_t>& sdr, const DisplayPlan& display) {
     if (ok && changed) {
         // The margins as sent (top, bottom, left, right): the left one is the MINI's surround.
         printf("[SDR] main VideoConfig: canvas %ux%u for a %ux%u panel, dpi=%u insets=(0,%u,%u,%u)\n",
-               display.canvasWidth, display.canvasHeight, display.width, display.height, kDensity,
+               display.canvasWidth, display.canvasHeight, display.width, display.height, display.density,
                display.bottomInset(), display.leftInset(), display.rightInset());
     }
     return ok && changed;
