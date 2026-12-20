@@ -50,6 +50,9 @@ struct DisplayPlan {
     // The phone's own display, the canvas less its margins: the area its touches are given in.
     uint32_t phoneWidth() const { return canvasWidth - leftInset() - rightInset(); }
     uint32_t phoneHeight() const { return canvasHeight - bottomInset(); }
+    // Pixel aspect ratio (width/height * 10000): 10000 for square pixels.
+    // The 6.5" 800x480 panel measured 145x80 mm lit: (145 / 80) / (800 / 480) = 1.0875.
+    uint32_t pixelAspectE4() const { return (width == 800 && height == 480) ? 10875 : 10000; }
     bool reference() const { return width == 1280 && height == 480; }
     // A panel size already run in a car: the reference one, 800x480 and 1440x540 (docs/COMPATIBILITY.md).
     bool triedInCar() const {
