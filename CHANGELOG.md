@@ -13,6 +13,100 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.1] - 2026-12-20 · PC
+
+Release candidate. For a driver: with the *Android Auto sound* box, the music plays on the phone's clock as BMW's
+CarPlay plays an iPhone's, so that a stall of the wireless link shorter than a second is not heard and a longer one cuts
+the music once instead of again and again; parked, a video's picture comes out with its sound. iDrive no longer goes on
+acting on its own screen under Android Auto when the phone comes after a drive that ended on Android Auto, and the
+steering wheel's voice key opens the phone's Assistant on iDrive software of 2018 too. Tested on PC. Test builds with
+most of it (1.1.1-alpha.2 to alpha.6) ran in the reference G20 (iDrive software 202111011321, wireless) on three
+evenings: each entry says what they showed. 1.1.1-alpha.1 to alpha.6 were car test builds, not published, and 1.1.1
+will not be released. Installs from a USB stick on a car that runs 0.13.0-rc.10 or later.
+
+### Added
+
+- *Android Auto sound*: the phone's music is played on its own clock, as BMW's CarPlay plays an iPhone's. The phone
+  stamps each music message; each one is now heard a second after the quickest way it could have come through the link,
+  silence fills the sound the phone lost, and the playing rate follows the phone's clock within 0.5 %, which is not
+  heard. A stall of the wireless link shorter than a second is not heard. Sound that comes later than that is kept and
+  heard late, and the second grows by it, up to 2 s, as CarPlay's buffer does: the same stall does not cut the music
+  twice; 30 s later it comes back to a second, a millisecond each second. A pause, a skip or a new track is heard a
+  second later (half a second in 1.1.0). Parked (in P, or the parking brake on), while the phone's picture weighs what a
+  video does, each picture waits until its sound is heard, so that lips and voice come out together; touches on the
+  picture then act a second later. In drive, a map in motion weighs as much and is never held. The service log's
+  `[Session]` line gives the clock's figures ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). A
+  test build (1.1.1-alpha.6) ran in a G20 for an evening: the phone stamped its sound and its picture on one clock (22
+  to 24 ms apart), the music kept to its time with the phone's clock drifting 50 to 90 ppm, and it cut 8 times in 27
+  minutes (16 times in 21 minutes with 1.1.0); that build dropped the late sound instead of keeping it, and held the
+  picture in drive too: those two are tested on PC only ([#421](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/421)).
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): ten cars reported since 1.0.0, and an X1 F48 LCI of 2020 with a
+  1440x540 screen over the cable, Google Maps' arrows on its head-up display
+  ([#407](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/407),
+  [#417](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/417),
+  [#424](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/424)).
+
+### Changed
+
+- *Android Auto sound*: the thread that writes the music to the car runs at a real-time priority (SCHED_RR 50, below
+  the car's own sound threads). The car's output holds only 46 ms: at a normal priority that thread came 30 ms late or
+  more 47 times in two evenings in a G20, each a possible cut, and never at that priority. If the system refuses it, the
+  music is written as before. Tried in a G20 with test builds (1.1.1-alpha.3 to alpha.6)
+  ([#420](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/420)).
+- Wireless: the phone may send 3 pictures ahead of the car's acks instead of 10, so that fewer of them wait in front of
+  its music when its radio slows; in a G20 the music had come 0.3 to 1.8 s late behind them 25 times in 16 minutes of
+  video. Ran in a G20 with test builds (1.1.1-alpha.5 and alpha.6), not measured on its own
+  ([#422](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/422)).
+- Service log, with *Keep logs*: one picture line in 3000 and one music line in 900, and past the first 40, one line in
+  40 of the phone's serial links that close and open again every 12 s; the kept log is 2 MB a file where the data
+  partition has 32 MB free (512 KB otherwise). An evening's drive now fits. Tried in a G20 with test builds
+  ([#423](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/423)).
+
+### Fixed
+
+- At the phone's arrival after a drive that ended with Android Auto on screen, iDrive sometimes performed none of the
+  app's requests: Android Auto came up without its hold, and the controller also acted on iDrive's screen underneath (a
+  track changed in Waze, a list moved under the map). The cause, measured in a G20: at the end of its start-up iDrive
+  restores its record of the last app used and of the pages the driver left, and while that record holds pages of the
+  last drive, every page the app asks for is hung under them and never opens. The app now asks, at the third refused
+  request, then one in five, then one in thirty past the first minute, for iDrive's main menu (its Media/Radio list
+  when the main menu already shows), and for its own menu again at the next request. In the G20, with test builds
+  (1.1.1-alpha.3 to alpha.6), the app's menu opened at the next request 3 times out of 3. The cause given in 1.1.0
+  (iDrive's "source not available" window) was wrong: the logs never showed that window. While iDrive shows its Check
+  Control message page, it performs nothing of an app's
+  ([roadmap](ROADMAP.md#known-limits), [#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393),
+  [#419](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/419)).
+- The steering wheel's voice key froze iDrive on software 201811150004 in 1.0.0 (an F22), and 1.1.0 left it to iDrive
+  on that software and older ones. The cause is found, from that software's own libraries: the app took iDrive's voice
+  command listener at the place in memory where software 202111011321 keeps it, and 201811150004 keeps it elsewhere.
+  The app now asks iDrive where it is and checks what it gets: the key opens the phone's Assistant on that software
+  too, and stays iDrive's if anything does not match. Thanks to berseker for the libraries and to Bastjen for the
+  reports. Tested on PC only: not tried on a car of 2018 yet
+  ([maintenance](docs/MAINTENANCE.md#the-steering-wheels-voice-key-the-phones-assistant),
+  [#418](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/418)).
+- *Android Auto sound*: at the start, the music could play and stop a second later: iDrive brought back its last
+  source (Bluetooth audio) by itself, and the service took it for the driver's choice. A source that comes in the
+  music's place within 30 s of the session's start, without the driver touching anything iDrive takes, now counts as
+  iDrive's own doing, once a session, and the music asks for its route again. Diagnosis by xexu059. Tested on PC only
+  ([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393),
+  [#411](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/411)).
+- The Assistant could miss the driver's reply to a message: the phone asked for the microphone while the car still
+  played the question, the car's capture answered busy, and the microphone was left alone until the phone's next
+  request (18 s on a G20). A busy capture is now opened again every 100 ms while the phone wants the microphone, 10 s
+  at most. Idea from xexu059. Tested on PC only
+  ([#415](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/415),
+  [#425](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/425)).
+- Arrows on an Ethernet cluster: a cluster that takes the first part of a route start and refuses the rest (an X3 G01,
+  and perhaps a G20 on iDrive software 202402191339) turned the arrows off until the next session. When the refusal
+  comes after the next maneuver's part, the service now sends that part alone for the rest of the session, as the
+  setting file removed in 1.0.0 did; a cluster that takes the whole route gets the same requests as before. Ideas from
+  xexu059 and wowDaiver. Tested on PC only
+  ([#415](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/415),
+  [#426](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/426)).
+- USB: a phone that answered the accessory version request late or short was left alone until it was plugged in
+  again; that request is now tried again, three times at most. By mbalous. Tested on PC only
+  ([#351](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/351)).
+
 ## [1.1.0] - 2026-12-17 · PC
 
 Stable version, published without a release candidate. For a driver: Android Auto comes back sooner after park assist
@@ -1128,7 +1222,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.1...HEAD
+[1.2.0-rc.1]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.1
 [1.1.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.0.0
 [0.13.0-rc.23]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.23
