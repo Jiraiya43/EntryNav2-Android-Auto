@@ -269,11 +269,13 @@ During a session the sound never ends or delays Android Auto:
   second. A phone whose music is not stamped is played as it comes, after a second gathered. How many cuts, with
   *Keep logs*, ends the `[Session]` line, with the clock's figures (below).
 - While the phone's picture weighs what a video does (150 kB a second or more for 3 s: a map or a list weighs a few
-  tens, `platform/picture_load.hpp`) and the car stands still (in park, or the parking brake on), each picture waits
+  tens, `platform/picture_load.hpp`) and the car stands still (in park, the parking brake on, or its wheels at 0 at a
+  red light in a car with BMW's GPS; what the picture weighs is counted again at each stop), each picture waits
   until the sound read with it is heard (`platform/picture_delay.hpp`): the phone stamps its picture and its music on
   one clock (measured on a G20: 22 to 24 ms apart, steady), so a video's lips and sound come out together. Touches on
   the picture then act a second later. A map in motion weighs as much as a video: in drive, pictures are never held.
-  `[Session]` says `a video: N frame(s) held, N ms at most, on the music's clock`, or `a video (the car not parked)`.
+  `[Session]` says `a video: N frame(s) held, N ms at most, on the music's clock`, or `a video (the car not standing
+  still)`.
 - A route refused or not answered (15 s for the music, 4 s for a prompt or the Assistant's voice, whose `0x319` only
   falls back to `0x31A` as said above; each `ProcessingAck` gives the car that time
   again, 30 s at most; a request `vmostd` keeps refusing counts from its first try), or an output that does not open
@@ -782,7 +784,7 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `silence N ms (N)`, `dropped N ms (N)` | Silence put in where the phone's sound was missing (the start of the music, sound the phone lost), and sound dropped to stay on time (as a rule the start's silence, when the phone reads a burst at once) |
 | `moved N`, `jumps N`, `starts N`, `exact N` | Places moved to the phone's stamps, pauses or losses longer than half a second, the phone's clock started over, errors put right exactly once they stayed |
 | `picture N kB/s` | What the phone's picture weighed over the last second |
-| `a video: N frame(s) held, N ms at most, on the music's clock` | The picture weighed a video and the car stood still: its frames waited for their sound (`(the car not parked)`: shown as they came) |
+| `a video: N frame(s) held, N ms at most, on the music's clock` | The picture weighed a video and the car stood still: its frames waited for their sound (`(the car not standing still)`: shown as they came) |
 | `floors N ms apart` | How far apart the phone's picture and music stamps are: a few tens of ms means one clock |
 
 ### The phone's music jumping after a key

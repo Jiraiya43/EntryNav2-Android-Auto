@@ -86,17 +86,51 @@ void checkEdges() {
     CHECK(!r.load.video());
 }
 
+// The car stops or moves off (restart()): a map that weighed a video in drive is none at a standstill, however long;
+// a clip at a red light is one after 3 whole seconds there, with no new wait for a session's first seconds; moving
+// off ends it at once.
+void checkStops() {
+    Phone p;
+    p.run(16000, 0);       // the session's first seconds are over
+    p.run(30000, 400000);  // a map in drive weighs a video
+    CHECK(p.load.video());
+    p.load.restart(p.now);  // the car stops
+    CHECK(!p.load.video());
+    p.run(20000, 20000);  // the map stands still
+    CHECK(!p.load.video());
+    p.load.restart(p.now);  // moves off, then a red light where a clip plays
+    p.run(5000, 400000);
+    p.load.restart(p.now);
+    p.run(2900, 400000);
+    CHECK(!p.load.video());
+    p.run(1200, 400000);
+    CHECK(p.load.video());
+    p.load.restart(p.now);  // the light turns green
+    CHECK(!p.load.video());
+    // What came in the second the car stopped is not counted for the stop.
+    Phone q;
+    q.run(16000, 0);
+    q.run(2500, 400000);
+    q.load.restart(q.now);
+    q.run(2900, 400000);
+    CHECK(!q.load.video());
+    q.run(200, 400000);
+    CHECK(q.load.video());
+}
+
 }  // namespace
 
 int main() {
     checkMapAndVideo();
     checkEdges();
+    checkStops();
     if (g_failed) {
         printf("FAIL picture load: %d checks failed\n", g_failed);
         return 1;
     }
     puts(
         "PASS picture load: a map, a map scrolled by hand, a video after 3 s, its calm scenes, the phone's "
-        "screens after 10 s, a session's first 15 s, the limits, a caller that stops, a new session");
+        "screens after 10 s, a session's first 15 s, the limits, a caller that stops, a new session, the car's stops "
+        "and starts");
     return 0;
 }

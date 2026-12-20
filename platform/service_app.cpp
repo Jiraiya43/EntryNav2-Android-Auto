@@ -241,7 +241,9 @@ void ServiceApp::shownFrame(const uint8_t* data, size_t len, uint64_t pts, void*
 
 bool ServiceApp::carStill() const {
     const aa::CarReadings r = vehicle.readings();
-    return (r.hasGear && r.gear == aa::kGearPark) || (r.hasParkingBrake && r.parkingBrake);
+    const WheelSpeed wheel = vehicle.wheelSpeed();  // the last one, however old: the car sends it when it changes
+    return (r.hasGear && r.gear == aa::kGearPark) || (r.hasParkingBrake && r.parkingBrake) ||
+           (wheel.valid() && wheel.raw == 0);
 }
 
 void ServiceApp::codec(const uint8_t* data, size_t len, void* user) {

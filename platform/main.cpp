@@ -551,7 +551,8 @@ int main(int argc, char** argv) {
     bool failed = false;
     const uint32_t startedMs = evo::monoMs();
     bool paceRunning = false;  // logs kept: the phone's longest silence and the frame gaps, every 10 s of a session
-    evo::PictureLoad picture;  // a video on the phone's picture, whose frames wait for their sound while parked
+    evo::PictureLoad picture;  // a video on the phone's picture, whose frames wait for their sound at a standstill
+    bool stillSeen = false;    // the car standing still, as the last turn saw it
     uint32_t paceMs = 0;
     evo::AdvertisementSchedule advertisement(service ? 60000 : 0);
     while (!quit) {
@@ -588,15 +589,23 @@ int main(int argc, char** argv) {
         }
         app.wifiLink.turn(evo::monoMs(), turn.active);
         if (phoneAudio) {
-            // A video's frames come out with their sound, on the phone's clock, while the car stands still
-            // (platform/music_clock.hpp, platform/picture_delay.hpp); a map in motion weighs as much, and is shown as
-            // it comes.
+            // A video's frames come out with their sound, on the phone's clock, while the car stands still: in park,
+            // the parking brake on, or its wheels at 0 at a red light (platform/music_clock.hpp,
+            // platform/picture_delay.hpp). A map in motion weighs as much, and is shown as it comes. What the picture
+            // weighs is counted again when the car stops and when it moves off: a map that scrolled is no video once
+            // the car stands still, where it hardly weighs, and a video watched at a red light is one after 3 s.
             if (!turn.active) {
                 app.pictureWaits = false;
                 picture.reset();
             } else {
-                picture.add(evo::monoMs(), app.videoBytes.load());
-                app.pictureWaits = picture.video() && app.carStill();  // each turn: the gear and the brake change too
+                const uint32_t nowMs = evo::monoMs();
+                const bool still = app.carStill();  // each turn: the gear, the brake and the wheels change
+                if (still != stillSeen) {
+                    stillSeen = still;
+                    picture.restart(nowMs);
+                }
+                picture.add(nowMs, app.videoBytes.load());
+                app.pictureWaits = picture.video() && still;
             }
         }
         if (logsKept) {
@@ -642,7 +651,8 @@ int main(int argc, char** argv) {
                     char late[112] = "";
                     if (picture.video() || held) {
                         snprintf(late, sizeof(late), ", a video%s: %u frame(s) held, %u ms at most%s",
-                                 app.pictureWaits.load() || held ? "" : " (the car not parked)", held, longestMs,
+                                 app.pictureWaits.load() || held ? "" : " (the car not standing still)", held,
+                                 longestMs,
                                  c.pictures == 1   ? ", on the music's clock"
                                  : c.pictures == 2 ? ", on their own"
                                                    : "");

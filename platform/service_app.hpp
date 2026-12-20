@@ -162,8 +162,9 @@ public:
     PictureDelay pictureDelay;
     std::atomic<bool> pictureWaits;
     std::atomic<bool> decoderStalled;
-    // In park, or the parking brake on, as the car's last statuses say (CarVehicle): where a video may be watched. Any
-    // thread.
+    // In park, the parking brake on, or the wheels at 0 (a red light in drive), as the car's last statuses say
+    // (CarVehicle): where a video may be watched. The wheel speed is read only in a car with BMW's GPS (main.cpp:
+    // readWheelSpeed); without it, park or the brake. Any thread.
     bool carStill() const;
     bool wppReply, wppAccepted;
     bool projectionOverUsb;  // the last session came over USB (its loss is not the wireless loop's business)

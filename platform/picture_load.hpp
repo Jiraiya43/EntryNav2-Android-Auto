@@ -11,7 +11,9 @@
 // kOnS seconds at kVideoBytes or more is a video; every one of the last kOffS seconds under kStillBytes is the
 // phone's screens again. A map scrolled by hand weighs like a video for a second or two: kOnS is longer. A session
 // opens with a few heavy seconds of its own (its first pictures, its screens sliding in): nothing is called a video in
-// its first kSettleS seconds.
+// its first kSettleS seconds. A map in motion weighs what a video does, and standing still it hardly weighs: the
+// caller restarts the count when the car stops and when it moves off (restart()), so that a map that scrolled is not
+// taken for a video once the car stands still.
 //
 // Pure: the bytes are the caller's count, the clock too.
 #ifndef ENTRY_AAD_PLATFORM_PICTURE_LOAD_HPP
@@ -34,6 +36,20 @@ public:
         started_ = video_ = false;
         filled_ = age_ = 0;
         since_ = total_ = sum_ = lastSecond_ = 0;
+        for (unsigned i = 0; i < kOffS; ++i) {
+            seconds_[i] = 0;
+        }
+    }
+
+    // The car stopped or moved off: what the picture weighed before counts no longer, and it is the phone's screens
+    // until kOnS whole seconds weigh a video again. The session's first seconds are not waited for a second time.
+    void restart(uint32_t nowMs) {
+        video_ = false;
+        filled_ = 0;
+        sum_ = 0;
+        if (started_) {
+            since_ = nowMs;
+        }
         for (unsigned i = 0; i < kOffS; ++i) {
             seconds_[i] = 0;
         }
