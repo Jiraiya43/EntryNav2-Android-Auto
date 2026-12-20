@@ -1519,6 +1519,21 @@ void checkLines(const char* logPath) {
 
 }  // namespace
 
+// A file holds a line that contains text (the log written so far, stdout flushed first).
+static bool fileHas(const char* path, const char* text) {
+    FILE* f = fopen(path, "r");
+    if (!f) {
+        return false;
+    }
+    char line[512];
+    bool found = false;
+    while (!found && fgets(line, sizeof(line), f)) {
+        found = strstr(line, text) != nullptr;
+    }
+    fclose(f);
+    return found;
+}
+
 // The steps logged in the maintenance profile, for a grant and its giving back; without it, not one line.
 void checkDetails() {
     for (int on = 0; on < 2; ++on) {
@@ -1534,7 +1549,18 @@ void checkDetails() {
             car.keepLogs(on != 0);
             musicHeld(car, port);
             CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
-            tick(car, port);
+            // The output's thread marks itself open a moment after the library opened it, and its line is written
+            // at the first tick that sees it: ticked until then. A single tick came too early on a loaded machine
+            // (GitHub's CI of e66603c), and neither the opening nor the closing was logged.
+            if (on) {
+                CHECK(within(2000, [&] {
+                    tick(car, port);
+                    fflush(stdout);
+                    return fileHas(path, "music output entertainment opened");
+                }));
+            } else {
+                tick(car, port);
+            }
             car.sessionEnded();
             CHECK(within(1000, [&] {
                 tick(car, port);
