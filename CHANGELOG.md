@@ -13,6 +13,18 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.4] - 2026-12-20 · PC
+
+Release candidate. For a driver: on the 6.5" screens, round icons are round again. Tested on PC; the change was tried on
+an F20 with a 6.5" screen by its author. Installs from a USB stick on a car that runs 0.13.0-rc.10 or later.
+
+### Fixed
+
+- Round icons drawn wider than tall on the 6.5" 800x480 screens, whose pixels are not square: the lit area, measured at
+  145 x 80 mm, makes each pixel 1.0875 times wider than tall, and the phone is now told so for those screens. Every
+  other screen is unchanged. Contributed by oguzkarcan and tried on his F20 (6.5", no touch)
+  ([#409](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/409)).
+
 ## [1.2.0-rc.3] - 2026-12-20 · PC
 
 Release candidate. For a driver: a box of the menu makes Android Auto's text and icons larger on the small screens, and
@@ -1263,7 +1275,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.3...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.4...HEAD
+[1.2.0-rc.4]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.4
 [1.2.0-rc.3]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.3
 [1.2.0-rc.2]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.2
 [1.1.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.1.0
