@@ -4,8 +4,8 @@
 // it, taken only with CHmiMFLControllerEvent's own vtable and the voice key, whatever its id in the group; one
 // Assistant per short press that is the app's, never for a long one; iDrive's voice dialog listener found in a
 // dispatcher laid out as iDrive's (a std::map of std::lists), set aside with Android Auto on screen and given back
-// off screen, never registered twice, never touched when not listed; the hook registered and given back as the skip
-// hook's.
+// off screen, never registered twice, never touched when not listed; the dispatcher taken only with CHmiDispatcher's
+// own vtable; the hook registered and given back as the skip hook's.
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -255,15 +255,22 @@ void dialog() {
     CHECK(strstr(A::dialogAtPressName(A::kDialogSetAside), "set aside") && !strcmp(A::dialogAtPressName(9), "?"));
 }
 
-// Set aside only on iDrive software later than the one that froze.
-void software() {
-    CHECK(A::dialogAsideAllowed("202111011321\n") && A::dialogAsideAllowed("202402191339"));
-    CHECK(A::dialogAsideAllowed("201811150005\n") && A::dialogAsideAllowed("201907031456 extra\n"));
-    CHECK(!A::dialogAsideAllowed("201811150004\n"));                                            // the F22 that froze
-    CHECK(!A::dialogAsideAllowed("201708081739\n") && !A::dialogAsideAllowed("201802230007"));  // older
-    CHECK(!A::dialogAsideAllowed(nullptr) && !A::dialogAsideAllowed("") && !A::dialogAsideAllowed("\n202111011321"));
-    CHECK(!A::dialogAsideAllowed("2021110113210") && !A::dialogAsideAllowed("20211101132"));  // not twelve digits
-    CHECK(!A::dialogAsideAllowed("20211101132x") && !A::dialogAsideAllowed("EntryEvo_ID5_2111"));
+// The dispatcher taken only with CHmiDispatcher's own vptr, its vtable's address point (past the offset to top and the
+// type info); another class, or memory that is no dispatcher, never.
+void* g_dispatcherVtable[4];
+void dispatcherClass() {
+    const void* const vptr = &g_dispatcherVtable[2];
+    Dispatcher d;
+    d.vptr = &g_dispatcherVtable[2];
+    CHECK(A::isDispatcher(&d, vptr));
+    d.vptr = &g_dispatcherVtable[0];  // its vtable, but not its address point
+    CHECK(!A::isDispatcher(&d, vptr));
+    d.vptr = &g_otherVtable[2];  // another class
+    CHECK(!A::isDispatcher(&d, vptr));
+    d.vptr = nullptr;
+    CHECK(!A::isDispatcher(&d, vptr));
+    d.vptr = &g_dispatcherVtable[2];
+    CHECK(!A::isDispatcher(nullptr, vptr) && !A::isDispatcher(&d, nullptr));
 }
 
 // The hook with the voice key's decode, the dialog set aside at the press: registered on the group like the skip
@@ -330,12 +337,12 @@ int main() {
     presses();
     lookup();
     dialog();
-    software();
+    dispatcherClass();
     hook();
     puts(
         "PASS voice key: the steering wheel's voice key read where iDrive writes it, with its event class's own vtable "
         "and any id of the group; the Assistant at a short press with Android Auto on screen, iDrive's voice dialog "
-        "set aside then and given back off screen, found in a dispatcher laid out as iDrive's, never registered twice; "
-        "a long press iDrive's");
+        "set aside then and given back off screen, found in a dispatcher laid out as iDrive's and taken only with its "
+        "class's own vtable, never registered twice; a long press iDrive's");
     return 0;
 }

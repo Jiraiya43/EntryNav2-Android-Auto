@@ -404,16 +404,19 @@ app's listener: iDrive's dispatcher holds its lock there, and defers a removal t
 checks that the dispatcher lists that listener, and leaves the key to iDrive when it does not. No iDrive code is changed
 and nothing is sent on the car's network. The long press stays iDrive's.
 
-Only on iDrive software later than `201811150004` (first line of `/etc/version`). On that software an F22's iDrive
-froze at the press of the voice key with Android Auto on screen, and had to be restarted by hand. There, on older
-software and when the version cannot be read, the app only hears the key: it stays iDrive's, as before 1.0.0, and
-`app.log` says so once per load (`iDrive's voice dialog not set aside on iDrive software …`).
+The app asks iDrive for that dispatcher (`CHmiProcUnit::getDispatcher`), and uses it only if it carries the vtable of
+iDrive's `CHmiDispatcher`. Its place in the proc unit depends on the iDrive software: `+0xCC` on `202111011321`,
+`+0x1AC` on `201811150004`. 1.0.0 read it at `+0xCC` on every software: on an F22 with `201811150004` that was other
+memory, and iDrive froze at the press of the voice key with Android Auto on screen and had to be restarted by hand.
+1.1.0 then left the key to iDrive on that software and older ones. Asking iDrive for the dispatcher has not been tried
+in a car with that software yet.
 
 What it logs:
 
 - `app.log`, once per load: `steering wheel voice key: registered, CHmiMFLControllerEvent group 0x…`, or `not
-  registered` and why. Then `iDrive's voice dialog listener 0x…, its singleton 0x… (for now), …`, or `not
-  found` and why (the key then stays iDrive's).
+  registered` and why. Then `iDrive's voice dialog listener 0x…, its singleton 0x… (for now), its dispatcher at proc
+  unit +0x…, …`, or `not found` and what was missing among its singleton, its function and its dispatcher (the key
+  then stays iDrive's).
 - `app.log`, the first 30 events of the voice key: `steering wheel voice key: pressed`, `held`, `released after a long
   press` or `released`. A press says what became of iDrive's voice command: `Android Auto on screen: iDrive's voice
   dialog set aside, …`, `Android Auto on screen: a short press asks for the Assistant`, `Android Auto off screen:

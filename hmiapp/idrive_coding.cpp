@@ -319,7 +319,11 @@ namespace {
 // hold at slots 9 and 10, and the events' groups (HmiMain3D, 2 bytes each, set by its start-up code); for the steering
 // wheel's keys, CHmiMFLControllerEvent's vtable too, whose address point (past the offset to top and the type info)
 // every such event carries; and iDrive's voice dialog listener of those keys: its singleton's pointer and its function
-// (with the Thumb bit, as CDevControllerInteraction::init registers it).
+// (with the Thumb bit, as CDevControllerInteraction::init registers it); the dispatcher that lists it, which
+// CHmiProcUnit::getDispatcher() returns (the proc unit in r0; an inline function: HmiMain3D's copy is found first, the
+// same code as libhmicom's); and CHmiDispatcher's vtable, defined by libhmicom only, whose address point
+// CHmiDispatcher's constructor stores in every dispatcher (the vtable's address read from libhmicom's global offset
+// table, which the loader fills with the address dlsym gives).
 const char kGetHmiProcUnit[] = "_Z14getHmiProcUnitv";
 const char kDoRegisterEvent[] = "_ZN12CHmiProcUnit15doRegisterEventEPvM15CDelegateTargetFvPK9CHmiEventEtt";
 const char kDoUnregisterEvent[] = "_ZN12CHmiProcUnit17doUnregisterEventEPvM15CDelegateTargetFvPK9CHmiEventEtt";
@@ -328,9 +332,12 @@ const char kMflEventGroup[] = "_ZN22CHmiMFLControllerEvent10EVENTGROUPE";
 const char kMflEventVtable[] = "_ZTV22CHmiMFLControllerEvent";
 const char kDialogKeysInstance[] = "_ZN16TDeviceSingletonIN6Speech25CDevControllerInteractionEE11s_pInstanceE";
 const char kDialogKeysListener[] = "_ZN6Speech25CDevControllerInteraction20onMFLControllerEventEPK9CHmiEvent";
+const char kGetDispatcher[] = "_ZN12CHmiProcUnit13getDispatcherEv";
+const char kDispatcherVtable[] = "_ZTV14CHmiDispatcher";
 const unsigned kDoRegisterSlot = 9;
 const unsigned kDoUnregisterSlot = 10;
 typedef void* (*GetProcUnitFn)();
+typedef void* (*GetDispatcherFn)(void* procUnit);
 SkipHook g_skipHook;
 SkipHook g_voiceKeyHook;
 DialogKeyListener g_dialogKeys;  // iDrive's thread only, once armed
@@ -409,34 +416,32 @@ bool armVoiceKeyHook(SkipCallback callback) {
                  &voiceKeyEvent, &access)) {
         return false;
     }
-    char version[32] = "";
-    if (readRegularTextFile("/etc/version", version, sizeof(version)) <= 0) {
-        version[0] = '\0';
-    }
-    if (!dialogAsideAllowed(version)) {
-        version[strcspn(version, " \t\r\n")] = '\0';
-        alog(
-            "steering wheel voice key: iDrive's voice dialog not set aside on iDrive software %s (iDrive froze on "
-            "%s): the key stays iDrive's",
-            version[0] ? version : "unknown", kDialogAsideFroze);
-        return true;
-    }
-    // Its proc unit is a CHmiProcUnit (armHook checked its vtable): its dispatcher where that class's code has it.
+    // Its proc unit is a CHmiProcUnit (armHook checked its vtable): its dispatcher as that class's own function gives
+    // it, wherever this software has it, and taken only if it is a CHmiDispatcher.
     void* const* const instance = static_cast<void* const*>(dlsym(RTLD_DEFAULT, kDialogKeysInstance));
     void* const listener = dlsym(RTLD_DEFAULT, kDialogKeysListener);
-    if (!g_dialogKeys.set(access.unit, access.reg, access.unreg,
-                          static_cast<const char*>(access.unit) + kProcUnitDispatcherOffset, access.group, instance,
-                          reinterpret_cast<uintptr_t>(listener))) {
+    GetDispatcherFn getDispatcher = reinterpret_cast<GetDispatcherFn>(dlsym(RTLD_DEFAULT, kGetDispatcher));
+    const char* const dispatcherVtable = static_cast<const char*>(dlsym(RTLD_DEFAULT, kDispatcherVtable));
+    void* const dispatcher = getDispatcher ? getDispatcher(access.unit) : nullptr;
+    const bool dispatcherChecked = dispatcherVtable && isDispatcher(dispatcher, dispatcherVtable + 2 * sizeof(void*));
+    if (!g_dialogKeys.set(access.unit, access.reg, access.unreg, dispatcherChecked ? dispatcher : nullptr, access.group,
+                          instance, reinterpret_cast<uintptr_t>(listener))) {
         alog(
-            "steering wheel voice key: iDrive's voice dialog listener not found (%s, %s): the key "
+            "steering wheel voice key: iDrive's voice dialog listener not found (%s, %s, %s): the key "
             "stays iDrive's",
-            instance ? "singleton" : "no singleton", listener ? "function" : "no function");
+            instance ? "singleton" : "no singleton", listener ? "function" : "no function",
+            !getDispatcher       ? "no getDispatcher"
+            : !dispatcher        ? "no dispatcher"
+            : !dispatcherVtable  ? "no CHmiDispatcher vtable"
+            : !dispatcherChecked ? "dispatcher of another class"
+                                 : "dispatcher");
         return true;
     }
     alog(
-        "steering wheel voice key: iDrive's voice dialog listener %p, its singleton %p (for now), set "
-        "aside at a press with Android Auto on screen",
-        listener, *instance);
+        "steering wheel voice key: iDrive's voice dialog listener %p, its singleton %p (for now), its dispatcher at "
+        "proc unit +0x%lx, set aside at a press with Android Auto on screen",
+        listener, *instance,
+        static_cast<unsigned long>(static_cast<const char*>(dispatcher) - static_cast<const char*>(access.unit)));
     return true;
 }
 

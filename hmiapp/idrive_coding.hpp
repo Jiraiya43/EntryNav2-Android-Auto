@@ -63,7 +63,8 @@ void disarmSkipHook();
 // The steering wheel's voice key (voice_key.hpp): a listener of
 // CHmiMFLControllerEvent added and taken off the same way, the events taken only with that class's own vtable. The
 // callback runs on iDrive's thread with each event of the voice key (VoiceKeyEvent). iDrive's voice dialog listener
-// (Speech::CDevControllerInteraction's) is looked up then too: one line logged, found or not.
+// (Speech::CDevControllerInteraction's) and the proc unit's dispatcher (CHmiProcUnit::getDispatcher) are looked up
+// then too: one line logged, found or not.
 bool armVoiceKeyHook(SkipCallback callback);
 // From that callback only, at a press of the voice key (kVoiceDown): iDrive's voice dialog set aside or given back
 // (DialogKeyListener::onPress), one of DialogAtPress.

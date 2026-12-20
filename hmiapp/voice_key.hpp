@@ -16,17 +16,19 @@
 //     Ignoring because of long press!"). The long press is BMW's own other use: CDevA4AVoiceSession starts the
 //     phone's voice recognition over Bluetooth.
 //   - BMW's CarPlay takes the short press itself, its screen in front, and starts Siri.
-//   - The dispatcher (CHmiDispatcher, at +0xCC in CHmiProcUnit) runs each listener under the proc unit's mutex, the
-//     one registration and removal take too, and that mutex is recursive (COSMutex: PTHREAD_MUTEX_RECURSIVE). A
-//     listener taken off while an event of its key is being dispatched is skipped for the rest of it and removed once
-//     it is over (_removeListener_nolock, _delegateEvent, _dispatch); one added then is appended, and called.
+//   - The dispatcher (CHmiDispatcher, a member of CHmiProcUnit, which CHmiProcUnit::getDispatcher() returns) runs
+//     each listener under the proc unit's mutex, the one registration and removal take too, and that mutex is
+//     recursive (COSMutex: PTHREAD_MUTEX_RECURSIVE). A listener taken off while an event of its key is being
+//     dispatched is skipped for the rest of it and removed once it is over (_removeListener_nolock, _delegateEvent,
+//     _dispatch); one added then is appended, and called. libhmicom of software 201811150004 has the same code, the
+//     dispatcher at another place in the proc unit (below).
 // So, with Android Auto on screen, the app takes iDrive's dialog listener off its proc unit's dispatcher at the voice
 // key's press, which that listener ignores: the release that would start the dialog never reaches it, and a short
 // release asks the service for the Assistant (the phone's key 84, SEARCH, which the description already declares).
 // The listener is given back at the first press with Android Auto off screen, before the release it acts on: the voice
 // key is then iDrive's again. Only a listener the dispatcher lists, read under that mutex from inside the app's own
 // listener, is taken off; one not found leaves the key to iDrive. The long press stays iDrive's. The event is taken for
-// one of these only with CHmiMFLControllerEvent's own vtable.
+// one of these only with CHmiMFLControllerEvent's own vtable, the dispatcher only with CHmiDispatcher's.
 #ifndef ENTRY_AAD_HMIAPP_VOICE_KEY_HPP
 #define ENTRY_AAD_HMIAPP_VOICE_KEY_HPP
 
@@ -123,33 +125,24 @@ private:
 
 // ---- iDrive's voice dialog listener, set aside while Android Auto is on screen --------------------------------------
 
-// The newest iDrive software (first word of /etc/version, a date and time in twelve digits) on which taking the
-// listener off froze iDrive: an F22 on 201811150004, at the press of the voice key with Android Auto on screen, twice,
-// iDrive restarted by hand each time. The removal returns on 202111011321 (a G20, pressed for days). Why is not
-// known: that iDrive's own code may not let a listener go from inside the dispatch of its event.
-const char kDialogAsideFroze[] = "201811150004";
-
-// Whether iDrive's voice dialog may be set aside on that iDrive software: one later than the software that froze.
-// On that one, on an older one and on a version that does not read as twelve digits, the key stays iDrive's: the app
-// hears it and calls nothing of iDrive's dispatcher.
-inline bool dialogAsideAllowed(const char* version) {
-    if (!version) {
-        return false;
-    }
-    const size_t digits = strspn(version, "0123456789");
-    if (digits != sizeof(kDialogAsideFroze) - 1 || strcspn(version, " \t\r\n") != digits) {
-        return false;
-    }
-    return strncmp(version, kDialogAsideFroze, digits) > 0;
-}
-
-const size_t kProcUnitDispatcherOffset = 0xcc;  // CHmiProcUnit: its CHmiDispatcher (dispatch, doRegisterEvent)
-
 template <typename T>
 inline T loadAt(const void* base, size_t offset) {
     T value;
     memcpy(&value, static_cast<const char*>(base) + offset, sizeof(value));
     return value;
+}
+
+// Whether that object is a CHmiDispatcher: its first word is vptr, the address point of CHmiDispatcher's vtable (past
+// the offset to top and the type info), which CHmiDispatcher's constructor stores there. Read only; either null: no.
+//
+// The app takes the dispatcher CHmiProcUnit::getDispatcher() returns (idrive_coding.cpp), and only with that vptr.
+// Where the proc unit holds it depends on the iDrive software: +0xCC on 202111011321, +0x1AC on 201811150004
+// (getDispatcher, doRegisterEvent and doUnregisterEvent of each libhmicom). 1.0.0 read it at +0xCC on every software:
+// on 201811150004 that is other memory, walked as a dispatcher at the press of the voice key with Android Auto on
+// screen, and iDrive froze there (an F22, twice, restarted by hand); 1.1.0 then left the key to iDrive on that
+// software.
+inline bool isDispatcher(const void* object, const void* vptr) {
+    return object && vptr && loadAt<const void*>(object, 0) == vptr;
 }
 
 // Whether that CHmiDispatcher lists that listener for that dispatch key (adjustment 0). Read only, bounded; from
