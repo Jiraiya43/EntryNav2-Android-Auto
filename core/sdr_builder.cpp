@@ -25,7 +25,8 @@ const uint32_t kVideoConfigField = 4;    // in a media sink
 const uint32_t kResolutionField = 1;     // in a video config: the canvas, 1 800x480, 2 1280x720, 3 1920x1080
 const uint32_t kWidthMarginField = 3;    // in a video config, with kHeightMarginField
 const uint32_t kHeightMarginField = 4;
-const uint32_t kDensityField = 5;  // in a video config, with kRealDensityField
+const uint32_t kDensityField = 5;      // in a video config, with kRealDensityField
+const uint32_t kPixelAspectField = 8;  // in a video config: pixel_aspect_ratio_e4 (10000 = 1:1)
 const uint32_t kRealDensityField = 9;
 const uint32_t kUiConfigField = 11;    // in a video config: the insets as its field 1, then theme and the like
 const uint32_t kInsetsField = 1;       // top, bottom, left, right
@@ -106,6 +107,9 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const DisplayPlan& dis
     Bytes ui;
     Bytes body;
     bool templateCanvas = true;
+    bool pixelAspectWritten = false;
+    const uint32_t pixelAspect = display.pixelAspectE4();
+    const bool customPixelAspect = pixelAspect != 10000;
     const bool ok = pb::rewriteMessage(config.data, config.size, body, [&](const pb::Field& field, Bytes& to) -> bool {
         if (field.type == pb::kVarint && field.number == kResolutionField) {
             templateCanvas = field.value == display.resolution;
@@ -121,6 +125,11 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const DisplayPlan& dis
             pb::appendUint(to, field.number, display.density);  // 140, or 160 with the menu's box
             return true;
         }
+        if (customPixelAspect && field.type == pb::kVarint && field.number == kPixelAspectField) {
+            pb::appendUint(to, field.number, pixelAspect);
+            pixelAspectWritten = true;
+            return true;
+        }
         if (pb::isMessage(field, kUiConfigField)) {
             ui.assign(field.data, field.data + field.size);  // rebuilt below
             return true;
@@ -129,6 +138,9 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const DisplayPlan& dis
     });
     if (!ok) {
         return false;
+    }
+    if (customPixelAspect && !pixelAspectWritten) {
+        pb::appendUint(body, kPixelAspectField, pixelAspect);
     }
     Bytes insets;
     pb::appendUint(insets, 1, 0);  // top
@@ -243,9 +255,9 @@ bool tuneMainDisplay(std::vector<uint8_t>& sdr, const DisplayPlan& display) {
         changed);
     if (ok && changed) {
         // The margins as sent (top, bottom, left, right): the left one is the MINI's surround.
-        printf("[SDR] main VideoConfig: canvas %ux%u for a %ux%u panel, dpi=%u insets=(0,%u,%u,%u)\n",
+        printf("[SDR] main VideoConfig: canvas %ux%u for a %ux%u panel, dpi=%u pixel_aspect=%u insets=(0,%u,%u,%u)\n",
                display.canvasWidth, display.canvasHeight, display.width, display.height, display.density,
-               display.bottomInset(), display.leftInset(), display.rightInset());
+               display.pixelAspectE4(), display.bottomInset(), display.leftInset(), display.rightInset());
     }
     return ok && changed;
 }

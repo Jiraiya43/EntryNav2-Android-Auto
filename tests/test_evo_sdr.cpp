@@ -158,7 +158,7 @@ static bool service(const std::vector<uint8_t>& sdr, uint64_t channel, std::vect
 // What a description tells the phone about the picture: canvas number, the two margins, the two densities, the
 // insets, the touchscreen's size.
 struct Shown {
-    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density, realDensity;
+    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density, realDensity, pixelAspect;
 };
 static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     std::vector<uint8_t> video, sink, config, ui, insets, input, source, touch;
@@ -170,6 +170,7 @@ static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     s.marginW = value(config, 3);
     s.marginH = value(config, 4);
     s.density = value(config, 5);
+    s.pixelAspect = value(config, 8);
     s.realDensity = value(config, 9);
     s.top = value(insets, 1);
     s.bottom = value(insets, 2);
@@ -394,11 +395,12 @@ int main() {
     CHECK(shown(unversioned, s) && s.resolution == 2 && s.marginW == 1280 && s.marginH == 480 && s.density == 140 &&
           s.top == 0 && s.bottom == 240 && s.left == 0 && s.right == 0 && s.touchW == 1280 && s.touchH == 720);
     // An 800x480 panel: the small canvas shown whole, no margin, no inset, a touchscreen of its size.
+    CHECK(same.pixelAspectE4() == 10000 && small.pixelAspectE4() == 10875 && wide.pixelAspectE4() == 10000);
     const std::vector<uint8_t> forSmall =
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, small);
     CHECK(shown(forSmall, s) && s.resolution == 1 && s.marginW == 0 && s.marginH == 0 && s.density == 140 &&
-          s.realDensity == 140 && s.top == 0 && s.bottom == 0 && s.left == 0 && s.right == 0 && s.touchW == 800 &&
-          s.touchH == 480);
+          s.realDensity == 140 && s.pixelAspect == 10875 && s.top == 0 && s.bottom == 0 && s.left == 0 &&
+          s.right == 0 && s.touchW == 800 && s.touchH == 480);
     // The menu's "Larger text and icons" box (#434): both densities told to the phone at 160, nothing else changed.
     aa::DisplayPlan larger = small;
     larger.density = aa::DisplayPlan::kLargerDensity;
