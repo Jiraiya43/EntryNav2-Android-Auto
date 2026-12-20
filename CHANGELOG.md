@@ -13,16 +13,20 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
-## [1.2.0-rc.1] - 2026-12-20 · PC
+## [1.2.0-rc.2] - 2026-12-20 · PC
 
 Release candidate. For a driver: with the *Android Auto sound* box, the music plays on the phone's clock as BMW's
 CarPlay plays an iPhone's, so that a stall of the wireless link shorter than a second is not heard and a longer one cuts
-the music once instead of again and again; parked, a video's picture comes out with its sound. iDrive no longer goes on
-acting on its own screen under Android Auto when the phone comes after a drive that ended on Android Auto, and the
-steering wheel's voice key opens the phone's Assistant on iDrive software of 2018 too. Tested on PC. Test builds with
-most of it (1.1.1-alpha.2 to alpha.6) ran in the reference G20 (iDrive software 202111011321, wireless) on three
-evenings: each entry says what they showed. 1.1.1-alpha.1 to alpha.6 were car test builds, not published, and 1.1.1
-will not be released. Installs from a USB stick on a car that runs 0.13.0-rc.10 or later.
+the music once instead of again and again; standing still, a video's picture comes out with its sound. iDrive no longer
+goes on acting on its own screen under Android Auto when the phone comes after a drive that ended on Android Auto, and
+the steering wheel's voice key opens the phone's Assistant on iDrive software of 2018 too. Tested on PC. 1.2.0-rc.1, all
+of it but one fix ([#428](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/428)), ran 53 minutes in the
+reference G20 (iDrive software 202111011321, wireless), mostly driving, with no session lost; test builds with most of
+it (1.1.1-alpha.2 to alpha.6) ran there on three evenings before: each entry says what they showed. 1.2.0-rc.1 and
+1.1.1-alpha.1 to alpha.6 were car test builds, not published, and 1.1.1 will not be released. Known limit: with the box,
+a video watched on the phone's own screen hears its sound a second late, as Android Auto tells the phone nothing of the
+car's delay (CarPlay tells the iPhone); with the box off, the sound goes through the car's Bluetooth
+([roadmap](ROADMAP.md#known-limits)). Installs from a USB stick on a car that runs 0.13.0-rc.10 or later.
 
 ### Added
 
@@ -32,14 +36,20 @@ will not be released. Installs from a USB stick on a car that runs 0.13.0-rc.10 
   heard. A stall of the wireless link shorter than a second is not heard. Sound that comes later than that is kept and
   heard late, and the second grows by it, up to 2 s, as CarPlay's buffer does: the same stall does not cut the music
   twice; 30 s later it comes back to a second, a millisecond each second. A pause, a skip or a new track is heard a
-  second later (half a second in 1.1.0). Parked (in P, or the parking brake on), while the phone's picture weighs what a
-  video does, each picture waits until its sound is heard, so that lips and voice come out together; touches on the
-  picture then act a second later. In drive, a map in motion weighs as much and is never held. The service log's
+  second later (half a second in 1.1.0). Standing still (in P, the parking brake on, or the wheels at 0 at a red light
+  in a car with BMW's GPS), while the phone's picture weighs what a video does there, each picture waits until its
+  sound is heard, so that lips and voice come out together; touches on the picture then act a second later. A map in
+  motion weighs as much and is never held, and what the picture weighs is counted again at each stop, so that a map
+  that scrolled does not wait once the car stops. The service log's
   `[Session]` line gives the clock's figures ([maintenance](docs/MAINTENANCE.md#android-auto-sound-experimental)). A
   test build (1.1.1-alpha.6) ran in a G20 for an evening: the phone stamped its sound and its picture on one clock (22
   to 24 ms apart), the music kept to its time with the phone's clock drifting 50 to 90 ppm, and it cut 8 times in 27
   minutes (16 times in 21 minutes with 1.1.0); that build dropped the late sound instead of keeping it, and held the
-  picture in drive too: those two are tested on PC only ([#421](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/421)).
+  picture in drive too. 1.2.0-rc.1 then ran 53 minutes in the G20, mostly driving: the music cut at 5 moments, when the
+  phone's sound came 1.2 to 1.7 s late, or once when its writing came late; the second grew to 1.24, 1.73 and 1.44 s
+  and came back to a second each time, and the map in drive was never held. The picture waiting at a red light and the
+  count at each stop are tested on PC only ([#421](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/421),
+  [#428](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/428)).
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): ten cars reported since 1.0.0, and an X1 F48 LCI of 2020 with a
   1440x540 screen over the cable, Google Maps' arrows on its head-up display
   ([#407](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/407),
@@ -51,16 +61,16 @@ will not be released. Installs from a USB stick on a car that runs 0.13.0-rc.10 
 - *Android Auto sound*: the thread that writes the music to the car runs at a real-time priority (SCHED_RR 50, below
   the car's own sound threads). The car's output holds only 46 ms: at a normal priority that thread came 30 ms late or
   more 47 times in two evenings in a G20, each a possible cut, and never at that priority. If the system refuses it, the
-  music is written as before. Tried in a G20 with test builds (1.1.1-alpha.3 to alpha.6)
-  ([#420](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/420)).
+  music is written as before. Tried in a G20 with test builds (1.1.1-alpha.3 to alpha.6) and 1.2.0-rc.1, where the
+  writing still came late once in 53 minutes ([#420](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/420)).
 - Wireless: the phone may send 3 pictures ahead of the car's acks instead of 10, so that fewer of them wait in front of
   its music when its radio slows; in a G20 the music had come 0.3 to 1.8 s late behind them 25 times in 16 minutes of
-  video. Ran in a G20 with test builds (1.1.1-alpha.5 and alpha.6), not measured on its own
+  video. Ran in a G20 with test builds (1.1.1-alpha.5 and alpha.6) and 1.2.0-rc.1, not measured on its own
   ([#422](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/422)).
 - Service log, with *Keep logs*: one picture line in 3000 and one music line in 900, and past the first 40, one line in
   40 of the phone's serial links that close and open again every 12 s; the kept log is 2 MB a file where the data
-  partition has 32 MB free (512 KB otherwise). An evening's drive now fits. Tried in a G20 with test builds
-  ([#423](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/423)).
+  partition has 32 MB free (512 KB otherwise). An evening's drive now fits. Tried in a G20 with test builds and
+  1.2.0-rc.1 ([#423](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/423)).
 
 ### Fixed
 
@@ -81,7 +91,8 @@ will not be released. Installs from a USB stick on a car that runs 0.13.0-rc.10 
   command listener at the place in memory where software 202111011321 keeps it, and 201811150004 keeps it elsewhere.
   The app now asks iDrive where it is and checks what it gets: the key opens the phone's Assistant on that software
   too, and stays iDrive's if anything does not match. Thanks to berseker for the libraries and to Bastjen for the
-  reports. Tested on PC only: not tried on a car of 2018 yet
+  reports. Tested on PC only: not tried on a car of 2018 yet; on the G20 (202111011321), 1.2.0-rc.1 found the listener
+  where earlier versions took it
   ([maintenance](docs/MAINTENANCE.md#the-steering-wheels-voice-key-the-phones-assistant),
   [#418](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/418)).
 - *Android Auto sound*: at the start, the music could play and stop a second later: iDrive brought back its last
@@ -1222,8 +1233,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.1...HEAD
-[1.2.0-rc.1]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.1
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.2...HEAD
+[1.2.0-rc.2]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.2
 [1.1.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.0.0
 [0.13.0-rc.23]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v0.13.0-rc.23
