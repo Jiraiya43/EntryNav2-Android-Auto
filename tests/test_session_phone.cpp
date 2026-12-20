@@ -2373,6 +2373,39 @@ std::string lastAckIds(const std::vector<std::string>& log, unsigned count) {
     return ids;
 }
 
+// The video's window: what setVideoWindow() says (the wireless window, 3) in the video's setup answer only, 10 by
+// default. An empty verdict: passed.
+std::string videoWindow() {
+    for (int set = 0; set < 2; ++set) {
+        fake::SessionClock clock;
+        std::vector<std::string> log;
+        Link link(true, &clock);
+        if (set) {
+            link.session.setVideoWindow(3);
+        }
+        Phone phone(link.phoneFd, log);
+        phone.handshake();
+        phone.discover();
+        phone.send(6, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 0x06}));
+        phone.send(8, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 0x08}));
+        phone.send(6, kSealed, bytes({0x80, 0x00, 0x08, 0x00}));
+        phone.send(8, kSealed, bytes({0x80, 0x00, 0x08, 0x01}));
+        phone.settle();
+        const std::string video = set ? "hu ch=6 fl=0b 8003 080210031800" : "hu ch=6 fl=0b 8003 0802100a1800";
+        const std::string prompt = "hu ch=8 fl=0b 8003 0802100a1800";
+        if (std::find(log.begin(), log.end(), video) == log.end() ||
+            std::find(log.begin(), log.end(), prompt) == log.end()) {
+            return format("%s a window set: the video's setup answer is not %s, or the prompts' not 0a",
+                          set ? "with" : "without", video.substr(19).c_str());
+        }
+        phone.leave();
+        if (!waitEnded(link.session)) {
+            return "the session did not end";
+        }
+    }
+    return std::string();
+}
+
 std::string musicAckedAsPlayed() {
     for (int counted = 0; counted < 2; ++counted) {
         g_carTakesSound = true;
@@ -2931,6 +2964,8 @@ int main(int argc, char** argv) {
     takeEvents();
     const std::string musicAcks = writing ? std::string() : musicAckedAsPlayed();
     takeEvents();
+    const std::string window = writing ? std::string() : videoWindow();
+    takeEvents();
     const std::string guidance = writing ? std::string() : carGuidance();
     takeEvents();
     const std::string guidanceStopped = writing ? std::string() : carGuidanceStopped();
@@ -3094,6 +3129,12 @@ int main(int argc, char** argv) {
     puts(
         "PASS session, music acked as played: within the lead or a second later, flushed with its own id, wider "
         "window");
+    if (!window.empty()) {
+        printf("FAIL session, the video's window: %s\n", window.c_str());
+        return 1;
+    }
+    puts(
+        "PASS session, the video's window: 3 frames in flight when set (wireless), 10 otherwise, the other streams 10");
     if (!guidance.empty()) {
         printf("FAIL session, the car's own guidance: %s\n", guidance.c_str());
         return 1;

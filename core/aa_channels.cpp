@@ -317,8 +317,9 @@ void AASession::onSensorStart(uint8_t channel, const Message& message) {
 void AASession::onSetup(uint8_t channel) {
     printf("[AASession] >>> AV SETUP_REQUEST on Channel %u: SETUP_RESPONSE%s\n", channel,
            channel == channel::kVideo ? " and VIDEO_FOCUS" : "");
-    const uint32_t window =
-        channel == channel::kMediaAudio && audioOverAa_ && audioTaken_ ? PlayedAcks::kWindow : kMaxUnacked;
+    const uint32_t window = channel == channel::kMediaAudio && audioOverAa_ && audioTaken_
+                                ? PlayedAcks::kWindow
+                                : (channel == channel::kVideo ? videoWindow_ : kMaxUnacked);
     if (sendSealed(channel, message::setupResponse(window))) {
         printf("[AASession] >>> Sent AV SETUP_RESPONSE on Channel %u (max_unacked=%u)!\n", channel, window);
     }

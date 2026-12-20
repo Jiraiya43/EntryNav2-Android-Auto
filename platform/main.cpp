@@ -392,6 +392,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         app.server.setHotspotAddress(app.ap.ip);  // listening address and the subnet a phone must come from
+        app.session.setVideoWindow(evo::kWirelessVideoWindow);
         if (logsKept) {
             app.wifiLink.enable("wlan0");  // the Wi-Fi link's quality goes into them
         }

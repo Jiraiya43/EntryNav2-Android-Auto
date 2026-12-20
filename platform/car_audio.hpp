@@ -75,6 +75,10 @@ const unsigned kMediaLeadMostMs =
 // A pause, a skip or a new track is heard that much later. Music that is not stamped is gathered this long before it
 // starts playing, what covers a stall of the Wi-Fi link (evo_audio_out.hpp), and plays as it comes.
 const unsigned kMediaGatherMs = 1000;
+// The video frames a phone on the Wi-Fi may send ahead of our acks (AASession::setVideoWindow; 10 otherwise). In a
+// car, while the phone's radio rate fell for a second or two, its music came 0.3 to 1.8 s late behind the frames
+// waiting in front of it, 25 times in 16 min of video: with fewer frames in flight, the music waits less.
+const uint32_t kWirelessVideoWindow = 3;
 // The service stops: the outputs' closing awaited this long, then the routes given back within kFinishMs.
 const uint32_t kCloseWaitMs = 500;
 const uint32_t kFinishMs = audio::kGiveBackAnswerMs + 1000;

@@ -82,6 +82,7 @@ AASession::AASession()
       lookMs_(kLookMs),
       softwareVersion_(nullptr),
       carMake_(nullptr),
+      videoWindow_(kMaxUnacked),
       codedSide_(DriverPosition::kLeft),
       codedModel_(nullptr),
       vehicleId_(nullptr),

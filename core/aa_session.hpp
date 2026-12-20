@@ -109,6 +109,10 @@ public:
     void setDisplay(const DisplayPlan& display) { display_ = display; }
     // The maker announced to the phone, as iDrive is coded ("MINI"); kept by the caller. Null: "BMW".
     void setCarMake(const char* make) { carMake_ = make; }
+    // The video frames the phone may send ahead of our acks (max_unacked of the video channel); kMaxUnacked by
+    // default. A phone whose radio slows keeps that many frames waiting in front of its music on the one connection,
+    // and encodes the next ones only as these are acked: fewer of them, and the music waits less behind them.
+    void setVideoWindow(uint32_t frames) { videoWindow_ = frames; }
     // The driver's side as the car is coded. Left by default.
     void setCodedDriverSide(DriverPosition side) { codedSide_ = side; }
     // The model as the car is coded (its series, "G20"); kept by the caller. Null: "iDrive".
@@ -252,6 +256,7 @@ private:
     Callback<AudioCallback> audio_;
     const char* softwareVersion_;
     const char* carMake_;
+    uint32_t videoWindow_;
     DriverPosition codedSide_;
     const char* codedModel_;
     const char* vehicleId_;
