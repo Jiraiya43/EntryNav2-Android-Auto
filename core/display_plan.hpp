@@ -18,11 +18,15 @@
 namespace aa {
 
 struct DisplayPlan {
+    static const uint32_t kDefaultDensity = 140;
+    static const uint32_t kMinDensity = 80;
+    static const uint32_t kMaxDensity = 320;
     uint32_t width, height;              // the panel
     uint32_t shownWidth, shownHeight;    // the part of the canvas that is shown: the panel's size, unless it is scaled
     uint32_t canvasWidth, canvasHeight;  // what the phone streams
     uint32_t resolution;                 // the canvas as the protocol numbers it: 1, 2 or 3
     uint32_t hiddenSide;                 // panel columns hidden on each side by the surround
+    uint32_t density;                    // DPI told to the phone (default 140)
     // The reference car.
     DisplayPlan()
         : width(1280),
@@ -32,7 +36,8 @@ struct DisplayPlan {
           canvasWidth(1280),
           canvasHeight(720),
           resolution(2),
-          hiddenSide(0) {}
+          hiddenSide(0),
+          density(kDefaultDensity) {}
     uint32_t bottomInset() const { return canvasHeight - shownHeight; }
     uint32_t leftInset() const { return hiddenSide; }
     uint32_t rightInset() const { return canvasWidth - shownWidth + hiddenSide; }
@@ -93,6 +98,36 @@ inline bool planDisplay(uint32_t panelWidth, uint32_t panelHeight, DisplayPlan& 
     out.resolution = largestCanvas;
     out.hiddenSide = 0;
     return out.shownWidth > 0 && out.shownHeight > 0;
+}
+
+// Parses a DPI value from text (e.g. /var/local/data/AA/dpi): a decimal integer in [kMinDensity, kMaxDensity].
+inline bool parseDisplayDpi(const char* text, uint32_t& out) {
+    if (!text) {
+        return false;
+    }
+    while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') {
+        ++text;
+    }
+    if (*text < '0' || *text > '9') {
+        return false;
+    }
+    uint32_t v = 0;
+    while (*text >= '0' && *text <= '9') {
+        const uint32_t digit = static_cast<uint32_t>(*text - '0');
+        if (v > (DisplayPlan::kMaxDensity - digit) / 10) {
+            return false;
+        }
+        v = v * 10 + digit;
+        ++text;
+    }
+    while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') {
+        ++text;
+    }
+    if (*text != '\0' || v < DisplayPlan::kMinDensity) {
+        return false;
+    }
+    out = v;
+    return true;
 }
 
 }  // namespace aa

@@ -158,7 +158,7 @@ static bool service(const std::vector<uint8_t>& sdr, uint64_t channel, std::vect
 // What a description tells the phone about the picture: canvas number, the two margins, the insets, the
 // touchscreen's size.
 struct Shown {
-    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density;
+    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density, realDensity;
 };
 static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     std::vector<uint8_t> video, sink, config, ui, insets, input, source, touch;
@@ -170,6 +170,7 @@ static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     s.marginW = value(config, 3);
     s.marginH = value(config, 4);
     s.density = value(config, 5);
+    s.realDensity = value(config, 9);
     s.top = value(insets, 1);
     s.bottom = value(insets, 2);
     s.left = value(insets, 3);
@@ -396,7 +397,20 @@ int main() {
     const std::vector<uint8_t> forSmall =
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, small);
     CHECK(shown(forSmall, s) && s.resolution == 1 && s.marginW == 0 && s.marginH == 0 && s.density == 140 &&
-          s.top == 0 && s.bottom == 0 && s.left == 0 && s.right == 0 && s.touchW == 800 && s.touchH == 480);
+          s.realDensity == 140 && s.top == 0 && s.bottom == 0 && s.left == 0 && s.right == 0 && s.touchW == 800 &&
+          s.touchH == 480);
+    // Custom DPI from /var/local/data/AA/dpi: valid range [80, 320] updates both density fields.
+    uint32_t dpi = 0;
+    CHECK(aa::parseDisplayDpi("160\n", dpi) && dpi == 160);
+    CHECK(aa::parseDisplayDpi(" 80 ", dpi) && dpi == 80);
+    CHECK(aa::parseDisplayDpi("320\r\n", dpi) && dpi == 320);
+    CHECK(!aa::parseDisplayDpi(nullptr, dpi) && !aa::parseDisplayDpi("", dpi) && !aa::parseDisplayDpi("79", dpi) &&
+          !aa::parseDisplayDpi("321", dpi) && !aa::parseDisplayDpi("-140", dpi) && !aa::parseDisplayDpi("160px", dpi));
+    aa::DisplayPlan customDpi = small;
+    customDpi.density = 160;
+    const std::vector<uint8_t> forCustomDpi =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, customDpi);
+    CHECK(shown(forCustomDpi, s) && s.density == 160 && s.realDensity == 160);
     // A 1440x540 panel: the large canvas, its UI kept in the top-left 1440x540.
     const std::vector<uint8_t> forWide =
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, wide);

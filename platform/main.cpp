@@ -166,6 +166,23 @@ aa::CarBrand readCarBrand() {
     return brand;
 }
 
+uint32_t readDisplayDpi() {
+    uint32_t dpi = aa::DisplayPlan::kDefaultDensity;
+    FILE* f = fopen(evo::contract::kDpiFile, "re");
+    if (!f) {
+        return dpi;
+    }
+    char line[32] = {0};
+    const bool read = fgets(line, sizeof(line), f) && aa::parseDisplayDpi(line, dpi);
+    fclose(f);
+    if (read) {
+        ELOG("Main", "display dpi=%u (from %s)", dpi, evo::contract::kDpiFile);
+    } else {
+        ELOG("Main", "invalid dpi in %s: keeping %u", evo::contract::kDpiFile, aa::DisplayPlan::kDefaultDensity);
+    }
+    return dpi;
+}
+
 // The driver's side the iDrive app read in the car's coding (driver_side.hpp). Without the file (an older app, or a
 // coding that says nothing sure), left.
 aa::DriverPosition readCodedDriverSide() {
@@ -346,6 +363,7 @@ int main(int argc, char** argv) {
         }
     }
     const aa::CarBrand brand = readCarBrand();
+    display.density = readDisplayDpi();
     display.hiddenSide = aa::surroundSide(brand, display.shownWidth);
     if (display.hiddenSide) {
         ELOG("Main",

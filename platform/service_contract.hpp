@@ -34,6 +34,8 @@ constexpr char kKombiMostLayout[] = "/var/local/data/AA/kombi-most-layout";
 constexpr char kUsb[] = "/var/local/data/AA/usb";
 // The id the phone files this car under, drawn by the service at its first start and kept (vehicle_id.hpp).
 constexpr char kVehicleIdFile[] = "/var/local/data/AA/vehicle-id";
+// Optional DPI override (integer in [80, 320]) told to the phone; absent uses DisplayPlan::kDefaultDensity (140).
+constexpr char kDpiFile[] = "/var/local/data/AA/dpi";
 constexpr char kAppLog[] = "/var/local/data/AA/app.log";
 constexpr char kAppLogOld[] = "/var/local/data/AA/app.old.log";
 // The service's log in the maintenance profile, kept across the car's sleep (kept_log.hpp).
