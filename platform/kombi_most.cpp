@@ -686,6 +686,7 @@ bool ethernetNeighbour(const std::string& ip) {
 MostHudConfig::MostHudConfig()
     : markerFile(evo::contract::kKombiMostShown),
       offFile(evo::contract::kKombiOff),
+      createFile(evo::contract::kKombiMostCreate),
       layoutFile(evo::contract::kKombiMostLayout),
       clusterAddress("160.48.199.96"),
       navigationFile(evo::contract::kNavigationFile),
@@ -718,6 +719,7 @@ MostHud::MostHud(const MostHudConfig& config)
       bmwNow_(false),
       has_(false),
       wantOn_(false),
+      createOn_(false),
       presenter_(config.guide),
       phase_(kIdle),
       layoutVerified_(false),
@@ -912,6 +914,7 @@ void MostHud::readInputs(uint32_t now) {
     if (now - settingAt_ >= 1000) {
         settingAt_ = now;
         settingOn_ = access(config_.offFile.c_str(), F_OK) != 0;
+        createOn_ = access(config_.createFile.c_str(), F_OK) == 0;
     }
     const bool ethernet = ethernet_;
     if (ethernet && !ethernetLogged_) {
@@ -1248,8 +1251,9 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
             }
         }
     }
-    if (!settingOn_ && started_ && (fieldsCreated_ || phase_ == kCreate) && !tearing_) {
-        // kombi-off turns everything off: what was created goes, as it does at the service's stop.
+    if ((!settingOn_ || !createOn_) && started_ && (fieldsCreated_ || phase_ == kCreate) && !tearing_) {
+        // kombi-off turns everything off, and the menu's box unticked the creation: what was created goes, as it does
+        // at the service's stop.
         sessionReleasePending_ = false;
         sessionEnding_ = false;
         queue_.clear();
@@ -1260,7 +1264,7 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
         shown_ = false;
         unsure_ = false;
         layoutVerified_ = false;
-        undoCreate("removed: the arrows were turned off");
+        undoCreate(settingOn_ ? "removed: the menu's box was unticked" : "removed: the arrows were turned off");
         layout_ = config_.layout;
         phase_ = kAbsent;
     }
@@ -1630,9 +1634,11 @@ void MostHud::onSizes(uint32_t now) {
             if (!unrecognizedFieldsLogged_) {
                 unrecognizedFieldsLogged_ = true;
                 ELOG(kTag,
-                     "guidance fields answered on a car without BMW navigation (coding variant %d) and without "
-                     "matching created= handles in kombi-most-layout: using channel 0 without 52/00",
-                     navigationVariant_);
+                     "guidance fields answered on a car without BMW navigation (coding variant %d) %s: using channel "
+                     "0 without 52/00",
+                     navigationVariant_,
+                     createOn_ ? "and without matching created= handles in kombi-most-layout"
+                               : "with the menu's box unticked");
             }
         } else if (!firstLookupDone_) {
             ELOG(kTag, "guidance fields ready: Android Auto's next maneuver goes to the cluster when the phone guides");
@@ -1658,7 +1664,7 @@ void MostHud::onSizes(uint32_t now) {
         startCreate(now);
         return;
     }
-    if (!has_ && withoutNavigation() && !registryGuidance_) {
+    if (!has_ && withoutNavigation() && !registryGuidance_ && createOn_) {
         // No turn within a mile (or only a stale marker): wait in kIdle until Android Auto guides.
         if (staleMarker_) {
             staleMarker_ = false;
@@ -1693,8 +1699,9 @@ void MostHud::sizesFailed(uint32_t now, const std::string& why) {
     if (withoutNavigation()) {
         ELOG(kTag,
              "these fields are not the ones drawn here (%s, %d tries): no Android Auto picture on the cluster; this "
-             "car has no BMW navigation (coding variant %d), and without it the cluster offers no guidance fields",
-             why.c_str(), sizeTries_, navigationVariant_);
+             "car has no BMW navigation (coding variant %d), and without it the cluster offers no guidance fields%s",
+             why.c_str(), sizeTries_, navigationVariant_,
+             createOn_ ? "" : " (the menu's box Arrows without navigation creates them, experimental)");
         return;
     }
     ELOG(kTag,
@@ -2112,14 +2119,14 @@ void MostHud::sendFailed(const char* what, int rc) {
 // objects the navigation would create. Only when Android Auto guides, once per session, and never during an undo.
 bool MostHud::mayCreate() const {
     return has_ && withoutNavigation() && !registryGuidance_ && address_ != 0xFFFF && !createTried_ &&
-           !fieldsCreated_ && !tearing_ && !registered_ && settingOn_;
+           !fieldsCreated_ && !tearing_ && !registered_ && settingOn_ && createOn_;
 }
 
 // The fields read fine on a car that cannot have them (mayCreate's conditions without has_), and their handles match
 // the ones kept from a previous creation in kombi-most-layout.
 bool MostHud::adoptCandidate() const {
     if (!withoutNavigation() || registryGuidance_ || address_ == 0xFFFF || createTried_ || fieldsCreated_ || tearing_ ||
-        registered_ || !settingOn_ || !kept_.hasCreated) {
+        registered_ || !settingOn_ || !createOn_ || !kept_.hasCreated) {
         return false;
     }
     const uint16_t ids[kHudFields] = {layout_.frame, layout_.street,   layout_.distance,

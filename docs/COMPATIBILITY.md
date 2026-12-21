@@ -252,9 +252,10 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
   F56 above has no navigation, and the F20 left them unanswered even with the navigation coded in its cluster
   ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). In the head unit's software, the BMW
   navigation sets the cluster's guidance fields up itself, after an exchange with the cluster.
-- On a car coded without the BMW navigation (an unknown coding counts as a car with it), whose MOST registry has no
-  navigation (`0x52`, any instance) and whose six size reads fail when Android Auto guides, the service sets the fields
-  up as the navigation does: it re-reads the MOST registry right before registering `0x52/00` (with one retry on a
+- With the menu's *Arrows without navigation (exp.)* box ticked (experimental, off by default), on a car coded without
+  the BMW navigation (an unknown coding counts as a car with it), whose MOST registry has no navigation (`0x52`, any
+  instance) and whose six size reads fail when Android Auto guides, the service sets the fields up as the navigation
+  does: it re-reads the MOST registry right before registering `0x52/00` (with one retry on a
   timeout, giving up if any `0x52` appeared), registers `0x52/00`, answers the cluster's offer (`0xCFF`, `[00]` or
   `[01]` when the offer's display byte is 4 or more), opens the packet connection (function block `0xF1` instance 5 of
   the head unit), creates `TopFrame`, `ComingStreet`, `Distance`, `Unit`, `1.GuidingIcon` and `2.GuidingIcon` (`0x200`),

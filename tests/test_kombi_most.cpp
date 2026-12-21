@@ -295,18 +295,20 @@ size_t countFkt(const FakePort& port, uint16_t fkt, size_t from = 0) {
 
 struct Place {
     char dir[64];
-    std::string marker, off, layout, navigation;
+    std::string marker, off, create, layout, navigation;
     Place() {
         snprintf(dir, sizeof(dir), "/tmp/kombi-most-XXXXXX");
         CHECK(mkdtemp(dir));
         marker = std::string(dir) + "/kombi-most.shown";
         off = std::string(dir) + "/kombi-off";
+        create = std::string(dir) + "/kombi-most-create";  // none: the menu's box unticked, as by default
         layout = std::string(dir) + "/kombi-most-layout";
         navigation = std::string(dir) + "/navigation";  // none: the coding not known, as before
     }
     ~Place() {
         unlink(marker.c_str());
         unlink(off.c_str());
+        unlink(create.c_str());
         unlink(layout.c_str());
         unlink((layout + ".new").c_str());
         unlink(navigation.c_str());
@@ -317,6 +319,7 @@ struct Place {
         MostHudConfig c;
         c.markerFile = marker;
         c.offFile = off;
+        c.createFile = create;
         c.layoutFile = layout;
         c.navigationFile = navigation;
         c.clusterAddress = "160.48.199.96";  // never a neighbour of the PC
@@ -1306,15 +1309,20 @@ void sixWaStaysSixWa() {
 // A cluster that never gives the six sizes (#316, #370): the reads go out three times; then the log says plainly that
 // no picture goes to the cluster and why, never that a BMW route would teach the fields, the copies are dropped,
 // nothing more is sent that run, and the next run takes no copy before Android Auto guides. On a car whose coding has
-// no BMW navigation the line says so too; with the navigation coded, or the coding not known, it does not.
+// no BMW navigation the line says so too, and names the menu's box; with the navigation coded, or the coding not
+// known, it does not. With the box ticked, a car without the navigation tries to create the fields instead (here the
+// cluster offers nothing, so it fails); the box changes nothing on a car with the navigation.
 void unusableFields() {
     struct Case {
         const char* coding;  // null: no file
         bool refuses;        // the MINI F56's ErrorAck 0x41 rather than the F20's silence
         bool withoutNavigation;
+        bool box;  // the menu's box (kombi-most-create) ticked
     };
     const Case cases[] = {
-        {"0\n", false, true}, {"0\n", true, true}, {"4\n", false, false}, {"x\n", true, false}, {nullptr, false, false},
+        {"0\n", false, true, true},  {"0\n", true, true, true},      {"0\n", false, true, false},
+        {"0\n", true, true, false},  {"4\n", false, false, false},   {"4\n", false, false, true},
+        {"x\n", true, false, false}, {nullptr, false, false, false},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         const Case& c = cases[i];
@@ -1322,6 +1330,10 @@ void unusableFields() {
         if (c.coding) {
             place.write(place.navigation, c.coding);
         }
+        if (c.box) {
+            place.touch(place.create);
+        }
+        const bool creating = c.withoutNavigation && c.box;
         uint32_t now = 0;
         {
             MostHud hud(place.config());
@@ -1333,19 +1345,19 @@ void unusableFields() {
             Capture log(std::string(place.dir) + "/log");
             tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
             run(hud, port, car, now, 120000);
-            const size_t expectedSent = c.withoutNavigation ? (2 + 6) : (1 + 18);
-            const size_t expectedSizes = c.withoutNavigation ? 6u : 18u;
+            const size_t expectedSent = creating ? (2 + 6) : (1 + 18);
+            const size_t expectedSizes = creating ? 6u : 18u;
             CHECK(hud.phase() == MostHud::kAbsent && port.sent.size() == expectedSent &&
                   countFkt(port, kHudSize) == expectedSizes);
             // Without the navigation: 52/00 registered (our copy of it dropped) and given back 10 s later.
-            CHECK(port.fblocks.size() == (c.withoutNavigation ? 2u : 0u));
+            CHECK(port.fblocks.size() == (creating ? 2u : 0u));
             CHECK(port.shadows.size() == 6 && !shadowOn(port, kHudFblock) && !shadowOn(port, kGuidanceFblock) &&
                   !shadowOn(port, kRegistryFblock));
             tell(hud, 8, "Rue A", 250, "250", kUnitMetres);
             run(hud, port, car, now, 60000);
             CHECK(port.sent.size() == expectedSent && port.shadows.size() == 6);  // nothing more this run
             const std::string text = log.stop();
-            if (c.withoutNavigation) {
+            if (creating) {
                 CHECK(text.find("no Android Auto picture on the cluster (the cluster did not offer its guidance "
                                 "display (0xCFF); coding variant 0)") != std::string::npos);
                 CHECK(text.find(c.refuses ? "(0 of 6 read, 0 late, 6 refused)" : "(0 of 6 read, 0 late, 0 refused)") !=
@@ -1355,8 +1367,14 @@ void unusableFields() {
                                                   : "(the cluster did not answer the size reads, 3 tries)";
                 CHECK(occurrences(text, why) == 1);
                 const std::string line = lineWith(text, why + ": no Android Auto picture on the cluster");
-                CHECK(line.find("no Android Auto picture on the cluster this run") != std::string::npos &&
-                      line.find("navigation") == std::string::npos);
+                if (c.withoutNavigation) {
+                    CHECK(line.find("; this car has no BMW navigation (coding variant 0), and without it the cluster "
+                                    "offers no guidance fields (the menu's box Arrows without navigation creates "
+                                    "them, experimental)") != std::string::npos);
+                } else {
+                    CHECK(line.find("no Android Auto picture on the cluster this run") != std::string::npos &&
+                          line.find("navigation") == std::string::npos);
+                }
                 CHECK(text.find(c.refuses ? "(0 of 6 read, 0 late, 18 refused)" : "(0 of 6 read, 0 late, 0 refused)") !=
                       std::string::npos);
             }
@@ -1433,7 +1451,11 @@ struct NoNavigation {
     FakePort port;
     Car car;
     uint32_t now;
-    NoNavigation() : car(Car::withoutNavigation()), now(1000) { place.write(place.navigation, "0\n"); }
+    // The menu's box ticked: the fields may be created (its absence is checked in createsOnlyWithTheBox()).
+    NoNavigation() : car(Car::withoutNavigation()), now(1000) {
+        place.write(place.navigation, "0\n");
+        place.touch(place.create);
+    }
 };
 
 // The whole creation, as on the F20 (#370), drawn on, then undone when the service stops.
@@ -1687,6 +1709,65 @@ void createdFieldsTurnedOff() {
     CHECK(c.port.sent.size() == before);
     hud.finish(c.port);
     CHECK(c.port.sent.size() == before && c.port.fblocks.size() == 2);
+}
+
+// The menu's box (kombi-most-create) unticked, as by default: on a car without navigation nothing is registered,
+// created or taken again, and the cluster is left as main left it; unticked while the fields are drawn on, they go as
+// with kombi-off.
+void createsOnlyWithTheBox() {
+    {
+        NoNavigation c;
+        unlink(c.place.create.c_str());
+        Capture log(std::string(c.place.dir) + "/log");
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 120000);
+        CHECK(c.port.fblocks.empty() && countSent(c.port, kHudFblock, 0x200) == 0 && c.port.flushes.empty() &&
+              countSent(c.port, 0xF1, 0x000) == 0);
+        CHECK(hud.phase() == MostHud::kAbsent);
+        hud.finish(c.port);
+        CHECK(log.stop().find("(the menu's box Arrows without navigation creates them, experimental)") !=
+              std::string::npos);
+    }
+    {
+        // Fields kept from a run with the box ticked: with the box unticked they are not taken as ours (no 52/00).
+        NoNavigation c;
+        c.car.keepObjects = true;
+        {
+            MostHud first(c.place.config());
+            tell(first, 8, "Rue A", 300, "300", kUnitMetres);
+            run(first, c.port, c.car, c.now, 15000);
+            CHECK(first.phase() == MostHud::kReady && countSent(c.port, kHudFblock, 0x200) == 6);
+            first.finish(c.port);
+        }
+        unlink(c.place.create.c_str());
+        FakePort next;
+        c.car.fblocksSeen = 0;
+        Capture log(std::string(c.place.dir) + "/log");
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, next, c.car, c.now, 15000);
+        CHECK(next.fblocks.empty() && countSent(next, kHudFblock, 0x200) == 0 && countSent(next, 0xF1, 0x000) == 0);
+        hud.finish(next);
+        CHECK(log.stop().find("with the menu's box unticked: using channel 0 without 52/00") != std::string::npos);
+    }
+    {
+        // Unticked while the created fields are drawn on: released, the connection closed, 52/00 given back.
+        NoNavigation c;
+        Capture log(std::string(c.place.dir) + "/log");
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 15000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing());
+        unlink(c.place.create.c_str());
+        run(hud, c.port, c.car, c.now, 3000);
+        CHECK(hud.phase() == MostHud::kAbsent && !hud.showing() && countSent(c.port, kHudFblock, 0x203) == 6 &&
+              countSent(c.port, 0xF1, 0x001) == 1 && !shadowOn(c.port, 0xF1) && !shadowOn(c.port, kGuidanceFblock));
+        hud.finish(c.port);
+        CHECK(c.port.fblocks.size() == 2);
+        CHECK(log.stop().find("guidance fields on the cluster removed: the menu's box was unticked") !=
+              std::string::npos);
+    }
 }
 
 // Fields an earlier run created and left on the cluster (the F20 takes 0x203 yet keeps them): matching handles are
@@ -2187,6 +2268,7 @@ void createsFields() {
     createsAfterKeptLayout();
     stopsWhileCreating();
     createdFieldsTurnedOff();
+    createsOnlyWithTheBox();
 }
 
 int main() {

@@ -36,9 +36,11 @@
 // fields: an F52 delivered without the navigation answered the six sizes only once it was coded in the head unit (#79),
 // and the F56 and the F20 above have none. As read in the head unit's software, the BMW navigation's cluster adapter
 // registers FBlock 0x52/00, answers the cluster's StartResult on function 0xCFF and only then creates its objects on
-// the cluster (0x200, with handles of its own; the 6WA's 1 to 6 are very likely those). So, on a car coded without the
-// navigation (an unknown coding counts as one with it), whose registry has no 0x52 entry (any instance) and whose 6WA
-// size reads failed, the service does the same (create(), tried on an F20 with the 6WA cluster, #370): it reads the
+// the cluster (0x200, with handles of its own; the 6WA's 1 to 6 are very likely those). So, with the menu's box ticked
+// (kombi-most-create, experimental and unticked by default: the head unit restarted by itself during the F20's trials,
+// cause not found, #381), on a car coded without the navigation (an unknown coding counts as one with it), whose
+// registry has no 0x52 entry (any instance) and whose 6WA size reads failed, the service does the same (create(),
+// tried on an F20 with the 6WA cluster, #370): it reads the
 // registry again right before registering 52/00 (giving up if any 0x52 appeared, with one retry on timeout), registers
 // 52/00 (our copy of it dropped), answers the cluster's 0xCFF offer (from the cluster's address, instance 0) with
 // Result [00] (or [01] if the offer's display selection, its last byte, is 4 or more), opens the packet connection
@@ -53,7 +55,8 @@
 // the following ticks (no pump during the run): the objects released (0x203, late creation answers waited for, those
 // that still come released too), the packet connection closed (function 0x001), the copies dropped, 52/00 given back;
 // the service moves to kAbsent so the next Android Auto session looks again. When the Android Auto session ends (after
-// a 45 s grace period without a new guiding session), on kombi-off, or when the service stops (finish(): 52/00 given
+// a 45 s grace period without a new guiding session), on kombi-off, when the box is unticked, or when the service
+// stops (finish(): 52/00 given
 // back first, creation answers still to come waited for 2 s at most), the objects are released, the connection closed
 // and 52/00 given back too. The F20's cluster takes the releases (ResultAck) but keeps the objects: at the next start
 // their sizes read fine on a car that cannot have them. Only handles matching those kept from an earlier creation in
@@ -194,6 +197,7 @@ bool ethernetNeighbour(const std::string& ip);
 struct MostHudConfig {
     std::string markerFile;      // present: a picture may be up
     std::string offFile;         // present: the arrows are off (the iDrive app's menu), for both clusters
+    std::string createFile;      // present: the fields may be created on a car without navigation (the menu's box)
     std::string layoutFile;      // the cluster's address, and a layout an earlier version may have kept
     std::string clusterAddress;  // the Ethernet KOMBI, looked for in the neighbour table
     std::string navigationFile;  // the car's navigation coding variant (nav_coding.hpp); missing: not known
@@ -327,6 +331,7 @@ private:
     bool guiding_;            // what it said: a guidance with a next maneuver,
     Maneuver next_;           // this one
     bool settingOn_, arpSeen_, ethernetLogged_, allowed_, bmwNow_, has_, wantOn_;
+    bool createOn_;  // the menu's box: the fields may be created, or kept ones taken again (kombi-most-create)
     HudView view_;
     HudPresenter presenter_;
     Phase phase_;

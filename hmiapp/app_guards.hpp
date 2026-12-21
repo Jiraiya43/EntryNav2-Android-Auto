@@ -13,6 +13,8 @@
 //   android-auto-sound  present: the car plays the phone's media and guidance itself, when it allows it (experimental,
 //                 platform/car_audio.hpp); absent: over the car's Bluetooth, as always
 //   larger-text   present: Android Auto draws its text and icons larger (density 160, not 140: core/display_plan.hpp)
+//   kombi-most-create  present: on an F series without BMW navigation, the service may create the MOST cluster's
+//                 guidance fields itself (experimental, platform/kombi_most.hpp)
 //   bootguard     the automatic starts of the last 15 minutes not followed by 15 s of running (or of this start of the
 //                 unit); at 3, the automatic start is skipped (Start in the menu still works). Removed by a manual
 //                 start and once the HMI has been up 2 minutes.
@@ -51,6 +53,11 @@ void togglePhoneAudio();
 // service reads it at its start, like the link.
 bool largerTextOn();
 void toggleLargerText();
+// "Arrows without navigation (exp.)": on an F series without BMW navigation, the service creates the cluster's guidance
+// fields itself (#381). Off by default: the head unit restarted by itself during the trials, cause not found. The
+// service reads it every second (unticked, what it created goes); Android Auto restarts so that a tick takes effect.
+bool kombiCreateOn();
+void toggleKombiCreate();
 // The "keep logs" box: the maintenance profile's file (log_profile.hpp). The app's log follows at once, the
 // service's from its next start. Unticking keeps the logs already written, for a copy to a USB stick.
 bool keepLogsOn();
