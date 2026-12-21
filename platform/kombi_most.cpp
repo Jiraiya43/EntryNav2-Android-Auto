@@ -86,6 +86,14 @@ const unsigned kFailuresLogged = 3;             // calls vmostd did not take, fl
 const unsigned kCffLogged = 16;                 // distinct 0xCFF offers logged while 52/00 is ours
 const uint32_t kSessionReleaseGraceMs = 45000;  // wait before releasing 52/00 on session end (reconnects)
 
+// The cluster's 0xCFF offer: a byte, two 16-bit values, then the display selection (the F20's: 01 00 a0 00 e2 02). The
+// navigation's cluster adapter answers [01] when that last value is 4 or more (RIC2Most, read in the head unit's
+// software). An offer of another length is accepted: its layout is not known.
+const size_t kCffOfferBytes = 6;
+bool offerAccepted(const uint8_t* data, size_t len) {
+    return len != kCffOfferBytes || data[kCffOfferBytes - 1] < 4;
+}
+
 bool hasGuidanceFblock(const std::vector<uint8_t>& registry) {
     for (size_t i = 0; i + 4 <= registry.size(); i += 4) {
         if (registry[i + 2] == kGuidanceFblock) {
@@ -1080,7 +1088,7 @@ void MostHud::onMessage(const VmostMsgView& m) {
             m.inst == kGuidanceInstance) {
             cffData_.assign(m.data, m.data + m.len);
             cffPending_ = true;
-            if (m.len == 0 || m.data[0] < 4) {
+            if (offerAccepted(m.data, m.len)) {
                 onGuidanceMoved(m);
             }
             return;
@@ -1215,8 +1223,9 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
     if (cffPending_) {
         cffPending_ = false;
         if (registered_) {
-            // Result [00] when accepted, [01] when the offer's display byte is 4 or more (as the navigation answers).
-            const bool accept = cffData_.empty() || cffData_[0] < 4;
+            // Result [00] when accepted, [01] when the offer's display selection is 4 or more (as the navigation
+            // answers).
+            const bool accept = offerAccepted(cffData_.empty() ? nullptr : &cffData_[0], cffData_.size());
             if ((!haveCffLogged_ || cffData_ != lastCffLogged_) && cffLogged_ < kCffLogged) {
                 ++cffLogged_;
                 lastCffLogged_ = cffData_;

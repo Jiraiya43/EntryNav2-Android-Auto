@@ -2024,8 +2024,9 @@ void cffDisplayFourOrMoreRefused() {
         run(hud, c.port, c.car, c.now, 100);
     }
     CHECK(c.port.fblocks.size() == 1);
-    // Offer with display byte 0x04 -> answered [01], does not advance to packet connection or create objects.
-    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x04, 0x00}), 0x0101));
+    // The display selection is the offer's last byte (the F20's offer: 01 00 a0 00 e2 02). At 0x04 -> answered [01],
+    // does not advance to packet connection or create objects, though its first byte is 01.
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x01, 0x00, 0xa0, 0x00, 0xe2, 0x04}), 0x0101));
     run(hud, c.port, c.car, c.now, 1000);
     CHECK(countSent(c.port, kHudFblock, 0x200) == 0 && countSent(c.port, 0xF1, 0x000) == 0);
     bool saw01 = false;
@@ -2036,13 +2037,13 @@ void cffDisplayFourOrMoreRefused() {
         }
     }
     CHECK(saw01);
-    // Offer with display byte 0x01 -> answered [00], proceeds to create and draw.
-    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x01, 0x00}), 0x0101));
+    // The F20's real offer, display selection 0x02 -> answered [00], proceeds to create and draw.
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x01, 0x00, 0xa0, 0x00, 0xe2, 0x02}), 0x0101));
     run(hud, c.port, c.car, c.now, 5000);
     CHECK(hud.phase() == MostHud::kReady && hud.showing());
-    // Later offer with display byte 0x04 while kReady -> answered [01], does not re-read sizes.
+    // Later offer with display selection 0x05 while kReady -> answered [01], does not re-read sizes.
     const size_t before = c.port.sent.size();
-    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x04, 0x01}), 0x0101));
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x01, 0x00, 0xa0, 0x00, 0xe2, 0x05}), 0x0101));
     run(hud, c.port, c.car, c.now, 500);
     size_t n00 = 0, n01 = 0;
     for (size_t i = 0; i < c.port.sent.size(); ++i) {
@@ -2057,10 +2058,23 @@ void cffDisplayFourOrMoreRefused() {
         }
     }
     CHECK(n00 == 1 && n01 == 2 && countFkt(c.port, kHudSize, before) == 0);
+    // An offer of another length: its layout is not known, so it is accepted, whatever its first byte.
+    const size_t later = c.port.sent.size();
+    hud.onMessage(answer(kGuidanceFblock, kGuidanceMovedFkt, 0x2, Bytes({0x04, 0x01}), 0x0101));
+    run(hud, c.port, c.car, c.now, 500);
+    bool short00 = false;
+    for (size_t i = later; i < c.port.sent.size(); ++i) {
+        const Message& m = c.port.sent[i];
+        short00 =
+            short00 || (m.out.fblock == kGuidanceFblock && m.out.fkt == kGuidanceMovedFkt && m.data == Bytes({0x00}));
+    }
+    CHECK(short00);
     hud.finish(c.port);
     const std::string text = log.stop();
-    CHECK(text.find("0xCFF offer while 52/00 is ours: 2 bytes: 04 00 (refused [01])") != std::string::npos);
-    CHECK(text.find("0xCFF offer while 52/00 is ours: 2 bytes: 01 00 (accepted [00])") != std::string::npos);
+    CHECK(text.find("0xCFF offer while 52/00 is ours: 6 bytes: 01 00 a0 00 e2 04 (refused [01])") != std::string::npos);
+    CHECK(text.find("0xCFF offer while 52/00 is ours: 6 bytes: 01 00 a0 00 e2 02 (accepted [00])") !=
+          std::string::npos);
+    CHECK(text.find("0xCFF offer while 52/00 is ours: 2 bytes: 04 01 (accepted [00])") != std::string::npos);
 }
 
 // Nit: pre-52/00 registry read retries once on timeout; 0x22B refusal does not persist created= in kombi-most-layout.

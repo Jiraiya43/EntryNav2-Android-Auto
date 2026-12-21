@@ -41,7 +41,8 @@
 // size reads failed, the service does the same (create(), tried on an F20 with the 6WA cluster, #370): it reads the
 // registry again right before registering 52/00 (giving up if any 0x52 appeared, with one retry on timeout), registers
 // 52/00 (our copy of it dropped), answers the cluster's 0xCFF offer (from the cluster's address, instance 0) with
-// Result [00] (or [01] if the offer's display byte is 4 or more), opens the packet connection (head unit F1/05,
+// Result [00] (or [01] if the offer's display selection, its last byte, is 4 or more), opens the packet connection
+// (head unit F1/05,
 // function 0x000, copies of F1/06 and F1/00 taken), creates TopFrame, ComingStreet, Distance, Unit, 1.GuidingIcon
 // and 2.GuidingIcon (0x200 on channel 2, flushed as one 0x300), adds the five to the frame (0x22B, each answer matched,
 // a refusal a failure), keeps the created handles in kombi-most-layout, and reads the sizes of the objects it was
