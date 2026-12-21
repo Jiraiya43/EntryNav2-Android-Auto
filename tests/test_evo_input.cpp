@@ -1804,8 +1804,7 @@ int main(int argc, char** argv) {
         rec.n = 0;
         rv.data = &down;  // 2 steps down -> 2x AAK_MEDIA_NEXT
         k.onMessage(rv);
-        CHECK(rec.n == 4 && rec.evs[0].keycode == aa::AAK_MEDIA_NEXT &&
-              rec.evs[2].keycode == aa::AAK_MEDIA_NEXT);
+        CHECK(rec.n == 4 && rec.evs[0].keycode == aa::AAK_MEDIA_NEXT && rec.evs[2].keycode == aa::AAK_MEDIA_NEXT);
 
         rec.n = 0;
         rv.fkt = 0xC31;
