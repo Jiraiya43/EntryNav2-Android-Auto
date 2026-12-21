@@ -1744,6 +1744,80 @@ int main(int argc, char** argv) {
         f20.onMessage(mv);
         CHECK(seen.n > before && seen.s[seen.n - 1] == evo::MediaDoublePress::kOtherInput);
     }
+    // Steering wheel thumbwheel: 0xC30 RotarySteps (next/previous) and 0xC31 RotaryPress (play/pause).
+    {
+        evo::VmostMsgView rv;
+        rv.addr = 0x0100;
+        rv.fblock = 0x15;
+        rv.inst = 0x02;
+        rv.fkt = 0xC30;
+        rv.op = 0xC;
+        rv.len = 1;
+        unsigned steps = 0;
+        uint8_t dir = 0;
+        uint8_t up = 0x7E, down = 0x81, centre = 0x7F, invalid = 0xFF;
+        rv.data = &up;
+        CHECK(evo::decodeMflRotarySteps(rv, &steps, &dir) == 1 && steps == 1 && dir == 1);
+        rv.data = &down;
+        CHECK(evo::decodeMflRotarySteps(rv, &steps, &dir) == 1 && steps == 2 && dir == 2);
+        rv.data = &centre;
+        CHECK(evo::decodeMflRotarySteps(rv, &steps, &dir) == 0);
+        rv.data = &invalid;
+        CHECK(evo::decodeMflRotarySteps(rv, &steps, &dir) == 0);
+
+        rv.fkt = 0xC31;
+        uint8_t p1 = 1, p0 = 0, p2 = 2;
+        rv.data = &p1;
+        CHECK(evo::decodeMflRotaryPress(rv) == 1);
+        rv.data = &p0;
+        CHECK(evo::decodeMflRotaryPress(rv) == 0);
+        rv.data = &p2;
+        CHECK(evo::decodeMflRotaryPress(rv) == -1);
+
+        struct Rec {
+            aa::CcsEvent evs[16];
+            unsigned n;
+            bool trackOn;
+            static void onKey(const aa::CcsEvent& ev, void* u) {
+                Rec* r = static_cast<Rec*>(u);
+                if (r->n < 16) {
+                    r->evs[r->n++] = ev;
+                }
+            }
+            static bool queryTrack(void* u) { return static_cast<Rec*>(u)->trackOn; }
+        } rec;
+        memset(&rec, 0, sizeof(rec));
+        evo::EvoKnob k;
+        k.attachForTest(evo::INPUT_FORWARD, &Rec::onKey, &rec);
+        k.setTrackKeys(&Rec::queryTrack, &rec);
+
+        rv.fkt = 0xC30;
+        rv.data = &up;
+        k.onMessage(rv);
+        CHECK(rec.n == 0);  // music not on car's sound route
+
+        rec.trackOn = true;
+        k.onMessage(rv);  // 1 step up -> AAK_MEDIA_PREVIOUS (press + release)
+        CHECK(rec.n == 2 && rec.evs[0].keycode == aa::AAK_MEDIA_PREVIOUS && rec.evs[0].down == 1 &&
+              rec.evs[1].keycode == aa::AAK_MEDIA_PREVIOUS && rec.evs[1].down == 0);
+
+        rec.n = 0;
+        rv.data = &down;  // 2 steps down -> 2x AAK_MEDIA_NEXT
+        k.onMessage(rv);
+        CHECK(rec.n == 4 && rec.evs[0].keycode == aa::AAK_MEDIA_NEXT &&
+              rec.evs[2].keycode == aa::AAK_MEDIA_NEXT);
+
+        rec.n = 0;
+        rv.fkt = 0xC31;
+        rv.data = &p1;
+        k.onMessage(rv);
+        CHECK(rec.n == 0);  // sent on release, not press
+        rv.data = &p0;
+        k.onMessage(rv);
+        CHECK(rec.n == 2 && rec.evs[0].keycode == aa::AAK_MEDIA_PLAY_PAUSE && rec.evs[0].down == 1 &&
+              rec.evs[1].keycode == aa::AAK_MEDIA_PLAY_PAUSE && rec.evs[1].down == 0);
+        puts("PASS steering wheel thumbwheel (0xC30 RotarySteps -> next/prev, 0xC31 RotaryPress -> play/pause)");
+    }
     puts(
         "PASS ancienne molette BMW (C10/C20), lue seulement si la CCS35up reste muette, un seul protocole par voiture "
         "; "

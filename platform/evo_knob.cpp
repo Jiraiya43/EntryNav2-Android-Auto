@@ -100,6 +100,37 @@ int decodeSearchSwitch(const VmostMsgView& m) {
     return m.data[0];
 }
 
+int decodeMflRotarySteps(const VmostMsgView& m, unsigned* steps, uint8_t* direction) {
+    if (m.fblock != kVolumeFblock || m.inst != kVolumeMflInstance || m.fkt != kMflRotaryStepsFkt || m.op != 0xC ||
+        !m.data || m.len < 1) {
+        return 0;
+    }
+    const uint8_t raw = m.data[0];
+    if (raw == 0x7F || raw == 0xFF) {
+        return 0;
+    }
+    unsigned n = 0;
+    uint8_t dir = 0;
+    if (raw < 0x7F) {
+        dir = 1;
+        n = static_cast<unsigned>(0x7F - raw);
+    } else {
+        dir = 2;
+        n = static_cast<unsigned>(raw - 0x7F);
+    }
+    if (steps) {
+        *steps = n;
+    }
+    if (direction) {
+        *direction = dir;
+    }
+    return 1;
+}
+
+int decodeMflRotaryPress(const VmostMsgView& m) {
+    return decodeMflButton(m, kMflRotaryPressFkt);
+}
+
 bool isAppKey(uint32_t k) {
     return k == aa::AAK_TEL || k == aa::AAK_NAVIGATION || k == aa::AAK_MEDIA;
 }
@@ -149,6 +180,8 @@ EvoKnob::EvoKnob()
       mapToIdrive_(false),
       mapKey_(aa::CcsDecoder::slotName(aa::mapKeySlot(aa::defaultControllerCoding().gStyle))),
       telDown_(false),
+      rotaryPressDown_(false),
+      rotaryPressSince_(0),
       trackQuery_(nullptr),
       trackUser_(nullptr),
       rockerStatuses_(0),
@@ -562,6 +595,57 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
                      "track rocker: %s not sent, nor any rocker key from now on: iDrive's own skip decision reaches "
                      "the phone (this run)",
                      what);
+            }
+        }
+        // Steering wheel thumbwheel (0xC30 RotarySteps -> next/previous, 0xC31 RotaryPress -> play/pause) when
+        // the phone's music is on the car's sound route.
+        unsigned rotarySteps = 0;
+        uint8_t rotaryDir = 0;
+        if (trackQuery_ && decodeMflRotarySteps(m, &rotarySteps, &rotaryDir)) {
+            const uint32_t key = rotaryDir == 1 ? aa::AAK_MEDIA_PREVIOUS : aa::AAK_MEDIA_NEXT;
+            const char* what = rotaryDir == 1 ? "WHEEL_PREVIOUS" : "WHEEL_NEXT";
+            const char* why = mode_ != INPUT_FORWARD     ? "input not forwarded to Android Auto"
+                              : !cb_                     ? "no key callback"
+                              : !trackQuery_(trackUser_) ? "the phone's music is not on the car's sound route"
+                                                         : nullptr;
+            if (why) {
+                if (++rockerUnsent_ <= 16) {
+                    ELOG("Knob", "thumbwheel: %s not sent, %s", what, why);
+                }
+            } else {
+                const unsigned n = rotarySteps > kMaxMflRotarySteps ? kMaxMflRotarySteps : rotarySteps;
+                for (unsigned i = 0; i < n; ++i) {
+                    if (++events_ <= 400) {
+                        ELOG("Knob", "-> AA %s code=%u down=1 delta=0 (thumbwheel)", what, key);
+                    }
+                    forwardKey(key, what);
+                }
+            }
+        }
+        const int rotaryPress = trackQuery_ ? decodeMflRotaryPress(m) : -1;
+        if (rotaryPress == 1) {
+            if (!rotaryPressDown_) {
+                rotaryPressDown_ = true;
+                rotaryPressSince_ = monoMs();
+            }
+        } else if (rotaryPress == 0 && rotaryPressDown_) {
+            rotaryPressDown_ = false;
+            if (monoMs() - rotaryPressSince_ < TrackRocker::kLongPressMs) {
+                const char* why = mode_ != INPUT_FORWARD     ? "input not forwarded to Android Auto"
+                                  : !cb_                     ? "no key callback"
+                                  : !trackQuery_(trackUser_) ? "the phone's music is not on the car's sound route"
+                                                             : nullptr;
+                if (why) {
+                    if (++rockerUnsent_ <= 16) {
+                        ELOG("Knob", "thumbwheel: WHEEL_PLAY_PAUSE not sent, %s", why);
+                    }
+                } else {
+                    if (++events_ <= 400) {
+                        ELOG("Knob", "-> AA WHEEL_PLAY_PAUSE code=%u down=1 delta=0 (thumbwheel)",
+                             aa::AAK_MEDIA_PLAY_PAUSE);
+                    }
+                    forwardKey(aa::AAK_MEDIA_PLAY_PAUSE, "WHEEL_PLAY_PAUSE");
+                }
             }
         }
         // The steering wheel voice button stays with iDrive: it does not start Android Auto's Assistant.
