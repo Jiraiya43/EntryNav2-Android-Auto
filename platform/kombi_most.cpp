@@ -93,6 +93,9 @@ const size_t kCffOfferBytes = 6;
 bool offerAccepted(const uint8_t* data, size_t len) {
     return len != kCffOfferBytes || data[kCffOfferBytes - 1] < 4;
 }
+bool offerAccepted(const std::vector<uint8_t>& offer) {
+    return offer.size() != kCffOfferBytes || offer[kCffOfferBytes - 1] < 4;
+}
 
 bool hasGuidanceFblock(const std::vector<uint8_t>& registry) {
     for (size_t i = 0; i + 4 <= registry.size(); i += 4) {
@@ -1228,7 +1231,7 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
         if (registered_) {
             // Result [00] when accepted, [01] when the offer's display selection is 4 or more (as the navigation
             // answers).
-            const bool accept = offerAccepted(cffData_.empty() ? nullptr : &cffData_[0], cffData_.size());
+            const bool accept = offerAccepted(cffData_);
             if ((!haveCffLogged_ || cffData_ != lastCffLogged_) && cffLogged_ < kCffLogged) {
                 ++cffLogged_;
                 lastCffLogged_ = cffData_;
