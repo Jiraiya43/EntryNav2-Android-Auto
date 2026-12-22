@@ -38,6 +38,7 @@ def main():
         "IdriveTouchSwitch findTouchSwitch() {",
         "bool armSkipHook(SkipCallback callback) {",
         "bool armVoiceKeyHook(SkipCallback callback) {",
+        "bool armMediaKeyHook(SkipCallback callback, bool (*isOnScreen)()) {",
     ):
         body = entry_body(home, signature) if signature in home else ""
         guard = body.find("lookupRefused(")

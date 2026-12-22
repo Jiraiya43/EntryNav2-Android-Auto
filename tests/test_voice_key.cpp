@@ -14,6 +14,7 @@
 #include <map>
 #include <vector>
 
+#include "../hmiapp/media_key.hpp"
 #include "../hmiapp/skip_hook.hpp"
 #include "../hmiapp/voice_key.hpp"
 
@@ -339,6 +340,33 @@ int main() {
     dialog();
     dispatcherClass();
     hook();
+    // MEDIA key hook: codes 4, 5, 15 marked long only when Android Auto is on screen.
+    {
+        static bool s_onScreen = false;
+        struct OnScreen {
+            static bool get() { return s_onScreen; }
+        };
+        A::controllerEventVptr() = g_mflVtable;
+        A::mediaKeyOnScreen() = &OnScreen::get;
+        const uint32_t codes[] = {4, 5, 15};
+        for (size_t i = 0; i < 3; ++i) {
+            Event ev = mfl(g_mflVtable, kKey, codes[i], true, false);
+            s_onScreen = false;
+            CHECK(A::mediaKeyEvent(ev.bytes, kKey) == static_cast<int>(codes[i]));
+            CHECK(ev.bytes[A::kMflLongOffset] == 0);
+            s_onScreen = true;
+            CHECK(A::mediaKeyEvent(ev.bytes, kKey) == static_cast<int>(codes[i] | 0x100u));
+            CHECK(ev.bytes[A::kMflLongOffset] == 1);
+            Event rel = mfl(g_mflVtable, kKey, codes[i], false, false);
+            CHECK(A::mediaKeyEvent(rel.bytes, kKey) == -1 && rel.bytes[A::kMflLongOffset] == 0);
+            Event lng = mfl(g_mflVtable, kKey, codes[i], true, true);
+            CHECK(A::mediaKeyEvent(lng.bytes, kKey) == -1);
+        }
+        Event other = mfl(g_mflVtable, kKey, 1, true, false);
+        CHECK(A::mediaKeyEvent(other.bytes, kKey) == -1 && other.bytes[A::kMflLongOffset] == 0);
+        Event wrongVptr = mfl(g_otherVtable, kKey, 4, true, false);
+        CHECK(A::mediaKeyEvent(wrongVptr.bytes, kKey) == -1 && wrongVptr.bytes[A::kMflLongOffset] == 0);
+    }
     puts(
         "PASS voice key: the steering wheel's voice key read where iDrive writes it, with its event class's own vtable "
         "and any id of the group; the Assistant at a short press with Android Auto on screen, iDrive's voice dialog "

@@ -16,6 +16,7 @@
 #ifndef ENTRY_AAD_HMIAPP_IDRIVE_CODING_HPP
 #define ENTRY_AAD_HMIAPP_IDRIVE_CODING_HPP
 
+#include "media_key.hpp"
 #include "skip_hook.hpp"
 #include "voice_key.hpp"
 
@@ -72,6 +73,11 @@ int voiceKeyDialogAtPress(bool aaOnScreen);
 // Takes the listener off, if registered (onFinalize, destroy): one line logged when it did. iDrive's voice dialog
 // listener, if set aside, is not given back then: iDrive is ending, and its own destructor takes it off.
 void disarmVoiceKeyHook();
+// The centre-console MEDIA key (media_key.hpp): marks MEDIA presses as long while isOnScreen() is true so iDrive's
+// CHmiHomeApplication::controllerEvent skips opening the sources popup (screen 2026).
+bool armMediaKeyHook(SkipCallback callback, bool (*isOnScreen)());
+// Takes the MEDIA key listener off, if registered.
+void disarmMediaKeyHook();
 
 }  // namespace app
 }  // namespace evo

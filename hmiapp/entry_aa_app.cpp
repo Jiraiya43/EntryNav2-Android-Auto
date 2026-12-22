@@ -750,6 +750,26 @@ void onIdriveSkip(int reason) {
 // Assistant. Each event of the voice key logged, 30 at most.
 unsigned g_voiceLogs = 0;
 VoiceKeyPress g_voicePress;
+bool aaOnScreenForMediaKey() {
+    return readServiceState().onScreen();
+}
+
+unsigned g_mediaKeyLogs = 0;
+void onMediaKey(int codeAndFlag) {
+    try {
+        const bool suppressed = (codeAndFlag & 0x100) != 0;
+        const int code = codeAndFlag & 0xff;
+        if (++g_mediaKeyLogs <= 30) {
+            alog("centre-console media key: code %d, %s", code,
+                 suppressed ? "marked long (Android Auto on screen)" : "left to iDrive (off screen)");
+        }
+    } catch (abi::__forced_unwind&) {
+        throw;
+    } catch (...) {
+        alog("exception in onMediaKey");
+    }
+}
+
 void onVoiceKey(int event) {
     try {
         int atPress = -1;
@@ -798,6 +818,7 @@ bool appOnInit(bmw::PluginApp* self) {
         g_touch.set(findTouchSwitch());
         armSkipHook(&onIdriveSkip);
         armVoiceKeyHook(&onVoiceKey);
+        armMediaKeyHook(&onMediaKey, &aaOnScreenForMediaKey);
         alog(
             "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
             "Android Auto sound %s, larger text %s",
@@ -839,6 +860,7 @@ void appOnFinalize(bmw::PluginApp* self) {
         detachCarSignals();
         disarmSkipHook();
         disarmVoiceKeyHook();
+        disarmMediaKeyHook();
         self->onFinalize();
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
@@ -902,6 +924,7 @@ void destroyApp(void* app) {
         }
         disarmSkipHook();  // before HmiMain3D unloads the library (CAppManager::shutdown: destroy, then free)
         disarmVoiceKeyHook();
+        disarmMediaKeyHook();
         deletePluginApp(app);
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
