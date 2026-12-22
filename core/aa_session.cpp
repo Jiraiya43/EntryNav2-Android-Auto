@@ -88,6 +88,7 @@ AASession::AASession()
       vehicleId_(nullptr),
       audioPath_(nullptr),
       audioTaken_(nullptr),
+      audioLeadMs_(0),
       longestSilenceMs_(0),
       forcedAcks_(0),
       goodbye_(false),
@@ -169,9 +170,11 @@ uint64_t AASession::nowMs() const {
     return clock_.fn ? clock_.fn(clock_.user) / 1000 : locationClockMs();
 }
 
-void AASession::setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data, AudioTakenQuery taken) {
+void AASession::setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data, AudioTakenQuery taken,
+                             uint32_t takenLeadMs) {
     audioPath_ = query;
     audioTaken_ = taken;
+    audioLeadMs_ = takenLeadMs;
     audio_.fn = cb;
     audio_.user = user_data;
 }
@@ -591,8 +594,9 @@ bool AASession::sendPlayedAcks() {
     uint32_t given = 0, taken = 0, perSecond = 0;
     const bool counted = audioTaken_ && audioTaken_(channel::kMediaAudio, &given, &taken, &perSecond, audio_.user);
     const unsigned forcedBefore = playedAcks_.forced();
-    unsigned due = counted ? playedAcks_.due(taken, PlayedAcks::leadBytes(perSecond), static_cast<uint32_t>(nowMs()))
-                           : playedAcks_.flush();
+    unsigned due =
+        counted ? playedAcks_.due(taken, PlayedAcks::leadBytes(perSecond, audioLeadMs_), static_cast<uint32_t>(nowMs()))
+                : playedAcks_.flush();
     forcedAcks_ += playedAcks_.forced() - forcedBefore;
     while (due-- > 0) {
         if (!sendSealed(channel::kMediaAudio, message::mediaAck(mediaSessions_[channel::kMediaAudio]))) {

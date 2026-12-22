@@ -2337,24 +2337,25 @@ std::string carCompass() {
 
 // Sound through Android Auto, the music acked as the car plays it (core/played_acks.hpp). With the output's counts
 // (CarAudio::takenQuery), the music's setup gives the phone the wider window; a message of channel 9 is acked once its
-// end is within the lead of what the output took (here 16 bytes: 40 bytes a second), or a second after it came; what
-// still waits when the stream stops, or starts again with another session id, is acked at once with the id it came
-// with; a prompt as it comes. Without the counts, the music as it comes in the usual window. On the test's clock. An
-// empty verdict: passed.
+// end is within the lead of what the output took (here 16 bytes: 100 ms of 160 bytes a second), or a second after it
+// came; what still waits when the stream stops, or starts again with another session id, is acked at once with the id
+// it came with; a prompt as it comes. Without the counts, the music as it comes in the usual window. On the test's
+// clock. An empty verdict: passed.
 std::atomic<uint32_t> g_given, g_taken;  // the car output's counts
 void onCountedSound(uint8_t channel, aa::AudioEvent ev, uint32_t, const uint8_t*, size_t len, void*) {
     if (channel == aa::channel::kMediaAudio && ev == aa::AudioEvent::kData) {
         g_given += static_cast<uint32_t>(len);
     }
 }
+// A lead of 16 bytes, two messages of 8.
+const uint32_t kCountedPerSecond = 160, kCountedLeadMs = 100;
 bool carCounts(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void*) {
     if (channel != aa::channel::kMediaAudio) {
         return false;
     }
     *given = g_given.load();
     *taken = g_taken.load();
-    // A lead of 16 bytes, two messages of 8, whatever the lead's length.
-    *perSecond = (16 * 1000 + aa::PlayedAcks::kLeadMs - 1) / aa::PlayedAcks::kLeadMs;
+    *perSecond = kCountedPerSecond;
     return true;
 }
 unsigned acksOn(const std::vector<std::string>& log, unsigned channel) {
@@ -2418,7 +2419,8 @@ std::string musicAckedAsPlayed() {
         fake::SessionClock clock;
         std::vector<std::string> log;
         Link link(true, &clock);
-        link.session.setAudioPath(carTakesSound, onCountedSound, nullptr, counted ? carCounts : nullptr);
+        link.session.setAudioPath(carTakesSound, onCountedSound, nullptr, counted ? carCounts : nullptr,
+                                  kCountedLeadMs);
         Phone phone(link.phoneFd, log);
         phone.handshake();
         phone.discover();

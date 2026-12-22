@@ -19,14 +19,15 @@
 //    clocks drift (LeastOf): a link that stays slow does not move the music, its slack shrinks. A message placed at P
 //    is heard at P + floor + the latency: one that came the quickest way waits the latency, one the link held back
 //    waits less.
-//  - The latency is kLatencyUs (0.4 s: the link's usual silences, car log 22/12, stay under 0.32 s), and grows as
-//  CarPlay's jitter buffer re-buffers: a message that comes later than
-//    that (the phone's radio slowed for a second or two) is kept, heard late after a gap, and the latency grows by
-//    what it was late, up to kLatencyMostUs, so that the same stall does not cut the music twice; it comes back to
-//    kLatencyUs kLatencyHoldUs after the last such message, by kLatencyBackPpm (the music a little faster, unheard).
-//    Past kLatencyMostUs, what comes too late is dropped, the excess of the message that reached it at the next
-//    message. A new stream (the phone starts its music again) starts at kLatencyUs, or after what the output still
-//    holds of the last one, up to the latency of the moment.
+//  - The latency starts at its base, given for the link (latencyFor): kWifiLatencyUs (0.8 s) over the unit's own Wi-Fi,
+//    whose music comes 0.3 to 1.7 s late a few times per drive; kUsbLatencyUs (0.2 s) over USB, not less: the phone
+//    sends its music in pieces of about 43 ms and the car's output holds only 46 ms. It grows as CarPlay's jitter
+//    buffer re-buffers: a message that comes later than that (the phone's radio slowed for a second or two) is kept,
+//    heard late after a gap, and the latency grows by what it was late, up to kLatencyMostUs, so that the same stall
+//    does not cut the music twice; it comes back to its base kLatencyHoldUs after the last such message, by
+//    kLatencyBackPpm (the music a little faster, unheard). Past kLatencyMostUs, what comes too late is dropped, the
+//    excess of the message that reached it at the next message. A new stream (the phone starts its music again) starts
+//    at the base, or after what the output still holds of the last one, up to the latency of the moment.
 //  - The car's output (EvoAudioOut::pushAt) makes each message heard at that time: silence before it where sound is
 //    missing (at the start, after sound the phone lost), and when it would be heard late though it came in time (the
 //    places moved earlier: the phone read a burst at a stream's start), the oldest dropped (the start's silence, as a
@@ -103,7 +104,7 @@ struct MusicClockStats {
     bool unusable;          // the phone's music stamps were found unusable (another unit): played as it comes
     int errorMs;            // the music heard that late of its time, smoothed (negative: early)
     int speedPpm;           // the music's speed, in millionths above 1
-    int latencyMs;          // the latency of the moment (kLatencyUs, more after late sound was kept)
+    int latencyMs;          // the latency of the moment (its base, more after late sound was kept)
     unsigned kept;          // messages that came late, kept, the latency grown by them
     unsigned nudges;        // places moved to the stamps
     unsigned jumps;         // pauses, or sound the phone lost for longer than kJumpUs
@@ -117,7 +118,8 @@ struct MusicClockStats {
 
 class MusicClock {
 public:
-    static const int64_t kLatencyUs = 400000;        // the music heard 0.4 s after the quickest way ...
+    static const int64_t kWifiLatencyUs = 800000;    // the music heard that long after the quickest way: Wi-Fi,
+    static const int64_t kUsbLatencyUs = 200000;     // and USB, a cable or a wireless dongle ...
     static const int64_t kLatencyMostUs = 2000000;   // ... up to 2 s after sound that came late (kept)
     static const int64_t kLatencyHoldUs = 30000000;  // the latency kept 30 s after the last late sound ...
     static const int kLatencyBackPpm = 1000;         // ... then back by 1 ms a second, the music that much faster
@@ -139,13 +141,22 @@ public:
     static const int64_t kCheckSpanUs = 500000;   // ... each over 500 ms or more
     static const int kNoError = -2147483647 - 1;  // the output could not tell (EvoAudioOut::kNoTime)
 
-    MusicClock() : latencyUs_(kLatencyUs) { reset(); }
+    // The base latency of the phone's link: USB, or the unit's own Wi-Fi.
+    static int64_t latencyFor(bool usb) {
+        if (usb) {
+            return kUsbLatencyUs;
+        }
+        return kWifiLatencyUs;
+    }
+
+    // baseUs: the latency the music starts at and comes back to (latencyFor()).
+    explicit MusicClock(int64_t baseUs) : baseUs_(baseUs), latencyUs_(baseUs) { reset(); }
 
     // A new session: nothing known.
     void reset() {
         floor_.reset();
         pictureFloor_.reset();
-        latencyUs_ = kLatencyUs;  // newStream() keeps what it may of the latency of the moment: none in a new session
+        latencyUs_ = baseUs_;  // newStream() keeps what it may of the latency of the moment: none in a new session
         newStream();
         drift_ = 0;
         speedPpm_ = 0;
@@ -174,8 +185,8 @@ public:
         pictures_ = 0;
         lastPlaceUs_ = 0;
     }
-    // The phone starts its music again: places start over at its next stamp, floors and drift kept, at kLatencyUs or,
-    // while the output still holds heldUs of the last stream's sound, at that, up to the latency of the moment: the
+    // The phone starts its music again: places start over at its next stamp, floors and drift kept, at the base latency
+    // or, while the output still holds heldUs of the last stream's sound, at that, up to the latency of the moment: the
     // new stream starts after it, neither of them cut (a pause and a play again within the latency).
     void newStream(int64_t heldUs = 0) {
         anchored_ = false;
@@ -187,8 +198,8 @@ public:
         keepLate_ = false;
         lastHeardUs_ = 0;
         latencyUs_ = heldUs < latencyUs_ ? heldUs : latencyUs_;
-        latencyUs_ = latencyUs_ > kLatencyUs ? latencyUs_ : kLatencyUs;
-        keptAtUs_ = 0;  // above kLatencyUs, it comes back at once
+        latencyUs_ = latencyUs_ > baseUs_ ? latencyUs_ : baseUs_;
+        keptAtUs_ = 0;  // above the base, it comes back at once
         backFromUs_ = 0;
     }
 
@@ -302,8 +313,9 @@ public:
     // The music's speed for the next message (1: as it comes). Above 1 when the music is heard late, and while the
     // latency comes back.
     double speed() const { return 1.0 + speedPpm_ * 1e-6; }
-    // The latency of the moment, in us (kLatencyUs, more after late sound was kept).
+    // The latency of the moment, in us (its base, more after late sound was kept).
     int64_t latencyUs() const { return latencyUs_; }
+    int64_t baseUs() const { return baseUs_; }
 
     // A picture stamped ptsUs read at nowUs: every one, so that the picture's floor and stamps are known. True with
     // dueUs when it should wait for its sound: music placed within kActiveUs, outputPlays (the car plays it), the
@@ -370,11 +382,11 @@ private:
         windowCount_ = 0;
     }
 
-    // The latency coming back to kLatencyUs: kLatencyHoldUs after the last late sound kept, by kLatencyBackPpm of the
+    // The latency coming back to its base: kLatencyHoldUs after the last late sound kept, by kLatencyBackPpm of the
     // time since; the music plays that much faster meanwhile (backPpm()), so that nothing is heard but the pitch moved
     // by a thousandth.
     void comeBack(int64_t nowUs) {
-        if (latencyUs_ <= kLatencyUs || nowUs - keptAtUs_ < kLatencyHoldUs) {
+        if (latencyUs_ <= baseUs_ || nowUs - keptAtUs_ < kLatencyHoldUs) {
             backFromUs_ = 0;
             return;
         }
@@ -383,13 +395,13 @@ private:
             if (back <= 0) {
                 return;  // the time adds up until a microsecond is due
             }
-            latencyUs_ = latencyUs_ - back > kLatencyUs ? latencyUs_ - back : kLatencyUs;
+            latencyUs_ = latencyUs_ - back > baseUs_ ? latencyUs_ - back : baseUs_;
             backFromUs_ += back * 1000000 / kLatencyBackPpm;
             return;
         }
         backFromUs_ = nowUs;
     }
-    double backPpm() const { return latencyUs_ > kLatencyUs && backFromUs_ ? kLatencyBackPpm : 0; }
+    double backPpm() const { return latencyUs_ > baseUs_ && backFromUs_ ? kLatencyBackPpm : 0; }
 
     // The picture's floor less the music's. The music's stamps come in ms on 32 bits (they wrap after 49.7 days of
     // the phone's clock) and the picture's in us on 64: on one clock they differ by whole turns of the ms, taken out.
@@ -513,7 +525,8 @@ private:
     bool exactNext_;
     int usedTolerance_;
     bool keepLate_;       // the message just placed came late: kept and the latency grown (dropsLate())
-    int64_t latencyUs_;   // kLatencyUs, more after late sound was kept
+    int64_t baseUs_;      // the link's latency (latencyFor())
+    int64_t latencyUs_;   // baseUs_, more after late sound was kept
     int64_t keptAtUs_;    // the last late sound kept, 0: none since the stream started
     int64_t backFromUs_;  // the latency comes back from then, 0: it does not
     int64_t lastHeardUs_, lastPlaceUs_;

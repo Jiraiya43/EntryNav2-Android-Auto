@@ -6,9 +6,10 @@
  * take every frame but play only once started, as ALSA after snd_pcm_set_params (a whole buffer, 200 ms, written or
  * snd_pcm_start), refuse to open as many times as fake_play_refuse() says, or report one underrun
  * (tests/test_car_audio.cpp); with counters each test reads back. An output made real-time (fake_play_realtime) plays
- * on the clock instead: its 200 ms buffer drains at its rate once started, a write takes only what fits, and one that
- * comes after the buffer ran dry is an underrun. Built with the soname libasound.so.2: once the test
- * has loaded it, the dlopen("libasound.so.2") of the code under test gets this library, never the PC's own. */
+ * on the clock instead: its buffer (200 ms, or what fake_play_buffer() says, as the car's 46) drains at its rate once
+ * started, a write takes only what fits, and one that comes after the buffer ran dry is an underrun. Built with the
+ * soname libasound.so.2: once the test has loaded it, the dlopen("libasound.so.2") of the code under test gets this
+ * library, never the PC's own. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <pthread.h>
@@ -19,7 +20,7 @@
 
 enum { kSound = 0, kSilent = 1, kBroken = 2 };
 enum { kNonBlocking = 1, kFramesPerMs = 16, kPeriodFrames = 320 };
-enum { kPlayback = 0, kOutputs = 24 };
+enum { kPlayback = 0, kOutputs = 32 };
 
 struct fake_pcm {
     int mode;
@@ -42,6 +43,7 @@ struct fake_output {
     int opens, openNow, refuse;
     unsigned rate, channels;
     int realtime;
+    int bufferMs; /* of a real-time output; 0: 200 */
     long long underruns;
     int stuck;       /* a wait says "room" at once while a write takes nothing */
     long long waits; /* snd_pcm_wait calls */
@@ -156,6 +158,15 @@ void fake_play_realtime(const char* name) {
     }
     pthread_mutex_unlock(&g_mu);
 }
+/* A real-time output's buffer, when ALSA gives less than asked, as the car's asound.conf does. */
+void fake_play_buffer(const char* name, int ms) {
+    pthread_mutex_lock(&g_mu);
+    const int i = outputSlot(name);
+    if (i >= 0) {
+        g_outputs[i].bufferMs = ms;
+    }
+    pthread_mutex_unlock(&g_mu);
+}
 void fake_play_stuck(const char* name, int on) {
     pthread_mutex_lock(&g_mu);
     const int i = outputSlot(name);
@@ -261,7 +272,8 @@ static void startOutput(struct fake_pcm* p) {
 }
 /* A real-time output: its buffer in frames, and what of it is still to play (below 0: it ran dry). */
 static long long bufferFrames(const struct fake_pcm* p) {
-    return (long long)p->rate / 5;
+    const int ms = g_outputs[p->output].bufferMs;
+    return (long long)p->rate * (ms ? ms : 200) / 1000;
 }
 static long long rtFill(const struct fake_pcm* p) {
     return p->rtFrames - (nowMs() - p->rtStartMs) * (long long)p->rate / 1000;
