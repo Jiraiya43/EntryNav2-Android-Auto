@@ -1179,6 +1179,12 @@ void checkCarAudio() {
         port.refuseLast();
         tick(car, port);
         CHECK(g_losses == 1 && !evo::CarAudio::pathQuery(&car));
+        port.table({0x001});  // not empty at once, nor at the end of the time that judges the refusal: it counts
+        usleep((A::kJudgeMs + 50) * 1000);
+        tick(car, port);
+        port.table({0x001});
+        tick(car, port);
+        CHECK(!evo::CarAudio::pathQuery(&car));
         car.finish(port);
     }
     // The ConnectionMaster never answers: refused after kCheckMs, said why; nothing was built.

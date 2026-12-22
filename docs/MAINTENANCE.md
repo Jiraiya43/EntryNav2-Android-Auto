@@ -208,7 +208,7 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 | `table at start: 001 058`, `table at session start: 001 058` | The ConnectionMaster's table, at the service's start and at each session |
 | `table changed: 315 058` | While a route is held, when the table read every 3 s has changed (not every 3 s) |
 | `asks 0x315 (handle 0xea00)` | A route asked: `0x315` music, `0x31a` prompt, `0x319` the Assistant's voice |
-| `build of 0x315 granted after 5230 ms, 3 ProcessingAck`, `build of 0x315 refused after 40 ms: ErrorAck 41` | The car's answer, its delay, its `ProcessingAck`s or the bytes of its error |
+| `build of 0x315 granted after 5230 ms, 3 ProcessingAck`, `build of 0x315 refused after 40 ms: ErrorAck 41` | The car's answer, its delay, its `ProcessingAck`s or the bytes of its error. `(nothing connected in the last table)` after it: the car's sound was probably off, and then the refusal does not count |
 | `0x315: no answer 15000 ms after the request, 2 ProcessingAck`, `0x315: vmostd never took the request` | No answer in time |
 | `0x315 took the place of 0x001`, `0x315: what it took the place of is not known (2 entertainment sources left)` | The source the music replaced |
 | `0x315 left the table, not asked again: another source took it`, `... the audio knob was pressed`, `... asked again 3 times already`, `... no table to compare`; `0x31a left the table: another source took it` | A route gone by the driver's doing, or left gone: the phone is told |
@@ -284,7 +284,13 @@ During a session the sound never ends or delays Android Auto:
   sound; a prompt refused is not heard, nor are the next prompts of the session (the phone is not told: Android Auto
   has no loss for its prompts alone). The next sessions use Bluetooth until Android Auto is started again. Which
   `ErrorAck` codes would mean a passing refusal (during a call, an announcement) is not known on this car: every
-  refusal counts.
+  refusal counts, but one.
+- The car's sound switched off is that one: with the ignition off and the phone still connected, the car drops every
+  connection, its table is empty, and a route asked then is refused (seen twice on a G20: `ErrorAck 07 01 03 15`). The
+  phone is told it lost the sound, and that is all: with the ignition on again, playing on the phone asks for the route
+  as before, and the next prompts ask for theirs. The tables of the 2 s after a refusal decide: one read at once, one
+  at the end, and those the car sends as its connections go; one of them empty, or a route granted meanwhile, and the
+  refusal does not count.
 - The steering wheel's track buttons (ControlElementsMFL `15.02` function `0x511`): while the car plays the phone's
   music, iDrive counts it as CarPlay's and hands them to CarPlay, where no phone is, so the service sends the phone
   the next or previous track itself, when the button is released, as iDrive does with Bluetooth audio; a press held a
