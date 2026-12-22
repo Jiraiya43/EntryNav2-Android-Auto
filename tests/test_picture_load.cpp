@@ -118,12 +118,30 @@ void checkStops() {
     CHECK(q.load.video());
 }
 
+// The driver goes through lists at a standstill: heavy, but never a video; one that was called so ends at once.
+void checkInput() {
+    Phone p;
+    p.run(16000, 0);
+    for (int i = 0; i < 20; ++i) {
+        p.load.input(p.now);
+        p.run(2000, 400000);
+        CHECK(!p.load.video());
+    }
+    p.run(5900, 400000);  // 7.9 s after the last input
+    CHECK(!p.load.video());
+    p.run(300, 400000);  // a clip picked, and left to play: a video after 5 + 3 s
+    CHECK(p.load.video());
+    p.load.input(p.now);
+    CHECK(!p.load.video());
+}
+
 }  // namespace
 
 int main() {
     checkMapAndVideo();
     checkEdges();
     checkStops();
+    checkInput();
     if (g_failed) {
         printf("FAIL picture load: %d checks failed\n", g_failed);
         return 1;
@@ -131,6 +149,6 @@ int main() {
     puts(
         "PASS picture load: a map, a map scrolled by hand, a video after 3 s, its calm scenes, the phone's "
         "screens after 10 s, a session's first 15 s, the limits, a caller that stops, a new session, the car's stops "
-        "and starts");
+        "and starts, the driver's inputs");
     return 0;
 }

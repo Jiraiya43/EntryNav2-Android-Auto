@@ -557,6 +557,7 @@ int main(int argc, char** argv) {
     bool paceRunning = false;  // logs kept: the phone's longest silence and the frame gaps, every 10 s of a session
     evo::PictureLoad picture;  // a video on the phone's picture, whose frames wait for their sound at a standstill
     bool stillSeen = false;    // the car standing still, as the last turn saw it
+    unsigned inputsSeen = 0;   // ServiceApp::phoneInputs at the last turn
     uint32_t paceMs = 0;
     evo::AdvertisementSchedule advertisement(service ? 60000 : 0);
     while (!quit) {
@@ -607,6 +608,11 @@ int main(int argc, char** argv) {
                 if (still != stillSeen) {
                     stillSeen = still;
                     picture.restart(nowMs);
+                }
+                const unsigned inputs = app.phoneInputs.load();
+                if (inputs != inputsSeen) {
+                    inputsSeen = inputs;
+                    picture.input(nowMs);
                 }
                 picture.add(nowMs, app.videoBytes.load());
                 app.pictureWaits = picture.video() && still;

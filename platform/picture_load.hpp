@@ -13,7 +13,9 @@
 // opens with a few heavy seconds of its own (its first pictures, its screens sliding in): nothing is called a video in
 // its first kSettleS seconds. A map in motion weighs what a video does, and standing still it hardly weighs: the
 // caller restarts the count when the car stops and when it moves off (restart()), so that a map that scrolled is not
-// taken for a video once the car stands still.
+// taken for a video once the car stands still. Lists and menus gone through at a standstill weigh what a video does
+// too (car log 22/12: 150 to 230 kB/s, every picture then 1 s late): nothing is a video while the driver uses Android
+// Auto, nor in the kInputS seconds after (input()).
 //
 // Pure: the bytes are the caller's count, the clock too.
 #ifndef ENTRY_AAD_PLATFORM_PICTURE_LOAD_HPP
@@ -27,7 +29,7 @@ class PictureLoad {
 public:
     static const uint32_t kVideoBytes = 150000;  // a second
     static const uint32_t kStillBytes = 60000;   // a second
-    static const unsigned kOnS = 3, kOffS = 10, kSettleS = 15;
+    static const unsigned kOnS = 3, kOffS = 10, kSettleS = 15, kInputS = 5;
 
     PictureLoad() { reset(); }
 
@@ -36,6 +38,7 @@ public:
         started_ = video_ = false;
         filled_ = age_ = 0;
         since_ = total_ = sum_ = lastSecond_ = 0;
+        calm_ = kInputS;
         for (unsigned i = 0; i < kOffS; ++i) {
             seconds_[i] = 0;
         }
@@ -55,6 +58,12 @@ public:
         }
     }
 
+    // The driver turned, pressed or touched something in Android Auto: its screens move, and must follow at once.
+    void input(uint32_t nowMs) {
+        restart(nowMs);
+        calm_ = 0;
+    }
+
     // total: the bytes of picture received so far, wrapping at 2^32. Any pace; true when video() changed.
     bool add(uint32_t nowMs, uint32_t total) {
         if (!started_) {
@@ -72,6 +81,10 @@ public:
                 seconds_[i] = seconds_[i - 1];
             }
             seconds_[0] = lastSecond_ = sum_;
+            if (calm_ < kInputS) {
+                ++calm_;
+                seconds_[0] = 0;  // the driver's doing: weighs nothing
+            }
             sum_ = 0;  // a pause of the caller: the seconds it skipped weigh nothing
             filled_ = filled_ < kOffS ? filled_ + 1 : filled_;
             age_ = age_ < kSettleS ? age_ + 1 : age_;
@@ -105,6 +118,7 @@ private:
     bool started_, video_;
     uint32_t since_, total_, sum_, lastSecond_;
     uint32_t seconds_[kOffS];  // the newest first
+    unsigned calm_;            // whole seconds since the driver's last input, up to kInputS
     unsigned filled_, age_;    // whole seconds so far, up to kOffS and kSettleS
 };
 
