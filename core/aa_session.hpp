@@ -78,9 +78,9 @@ public:
     // The phone ended this session with ByeBye (the user left Android Auto), rather than going silent or breaking the
     // connection. Read by the ended callback; reset by start().
     bool phoneSaidGoodbye() const { return goodbye_.load(); }
-    // The car gives the session up, as when the phone is gone (its video decoder stalled). From a callback on the
-    // session thread only: the session ends once that callback returns, its ended callback runs, and
-    // phoneSaidGoodbye() stays false.
+    // The car gives the session up, as when the phone is gone (its video decoder stalled): the session ends once the
+    // callback that calls this returns, or, called from another thread, with the phone's next message (a silent phone
+    // is pinged after 2 s). Its ended callback runs, and phoneSaidGoodbye() stays false.
     void giveUp() { givenUp_ = true; }
 
     // Set before start().
@@ -140,8 +140,9 @@ public:
     void postRelativeEvent(uint32_t keycode, int delta);  // rotary steps (keycode 65536, ROTARY_CONTROLLER)
     // The car takes (false) or gives back (true) the screen: an unrequested video focus indication.
     void postVideoFocus(bool projected);
-    // The decoder lost a video frame. Any thread; the session asks the phone for a keyframe when it may.
-    void postKeyframeRequest();
+    // The decoder lost a video frame, or was replaced (newDecoder) and waits for a keyframe. Any thread; the session
+    // asks the phone for one when it may (keyframe_request.hpp).
+    void postKeyframeRequest(bool newDecoder = false);
     // The car's day or night, kept across sessions: a NIGHT_MODE event once the phone started that sensor.
     void postNightMode(bool night);
     // The car's own navigation guides (true) or not, kept across sessions: one guidance at a time. While it guides,
@@ -214,7 +215,7 @@ private:
     // The phone's guidance starts or ends (its focus requests, its guidance state): true when a start just had the car
     // stop its own guidance.
     bool onPhoneGuidance(bool guides);
-    void askKeyframe();
+    void askKeyframe(bool newDecoder);
 
     // One handler per route (aa_channels.cpp); dispatch() is false when the session must end.
     bool dispatch(uint8_t channel, const Message& message);
@@ -271,9 +272,9 @@ private:
     std::atomic<uint32_t> forcedAcks_;
     std::atomic<bool> goodbye_;  // set on the session thread, read by the ended callback
     // Session thread only.
-    uint64_t lastReceivedMs_;  // when the phone last sent anything, 0 before its first byte
-    uint64_t connectedMs_;     // when the session thread started on this connection
-    bool givenUp_;             // giveUp() was called
+    uint64_t lastReceivedMs_;    // when the phone last sent anything, 0 before its first byte
+    uint64_t connectedMs_;       // when the session thread started on this connection
+    std::atomic<bool> givenUp_;  // giveUp() was called
     TlsClient tls_;
     MessageAssembler assembler_;
     bool videoReady_;   // the phone set the video channel up: a focus can go

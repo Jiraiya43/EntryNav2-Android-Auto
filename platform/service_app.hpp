@@ -138,8 +138,8 @@ public:
 
     // ---- state ----
     // mu: state flags only, held briefly (the vMOST, session and control threads take it). videoMu: the picture's
-    // LayerManagerControl runs and video restarts, which can last seconds; only the main loop and connected() take it,
-    // always after connectMu and never while holding mu.
+    // LayerManagerControl runs and video restarts, which can last seconds; only the main loop, connected() (always
+    // after connectMu) and the session thread that replaces a decoder take it, never while holding mu.
     pthread_mutex_t mu, connectMu, videoMu;
     bool stopping, wirelessDone, focus, ready, tcpPreparing;
     bool reverse;                 // service: reverse gear from the iDrive app hides the picture (camera)
@@ -158,10 +158,13 @@ public:
     std::atomic<unsigned> videoBytes;   // the picture's weight (platform/picture_load.hpp), wrapping
     // While the phone's picture is a video and the car stands still (the main loop says so: pictureWaits), its frames
     // wait as long as the music does (platform/picture_delay.hpp). The decoder gave up on a frame handed over late:
-    // the session thread ends the session at its next frame.
+    // the session thread replaces it at its next frame, or ends the session (replaceDecoder).
     PictureDelay pictureDelay;
     std::atomic<bool> pictureWaits;
     std::atomic<bool> decoderStalled;
+    bool decoderReplaced;        // in this session, last at decoderReplacedMs; the session thread's
+    uint32_t decoderReplacedMs;  // (both set while no session runs otherwise)
+    uint32_t blackSinceMs;       // the main loop's: last time a replaced decoder was not waiting for its keyframe
     // In park, the parking brake on, or the wheels at 0 (a red light in drive), as the car's last statuses say
     // (CarVehicle): where a video may be watched. The wheel speed is read only in a car with BMW's GPS (main.cpp:
     // readWheelSpeed); without it, park or the brake. Any thread.
@@ -174,6 +177,7 @@ public:
 private:
     // A phone connection, from the TCP listener or the USB loop: the video is made ready and the session starts.
     void startProjection(int fd, bool overUsb);
+    bool replaceDecoder(const uint8_t* data, size_t len, uint64_t pts);
     // True when the access point's beacon was just rebuilt because a station is on 802.11n: this connection is refused.
     bool phoneMustRejoin();
 

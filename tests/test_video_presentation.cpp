@@ -135,6 +135,8 @@ static void closeQueueEnd(int end) {
         queue[end] = -1;
     }
 }
+static void decoderEvent(int type);
+static int eventAtStart = 0;  // sent by the next xsv_start, 0 for none
 extern "C" {
 xsv_handle xsv_open(int, uint32_t, const char*) {
     assert(queue[0] < 0 && pipe(queue) == 0);
@@ -159,6 +161,10 @@ int xsv_update(xsv_handle) {
 }
 int xsv_start(xsv_handle) {
     decoderOpen = true;
+    if (eventAtStart) {
+        decoderEvent(eventAtStart);
+        eventAtStart = 0;
+    }
     return 0;
 }
 int xsv_stop(xsv_handle) {
@@ -377,6 +383,41 @@ static void abortedDecoder(evo::EvoVideo& video, const evo::EvoVideoConfig& cfg)
     assert(video.init(cfg) && video.start());
     video.setVisible(true);
     assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) == Fate::kDecoding);  // a new decoder takes frames again
+    video.stop();
+}
+
+// The same decoder replaced in the middle of the phone's stream (ServiceApp::replaceDecoder): the one that gave up as
+// it started is known for it, the new one gets nothing before the phone's next keyframe, and that one with SPS/PPS in
+// front although the phone sent them to the first.
+static void replacedDecoder(evo::EvoVideo& video, const evo::EvoVideoConfig& cfg) {
+    typedef evo::FrameFate Fate;
+    eventAtStart = XSV_EVENT_ABORTED;
+    assert(video.init(cfg) && video.start());
+    const long long since = nowMs();
+    while (!video.aborted() && nowMs() - since < 2000) {
+        usleep(1000);
+    }
+    assert(video.aborted());
+    video.postCodecConfig(kSpsPps, sizeof(kSpsPps));
+    assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) == Fate::kLost);
+    video.stop();
+    assert(video.init(cfg) && video.start() && !video.aborted());
+    assert(!video.awaitsKeyframe());
+    video.waitKeyframe();
+    forgetHanded();
+    for (int i = 0; i < 3; ++i) {
+        assert(video.postVideoFrame(kSlice, sizeof(kSlice), 0) == Fate::kLost);
+    }
+    assert(!handedSoFar() && video.awaitsKeyframe());
+    static uint8_t tooBig[kBufBytes + 8];
+    memcpy(tooBig, kIdr, sizeof(kIdr));
+    assert(video.postVideoFrame(tooBig, sizeof(tooBig), 0) == Fate::kLost && video.awaitsKeyframe());
+    assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) == Fate::kDecoding && configThenIdr());
+    assert(!video.awaitsKeyframe());
+    assert(video.postVideoFrame(kSlice, sizeof(kSlice), 0) == Fate::kDecoding);
+    video.stop();
+    assert(video.init(cfg) && video.start());  // a decoder started with the session waits for nothing
+    assert(video.postVideoFrame(kSlice, sizeof(kSlice), 0) == Fate::kDecoding);
     video.stop();
 }
 
@@ -808,6 +849,8 @@ int main() {
     puts("PASS video presentation: a decoder that keeps every buffer 3 s on screen is reported once, then no waiting");
     abortedDecoder(video, cfg);
     puts("PASS video presentation: a decoder that aborted its stream gets nothing more, reported once on screen");
+    replacedDecoder(video, cfg);
+    puts("PASS video presentation: a decoder replaced in the stream waits for a keyframe, SPS/PPS in front of it");
     brokenEventQueue(video, cfg);
     puts("PASS video presentation: decoder events read from its queue; a queue that hung up ends the event thread");
     frameGapRule();

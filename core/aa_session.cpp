@@ -196,8 +196,8 @@ void AASession::postVideoFocus(bool projected) {
     inbox_.postFocus(projected);
 }
 
-void AASession::postKeyframeRequest() {
-    inbox_.postKeyframeRequest();
+void AASession::postKeyframeRequest(bool newDecoder) {
+    inbox_.postKeyframeRequest(newDecoder);
 }
 
 void AASession::postNightMode(bool night) {
@@ -814,7 +814,7 @@ void AASession::sendCarInput() {
         onCarKeptGuidance();
     }
     if (batch.keyframe) {
-        askKeyframe();
+        askKeyframe(batch.newDecoder);
     }
     if (batch.audioLoss && audioOverAa_) {
         sendSealed(channel::kControl, message::audioFocusLoss());  // a failed send ends the session (sendExactly)
@@ -975,13 +975,13 @@ bool AASession::onPhoneGuidance(bool guides) {
 
 // A lost frame leaves the picture broken until the phone's next keyframe: the focus is taken away and given back at
 // once, which restarts the phone's encoder with one (keyframe_request.hpp). Only while the picture is projected.
-void AASession::askKeyframe() {
-    if (!videoReady_ || !projected_ || !keyframe_.allow(nowMs())) {
+void AASession::askKeyframe(bool newDecoder) {
+    if (!videoReady_ || !projected_ || !keyframe_.allow(nowMs(), newDecoder)) {
         return;
     }
     const bool sent = sendVideoFocus(false, true) && sendVideoFocus(true, true);
-    printf("[AASession] video frame lost: keyframe asked of the phone (focus off and on) %s\n",
-           sent ? "sent" : "SEND FAILED");
+    printf("[AASession] %s: keyframe asked of the phone (focus off and on) %s\n",
+           newDecoder ? "new video decoder" : "video frame lost", sent ? "sent" : "SEND FAILED");
 }
 
 }  // namespace aa

@@ -146,6 +146,59 @@ static void loseSession(evo::ServiceApp& app) {
     assert(!app.session.isActive());
 }
 
+// The decoder stalled and another cannot start (none here), or the one before was replaced less than 30 s ago, or the
+// new one waits in vain for the phone's keyframe: the session ends as lost with the phone's next message, instead of
+// staying black.
+static void blackPicture(evo::ServiceApp& app) {
+    const uint8_t frame[] = {0, 0, 0, 1, 0x41, 0x55};
+    const uint8_t ping[] = {0, 3, 0, 2, 0, 11};  // the phone's, in clear: these sessions never reach TLS
+    const bool focus = app.focus;
+    app.videoEnabled = true;
+    enum { kNoDecoder, kReplacedBefore, kNoKeyframe, kCases };
+    for (int c = kNoDecoder; c < kCases; ++c) {
+        int pair[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+        assert(app.session.start(pair[0]) && app.session.isActive());
+        app.decoderReplaced = c == kReplacedBefore;
+        const uint32_t before = app.decoderReplacedMs = evo::monoMs() - 20000;
+        if (c == kNoKeyframe) {
+            app.focus = true;
+            app.video.waitKeyframe();
+            app.blackSinceMs = evo::monoMs() - 4000;
+            assert(app.turn(true).shown);
+            assert(write(pair[1], ping, sizeof(ping)) == static_cast<ssize_t>(sizeof(ping)));
+            usleep(300000);
+            assert(app.session.isActive());  // not before 5 s
+            app.blackSinceMs = evo::monoMs() - 5000;
+            app.reverse = true;
+            assert(!app.turn(true).shown);  // behind the camera nothing is counted
+            app.reverse = false;
+            app.turn(true);
+            assert(write(pair[1], ping, sizeof(ping)) == static_cast<ssize_t>(sizeof(ping)));
+            usleep(300000);
+            assert(app.session.isActive());
+            app.blackSinceMs = evo::monoMs() - 5000;
+            app.turn(true);
+        } else {
+            evo::ServiceApp::frame(0, frame, sizeof(frame), 0, &app);
+            assert(app.session.isActive() && app.decoderReplacedMs == before);  // one that did not stall is left alone
+            app.decoderStalled = true;
+            evo::ServiceApp::frame(0, frame, sizeof(frame), 0, &app);
+            assert(!app.decoderStalled && (app.decoderReplacedMs == before) == (c == kReplacedBefore));
+        }
+        assert(write(pair[1], ping, sizeof(ping)) == static_cast<ssize_t>(sizeof(ping)));
+        for (unsigned i = 0; i < 100 && app.session.isActive(); ++i) {
+            usleep(10000);
+        }
+        assert(!app.session.isActive());
+        close(pair[1]);
+    }
+    app.focus = focus;
+    app.pendingFocus = 0;
+    app.videoEnabled = false;
+    puts("PASS the service's picture: a decoder that cannot be replaced, or gets no keyframe in 5 s, ends the session");
+}
+
 static void mediaClicks(evo::ServiceApp& app) {
     const unsigned states[] = {0, 1, 0, 1, 0};
     for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); ++i) {
@@ -220,6 +273,7 @@ static void onScreen(evo::ServiceApp& app, bool on, uint32_t later = 0) {
 int main() {
     evo::ServiceApp app(50000, false, &quitFlag);
     instance = &app;
+    blackPicture(app);
     {  // iDrive popup: picture aside with a time limit, back as soon as it closes, nothing when not on screen
         evo::ControlCommand on, off;
         on.verb = off.verb = "popup";

@@ -184,6 +184,12 @@ public:
     bool isVisible() const { return visible_; }
     bool isReady() const { return ready_; }  // start() completed: the surface is attached and can be shown
     bool firstFrameSeen();                   // compositor frame callback after H.264; not a visual confirmation
+    // The decoder gave its stream up since start(): it takes no frame any more.
+    bool aborted();
+    // After a start() in the middle of the phone's stream: the frames before its next keyframe refer to pictures this
+    // decoder never had. They are lost (kLost), and the decoder gets nothing before that keyframe.
+    void waitKeyframe();
+    bool awaitsKeyframe();  // and it has not come yet
 
     // SPS/PPS (the Android Auto codec config): kept and prepended to the first IDR frame after each (re)start.
     // SPS and PPS take a few tens of bytes: a config over kMaxCodecConfig is refused, the one cached before stays.
@@ -245,6 +251,7 @@ private:
     bool refusedLater_;   // a queued frame was refused by the decoder: the next call says kLost
     bool aborted_;        // the decoder gave its stream up (XSV_EVENT_ABORTED): only a new one plays again
     bool abortReported_;  // the caller was told, once, with the picture on screen
+    bool awaitIdr_;       // nothing goes to the decoder before an IDR (waitKeyframe)
     bool seenFirstFrame_;
     uint64_t framesIn_, framesDropped_, idrSeen_, framesAtStart_;
 };

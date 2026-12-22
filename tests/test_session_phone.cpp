@@ -1523,6 +1523,11 @@ std::string keyframeAfterLoss() {
     if (!focusTrail(log, from).empty() || !link.session.isActive()) {
         return "a second request within 10 s was not held back";
     }
+    link.session.postKeyframeRequest(true);  // a decoder just started: nothing shows before a keyframe
+    phone.settle();
+    if (focusTrail(log, from) != "2u1u") {
+        return "for a new decoder, focus trail '" + focusTrail(log, from) + "' instead of off then on at once";
+    }
     return std::string();
 }
 

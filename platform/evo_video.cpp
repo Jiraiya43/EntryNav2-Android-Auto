@@ -50,6 +50,7 @@ EvoVideo::EvoVideo()
       refusedLater_(false),
       aborted_(false),
       abortReported_(false),
+      awaitIdr_(false),
       seenFirstFrame_(false),
       framesIn_(0),
       framesDropped_(0),
@@ -158,7 +159,7 @@ bool EvoVideo::start() {
     gap_.restart(cfg_.holdCloseFrames);  // its counts are taken by the main loop
     waitingHead_ = waitingCount_ = 0;
     submitting_ = refusedLater_ = false;
-    aborted_ = abortReported_ = false;
+    aborted_ = abortReported_ = awaitIdr_ = false;
     subRunning_ = cfg_.holdCloseFrames;  // over USB nothing is held: every frame goes on the session thread
     pthread_mutex_unlock(&mu_);
     if (pthread_create(&evThread_, nullptr, eventStub, this) == 0) {
@@ -281,6 +282,26 @@ bool EvoVideo::firstFrameSeen() {
     return seen;
 }
 
+bool EvoVideo::aborted() {
+    pthread_mutex_lock(&mu_);
+    const bool gone = aborted_;
+    pthread_mutex_unlock(&mu_);
+    return gone;
+}
+
+bool EvoVideo::awaitsKeyframe() {
+    pthread_mutex_lock(&mu_);
+    const bool waits = awaitIdr_;
+    pthread_mutex_unlock(&mu_);
+    return waits;
+}
+
+void EvoVideo::waitKeyframe() {
+    pthread_mutex_lock(&mu_);
+    awaitIdr_ = true;
+    pthread_mutex_unlock(&mu_);
+}
+
 void EvoVideo::postCodecConfig(const uint8_t* data, size_t len) {
     if (!data || !len) {
         return;
@@ -329,6 +350,12 @@ FrameFate EvoVideo::postVideoFrame(const uint8_t* data, size_t len, uint64_t pts
         pthread_mutex_unlock(&mu_);
         return report ? FrameFate::kStalled : FrameFate::kLost;
     }
+    const bool idr = isIdr(data, len);
+    if (awaitIdr_ && !idr) {
+        ++framesDropped_;
+        pthread_mutex_unlock(&mu_);
+        return FrameFate::kLost;
+    }
     // A frame right behind the previous one waits for the rest of kFrameGapMs (FrameGap), in its buffer, while this
     // thread goes back to the phone. It cannot go to the decoder before the frames still waiting: FrameGap gets the
     // time it would go at the earliest, so that a burst is spread as when this thread waited for each hold itself
@@ -337,7 +364,6 @@ FrameFate EvoVideo::postVideoFrame(const uint8_t* data, size_t len, uint64_t pts
     const uint32_t atMs = framesWaiting() && static_cast<int32_t>(lastDueMs_ - nowMs) > 0 ? lastDueMs_ : nowMs;
     const uint32_t holdMs = gap_.arrive(atMs);
     const uint32_t dueMs = atMs + holdMs;
-    bool idr = isIdr(data, len);
     if (idr) {
         ++idrSeen_;
     }
@@ -392,6 +418,7 @@ FrameFate EvoVideo::postVideoFrame(const uint8_t* data, size_t len, uint64_t pts
     b.inFlight = true;
     int fd = b.fd;
     ++framesIn_;
+    awaitIdr_ = false;
     if (cfg_.holdCloseFrames) {
         // Over Wi-Fi every frame goes through the submit thread, held or not, so that only one thread ever talks to
         // the decoder there: at dueMs, and never before the frames queued before it (at once when neither applies).
