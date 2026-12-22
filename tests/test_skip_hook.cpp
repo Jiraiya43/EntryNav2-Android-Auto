@@ -13,6 +13,7 @@
 
 #include "../hmiapp/skip_hook.hpp"
 #include "aa_input.hpp"
+#include "thumbwheel.hpp"
 #include "track_key_gate.hpp"
 
 #define CHECK(c)                                                 \
@@ -147,9 +148,63 @@ void gate() {
         CHECK(h.offer(G::kRocker, next, 5000, &since) == G::kSend);
         CHECK(h.offer(G::kIdrive, next, 5700, nullptr) == G::kSend);
     }
+    {
+        // The thumbwheel, which iDrive's decision does not cover: never muted by it, one key for the same skip.
+        G g;
+        CHECK(g.offer(G::kIdrive, next, 1000, &since) == G::kSend);
+        CHECK(g.offer(G::kThumbwheel, next, 1020, &since) == G::kDuplicate && since == 20);
+        CHECK(g.offer(G::kThumbwheel, next, 3000, &since) == G::kSend);
+        CHECK(g.offer(G::kIdrive, next, 3010, &since) == G::kDuplicate);
+        CHECK(g.offer(G::kThumbwheel, previous, 4000, &since) == G::kSend);
+    }
     puts(
         "PASS track key gate: one key per press from the rocker and iDrive's decision, the rocker muted after "
         "iDrive's");
+}
+
+void thumbwheel() {
+    typedef evo::Thumbwheel T;
+    const uint32_t next = aa::AAK_MEDIA_NEXT, previous = aa::AAK_MEDIA_PREVIOUS;
+    const uint16_t steps = evo::kWheelStepsFkt, press = evo::kWheelPressFkt;
+    {
+        // The reference car's own statuses: at the start, one turn in two bursts, one step the other way.
+        T w;
+        CHECK(!w.status(steps, 0xFF, false, 100) && !w.status(press, 3, false, 100) &&
+              !w.status(steps, 0x7F, false, 200));
+        CHECK(w.status(steps, 0x7D, false, 6691) == next);
+        CHECK(!w.status(steps, 0x7F, false, 6792) && !w.status(steps, 0x7E, false, 6893) &&
+              !w.status(steps, 0x7F, false, 6993));
+        CHECK(w.status(steps, 0x80, false, 9000) == previous && !w.status(steps, 0x7F, false, 9101));
+    }
+    {
+        // A long turn changes one track, however long; the next one after kStillMs still. The clock wraps.
+        T w;
+        uint32_t t = 0xFFFFFE00u;
+        CHECK(w.status(steps, 0x01, false, t) == next);
+        for (int i = 0; i < 20; ++i) {
+            CHECK(!w.status(steps, i % 2 ? 0x7E : 0x90, false, t += T::kStillMs - 1));
+        }
+        CHECK(w.status(steps, 0xFE, false, t += T::kStillMs) == previous);
+    }
+    const uint16_t openers[] = {evo::kWheelPhoneFkt, evo::kWheelModeFkt, evo::kWheelVoiceFkt};
+    for (uint16_t opener : openers) {
+        // A list on the cluster: its turns, and a press that picks, are iDrive's, kListMs after the last one.
+        T w;
+        CHECK(!w.status(opener, 0, false, 500) && w.status(steps, 0x7E, false, 1000) == next);  // released: no list
+        CHECK(!w.status(opener, 1, false, 5000) && !w.status(opener, 0, false, 5100));
+        CHECK(!w.status(steps, 0x7E, false, 5000 + T::kListMs - 1));
+        CHECK(!w.status(press, 1, false, 5000 + 2 * T::kListMs - 2) && !w.status(press, 0, false, 40000));
+        CHECK(!w.status(steps, 0x7E, false, 5000 + 3 * T::kListMs - 3));
+        CHECK(w.status(steps, 0x7E, false, 5000 + 4 * T::kListMs - 3) == next);
+    }
+    {
+        // A press with no list open opens none; during a call every turn is the cluster's, and just after it too.
+        T w;
+        CHECK(!w.status(press, 1, false, 1000) && w.status(steps, 0x80, false, 1500) == previous);
+        CHECK(!w.status(steps, 0x80, true, 3000) && !w.status(steps, 0x80, false, 5000));
+        CHECK(w.status(steps, 0x80, false, 5000 + T::kListMs) == previous);
+    }
+    puts("PASS thumbwheel: one track per turn, iDrive's way round; left to the cluster's lists and calls");
 }
 
 }  // namespace
@@ -157,5 +212,6 @@ void gate() {
 int main() {
     hook();
     gate();
+    thumbwheel();
     return 0;
 }

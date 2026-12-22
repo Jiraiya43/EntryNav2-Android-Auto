@@ -310,6 +310,13 @@ During a session the sound never ends or delays Android Auto:
   the other skip inputs, read (Get) ...` line), so that a car whose track buttons are not `0x511` shows which they
   are: the wheel's `0x512` (voice), `0x513`, `0xC30` and `0xC31` (its thumbwheel) among its other functions, and the
   centre console's skip buttons (`centre console skip buttons 15.0c function 0xc07: status 2 (right), op 0xc`).
+- The steering wheel's thumbwheel (`15.02` function `0xC30`), on the same terms: one turn changes one track, however
+  long, the way iDrive does it with Bluetooth audio (a status below `7f` is the next track, one above the previous),
+  and the next turn counts once the wheel has been still for 0.4 s. Each one sent gives a `[Knob] -> AA
+  THUMBWHEEL_NEXT code=87` (or `THUMBWHEEL_PREVIOUS code=88`) line. Pressing it does nothing in Android Auto. iDrive
+  scrolls the cluster's lists with it, and they open from the wheel's phone, MODE and voice buttons: for 12 s after
+  one of those, and after each turn or press meanwhile, the wheel changes no track; nor during a call. Not yet tried in
+  a car.
 - What `CARPLAY` tells iDrive while the music plays (CarPlay's source `0x24/0x70`), since iDrive sends its own skips
   there and the service cannot read them (a copy of a block only gives what the block says, never what is asked of
   it): one `[CarPlay]` line with its device record, which says how iDrive skips (`iAP2PlaybackControl 0xce0`, which
@@ -367,8 +374,9 @@ To be checked in a car first, in this order, car parked:
 8. The music's first sound with Android Auto on screen: Android Auto stays. Should iDrive raise its own media screen
    when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
    (`hmi.graphicalContext`).
-9. The steering wheel's track buttons with the phone's music: next and previous track, once each per press; with the
-   box unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]` lines say what the
+9. The steering wheel's track buttons and thumbwheel with the phone's music: next and previous track, once each per
+   press or turn; the wheel's phone button, then a turn: the cluster's list moves and the track stays; with the box
+   unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]` lines say what the
    wheel and the centre console sent, and the `[CarPlay]` lines whether iDrive's skip reached `CARPLAY`.
 10. An iPhone on CarPlay in the same car: CarPlay unchanged.
 11. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
@@ -409,8 +417,8 @@ What it logs:
   or `5`: a long push or its end, not sent).
 - The service's log: `[Knob] -> AA IDRIVE_NEXT code=87 down=1 delta=0 (iDrive's own skip decision)` (or
   `IDRIVE_PREVIOUS code=88`) for each one sent, 50 at most; `[Knob] iDrive's skip: IDRIVE_NEXT not sent, …` with why,
-  16 at most (`sound through Android Auto is off`, `the phone's music is not on the car's sound route`, `the track
-  rocker sent it N ms before`); `track rocker: WHEEL_NEXT not sent, iDrive's own skip sent it N ms before`, and once
+  16 at most (`sound through Android Auto is off`, `the phone's music is not on the car's sound route`, `the steering
+  wheel sent it N ms before`); `track rocker: WHEEL_NEXT not sent, iDrive's own skip sent it N ms before`, and once
   `track rocker: … not sent, nor any rocker key from now on: iDrive's own skip decision reaches the phone (this run)`.
 
 What to check in a car, the box ticked and the phone's music playing: the `registered` line; one track per press of
@@ -815,7 +823,7 @@ for it (released after 140 ms)
 | `went back to the track before` | The track's details (title, artist, album) are again those shown before the current ones |
 | `went to another track` | The track's details changed to others |
 | `went back in its track from 95 s to 0 s` | The position in the track went back 3 s or more. A previous track pressed late in a track restarts it; a track change also brings the position back, on a line of its own. Each of the two signs is told once per press |
-| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 87 and 88 next and previous track (the steering wheel's track buttons or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
+| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 87 and 88 next and previous track (the steering wheel's track buttons or thumbwheel, or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
 | `380 ms after`, `released after 140 ms` | How long after that key's press the sign came, and when its release went (`still held`: not yet) |
 
 It is a diagnostic for [#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298): pressing the

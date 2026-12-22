@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// One gate for the phone's next and previous track keys, which may come from two sources: the wheel's track rocker
-// read on vMOST (evo_knob) and iDrive's own skip decision (the iDrive app's hook). A skip never reaches
-// the phone twice.
+// One gate for the phone's next and previous track keys, which may come from three sources: the wheel's track rocker
+// and its thumbwheel, read on vMOST (evo_knob), and iDrive's own skip decision (the iDrive app's hook). A skip never
+// reaches the phone twice.
 
 // The rules, for the same press seen by both: the same key from the other source within kSameWithinMs of the one sent
 // is dropped; once iDrive's decision has sent a key, the rocker sends none for the rest of the run (iDrive's decision
-// covers the rocker and its other inputs: the centre console's buttons, the cluster's list). Pure, tested on the PC
+// covers the rocker and its other inputs: the centre console's buttons, the cluster's list), but the thumbwheel still
+// does: iDrive decides nothing for it while it takes the phone's music for CarPlay's. Pure, tested on the PC
 // (tests/test_skip_hook.cpp); the caller keeps it behind a lock when the two sources run on two threads.
 #ifndef ENTRY_AAD_PLATFORM_TRACK_KEY_GATE_HPP
 #define ENTRY_AAD_PLATFORM_TRACK_KEY_GATE_HPP
@@ -17,7 +18,7 @@ namespace evo {
 
 class TrackKeyGate {
 public:
-    enum Source { kRocker, kIdrive };
+    enum Source { kRocker, kThumbwheel, kIdrive };
     enum Verdict { kSend, kDuplicate, kMuted };
     static const uint32_t kSameWithinMs = 700;
 

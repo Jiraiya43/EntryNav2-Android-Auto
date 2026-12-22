@@ -1,0 +1,71 @@
+// Copyright (c) 2026 Jiraiya43
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The steering wheel's thumbwheel for the phone's music the car plays: one turn, one track. Pressing it stays iDrive's.
+//
+// What the car's files show (HmiMain3D of software 202111011321) and what the reference car sends:
+//   - ControlElementsMFL 0x15.02 fkt 0xC30 RotarySteps, one byte: 0x7F at rest and 0xFF no information, both ignored;
+//     below 0x7F, 0x7F - value steps one way; above, value - 0x7F steps the other (CHmiControlElementsMFLController::
+//     onRotaryStepsStatus). With Bluetooth audio or a USB stick, iDrive's skip menu on the cluster takes a value below
+//     0x7F as the next track and one above as the previous (CICUSBSkipController::onButtonCustomDelegate).
+//   - iDrive gives each turn to the menu the cluster shows; with none, it opens the current source's for 4 s
+//     (CHmiInstrumentClusterApp::onICControllerEvent). While the car plays the phone's music it takes it for
+//     CarPlay's, whose menu does nothing with a turn: the track is ours to change.
+//   - A list to scroll opens on the cluster only from the wheel's phone button (0x400), MODE (0x513) or voice key
+//     (0x512), or during a call, and closes by itself 2 to 10 s after the last input. The turns are the list's then:
+//     for kListMs after one of those, and again after each turn or press of the wheel meanwhile.
+//   - One turn of the wheel comes as several statuses, with rests between them (7d, 7f, 7e, 7f within 300 ms): the
+//     track changes at the first, and again only once the wheel has been still for kStillMs.
+// Pure, tested on the PC (tests/test_skip_hook.cpp). One thread; the clock is the caller's, in milliseconds (compared
+// with wrap-around).
+#ifndef ENTRY_AAD_PLATFORM_THUMBWHEEL_HPP
+#define ENTRY_AAD_PLATFORM_THUMBWHEEL_HPP
+
+#include <stdint.h>
+
+#include "../core/aa_input.hpp"
+
+namespace evo {
+
+const uint16_t kWheelPhoneFkt = 0x400, kWheelVoiceFkt = 0x512, kWheelModeFkt = 0x513;
+const uint16_t kWheelStepsFkt = 0xC30, kWheelPressFkt = 0xC31;
+
+class Thumbwheel {
+public:
+    static const uint32_t kStillMs = 400;
+    static const uint32_t kListMs = 12000;  // the cluster's longest list, 10 s, and a margin
+
+    Thumbwheel() : turned_(false), list_(false), turnedMs_(0), listMs_(0) {}
+
+    // A status of the steering wheel (0x15.02), every one in order, call: a phone call runs. The key for the phone,
+    // 0 for none.
+    uint32_t status(uint16_t fkt, uint8_t value, bool call, uint32_t nowMs) {
+        const bool turn = fkt == kWheelStepsFkt && value != 0x7F && value != 0xFF;
+        const bool press = fkt == kWheelPressFkt && value == 1;
+        const bool opensList = (fkt == kWheelPhoneFkt || fkt == kWheelVoiceFkt || fkt == kWheelModeFkt) && value == 1;
+        if (list_ && nowMs - listMs_ >= kListMs) {
+            list_ = false;
+        }
+        if (opensList || ((turn || press) && (list_ || call))) {
+            list_ = true;
+            listMs_ = nowMs;
+        }
+        if (!turn) {
+            return 0;
+        }
+        const bool sameTurn = turned_ && nowMs - turnedMs_ < kStillMs;
+        turned_ = true;
+        turnedMs_ = nowMs;
+        if (sameTurn || list_) {
+            return 0;
+        }
+        return value < 0x7F ? aa::AAK_MEDIA_NEXT : aa::AAK_MEDIA_PREVIOUS;
+    }
+
+private:
+    bool turned_, list_;
+    uint32_t turnedMs_, listMs_;  // the last turn's status; the last input to the cluster's list
+};
+
+}  // namespace evo
+
+#endif  // ENTRY_AAD_PLATFORM_THUMBWHEEL_HPP
