@@ -124,12 +124,12 @@ void checkInput() {
     p.run(16000, 0);
     for (int i = 0; i < 20; ++i) {
         p.load.input(p.now);
-        p.run(2000, 400000);
+        p.run(1500, 400000);
         CHECK(!p.load.video());
     }
-    p.run(5900, 400000);  // 7.9 s after the last input
+    p.run(3400, 400000);  // 4.9 s after the last input
     CHECK(!p.load.video());
-    p.run(300, 400000);  // a clip picked, and left to play: a video after 5 + 3 s
+    p.run(300, 400000);  // a clip picked, and left to play: a video after 2 + 3 s
     CHECK(p.load.video());
     p.load.input(p.now);
     CHECK(!p.load.video());

@@ -276,7 +276,7 @@ During a session the sound never ends or delays Android Auto:
   one clock (measured on a G20: 22 to 24 ms apart, steady), so a video's lips and sound come out together. Touches on
   the picture then act a second later. A map in motion weighs as much as a video: in drive, pictures are never held.
   Lists and menus gone through weigh as much too: nothing is a video while the driver turns, presses or touches
-  something in Android Auto, nor in the 5 s after, so that its screens follow at once.
+  something in Android Auto, nor in the 2 s after, so that its screens follow at once.
   `[Session]` says `a video: N frame(s) held, N ms at most, on the music's clock`, or `a video (the car not standing
   still)`.
 - A route refused or not answered (15 s for the music, 4 s for a prompt or the Assistant's voice, whose `0x319` only

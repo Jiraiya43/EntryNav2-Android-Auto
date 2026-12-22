@@ -29,7 +29,7 @@ class PictureLoad {
 public:
     static const uint32_t kVideoBytes = 150000;  // a second
     static const uint32_t kStillBytes = 60000;   // a second
-    static const unsigned kOnS = 3, kOffS = 10, kSettleS = 15, kInputS = 5;
+    static const unsigned kOnS = 3, kOffS = 10, kSettleS = 15, kInputS = 2;
 
     PictureLoad() { reset(); }
 
