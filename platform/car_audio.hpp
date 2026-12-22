@@ -69,7 +69,7 @@ const unsigned kMediaWaitMs = 2000, kGuidanceWaitMs = 4000;
 const unsigned kMediaLeadMostMs =
     aa::PlayedAcks::kLeadMs + static_cast<unsigned>((MusicClock::kLatencyMostUs - MusicClock::kLatencyUs) / 1000);
 // The music of a phone that stamps it (all those seen) is placed on the phone's clock (platform/music_clock.hpp, as
-// CarPlay plays its sound): heard a second after the quickest way through the link, more for a while after sound came
+// CarPlay plays its sound): heard 0.4 s after the quickest way through the link, more for a while after sound came
 // late, silence where its sound is missing, its speed following the phone's clock; and while the phone's picture is a
 // video and the car stands still, the picture is shown on that clock too, with its sound (platform/picture_delay.hpp).
 // A pause, a skip or a new track is heard that much later. Music that is not stamped is gathered this long before it

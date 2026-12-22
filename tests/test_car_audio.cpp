@@ -589,15 +589,16 @@ bool musicOnTheClock(const char* name) {
     phone.runFor(1600);
     // The start: its silence, then the opening's own delay put right exactly (a few ms dropped, of that silence).
     step("start", latency - 100, latency + 100, 0, 0, 1, 2, static_cast<unsigned>(latency) - 100, most, 1, 50);
-    // A stall of 600 ms: not heard.
-    phone.stall(600);
+    // A stall shorter than the latency: not heard.
+    phone.stall(static_cast<unsigned>(latency) * 6 / 10);
     phone.runFor(1000);
-    step("600 ms stall", latency - 100, latency + 100, 0, 0, 0, 0, 0, 0, 0, 0);
-    // A stall of 1.6 s: cut, then heard late, nothing dropped: the latency grows by what it was late (about 600 ms).
-    phone.stall(1600);
+    step("short stall", latency - 100, latency + 100, 0, 0, 0, 0, 0, 0, 0, 0);
+    // A stall 0.6 s longer than the latency: cut, then heard late, nothing dropped: the latency grows by what it was
+    // late (about 600 ms).
+    phone.stall(static_cast<unsigned>(latency) + 600);
     phone.runFor(1200);
     const evo::MusicClockStats grown =
-        step("1.6 s stall", latency + 450, latency + 750, 1, 1000, 0, 1000, 0, most, 0, 0);
+        step("long stall", latency + 450, latency + 750, 1, 1000, 0, 1000, 0, most, 0, 0);
     ok = ok && grown.kept >= 1 && grown.latencyMs > latency + 450 && grown.latencyMs < latency + 750;
     // 300 ms the phone lost: silence where it was missing, the lead the same. The silence is the loss less the
     // error of the moment (within kHardMs: this test does not convert, so no speed takes it up).
@@ -890,6 +891,7 @@ void checkStampedMusic() {
     const std::vector<uint8_t> message(2048 * 4, 0x11);  // 2048 frames at 48 kHz: 42.67 ms
     const uint64_t messageUs = 2048 * 1000000ULL / 48000;
     const uint64_t phoneUs = 900000000000ULL;  // the phone's clock at the first message
+    const int latency = static_cast<int>(evo::MusicClock::kLatencyUs / 1000);
     const uint32_t start = evo::monoMs();
     unsigned sent = 0;
     uint32_t dueMs = 0;
@@ -919,13 +921,13 @@ void checkStampedMusic() {
         ahead = static_cast<int32_t>(dueMs - evo::monoMs());
     }
     const evo::MusicClockStats s = car.clockStats();
-    if (!(s.stamped && !s.unusable && s.pictures == 1 && held && ahead > 700 && ahead < 1100)) {
+    if (!(s.stamped && !s.unusable && s.pictures == 1 && held && ahead > latency - 300 && ahead < latency + 100)) {
         fprintf(stderr, "stamped music: stamped %d unusable %d pictures %d held %d, due in %d ms\n", s.stamped,
                 s.unusable, s.pictures, held, ahead);
     }
     CHECK(s.stamped && !s.unusable && s.pictures == 1);
-    CHECK(held && ahead > 700 && ahead < 1100);
-    // A stall of 1.6 s, then what the phone held back at once: the first message comes 0.6 s later than the latency
+    CHECK(held && ahead > latency - 300 && ahead < latency + 100);
+    // A stall of 1.6 s, then what the phone held back at once: the first message comes later than the latency
     // allows, is kept, and the latency grows by it. The acks' lead grows with it (takenQuery counts the latency above
     // its second as taken): what the phone is not acked for stays about a second, not the 1.6 s that wait.
     usleep(1600 * 1000);

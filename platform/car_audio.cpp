@@ -315,7 +315,7 @@ bool CarAudio::takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uin
     }
     CarAudio* a = static_cast<CarAudio*>(self);
     a->media_.counts(*given, *taken, *perSecond);
-    // The acks' lead follows the music clock's latency: what it is above its second counts as taken, so that a message
+    // The acks' lead follows the music clock's latency: what it is above kLatencyUs counts as taken, so that a message
     // is still acked about a tenth of a second after it came while the music waits up to 2 s here, and the phone's
     // window never fills (core/played_acks.hpp). The queue keeps room for it (kMediaLeadMostMs).
     pthread_mutex_lock(&a->clockMu_);

@@ -373,16 +373,16 @@ void keptLate() {
         if (i == first) {
             CHECK(!clock.dropsLate());  // came 1.6 s after its capture: kept
             const int late = static_cast<int>((arrival - at(t0, i) - way - kL) / 1000);
-            CHECK(late > 500 && late < 600);
+            CHECK(late > 1500 - kL / 1000 && late < 1600 - kL / 1000);
             clock.heard(arrival, late, false);
-            CHECK(near(clock.stats().latencyMs, 1000 + late, 2) && clock.stats().kept == 1);
+            CHECK(near(clock.stats().latencyMs, kL / 1000 + late, 2) && clock.stats().kept == 1);
         } else {
             CHECK(clock.dropsLate());  // the rest of the backlog: in time for the grown latency
             clock.heard(arrival, 0, false);
         }
     }
     const int64_t grown = static_cast<int64_t>(clock.stats().latencyMs) * 1000;
-    CHECK(grown > kL + 500000 && grown < kL + 600000);
+    CHECK(grown > 1500000 && grown < 1600000);
     int64_t due = 0;
     bool held = false;
     for (int k = 0; k < 100; ++k, ++i) {
@@ -411,11 +411,11 @@ void keptLate() {
     }
     CHECK(near(static_cast<int64_t>(clock.stats().latencyMs) * 1000, grown - 100000, 3000));
     CHECK(clock.speed() > 1.0 + 900e-6 && clock.speed() < 1.0 + 1100e-6);
-    for (; at(t0, i) + way < keptAt + MusicClock::kLatencyHoldUs + 700000000; ++i) {  // long enough to be back
+    for (; at(t0, i) + way < keptAt + MusicClock::kLatencyHoldUs + 1300000000; ++i) {  // long enough to be back
         lag(clock, at(t0, i), at(t0, i) + kPhone, at(t0, i) + way);
         clock.heard(at(t0, i) + way, 0, false);
     }
-    CHECK(clock.stats().latencyMs == 1000 && clock.speed() < 1.0 + 200e-6);
+    CHECK(clock.stats().latencyMs * 1000 == kL && clock.speed() < 1.0 + 200e-6);
     CHECK(near(lag(clock, at(t0, i), at(t0, i) + kPhone, at(t0, i) + way), kL + way, 1500));
     ++i;
 
@@ -442,7 +442,7 @@ void keptLate() {
     CHECK(clock.latencyUs() == 1500000);  // 2 s before, 1.5 s still held: right after it
     clock.newStream(1800000);
     CHECK(clock.latencyUs() == 1500000);  // never more than the latency of the moment
-    clock.newStream(400000);
+    clock.newStream(kL / 2);
     CHECK(clock.latencyUs() == kL);
 
     // A new stream: at kLatencyUs again. The burst read together at its start moves the floor down: never kept.

@@ -13,9 +13,9 @@
 // kWindow, the window asked of the phone for its music with these acks: the phone sends at most a window of messages
 // per round trip of the link. Ten messages of 10 ms are 100 ms of music per round trip: with 300 ms round trips the
 // phone falls behind the car whatever the acks (acked as they arrive too). 32 keeps it ahead up to 300 ms round trips.
-// kLeadMs leaves the phone free while its music waits here for the music clock's latency (a second after the quickest
+// kLeadMs leaves the phone free while its music waits here for the music clock's latency (0.4 s after the quickest
 // way through the link, platform/music_clock.hpp): a message is acked about a tenth of a second after it came. The car
-// counts the latency above its second as taken (CarAudio::takenQuery), so that it stays so as the latency grows.
+// counts the latency above those 0.4 s as taken (CarAudio::takenQuery), so that it stays so as the latency grows.
 //
 // Positions are the car output's count of the bytes it was given on the channel, wrapping at 2^32; the lead is in
 // bytes of the output's format.

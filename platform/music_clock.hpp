@@ -19,7 +19,8 @@
 //    clocks drift (LeastOf): a link that stays slow does not move the music, its slack shrinks. A message placed at P
 //    is heard at P + floor + the latency: one that came the quickest way waits the latency, one the link held back
 //    waits less.
-//  - The latency is kLatencyUs (1 s), and grows as CarPlay's jitter buffer re-buffers: a message that comes later than
+//  - The latency is kLatencyUs (0.4 s: the link's usual silences, car log 22/12, stay under 0.32 s), and grows as
+//  CarPlay's jitter buffer re-buffers: a message that comes later than
 //    that (the phone's radio slowed for a second or two) is kept, heard late after a gap, and the latency grows by
 //    what it was late, up to kLatencyMostUs, so that the same stall does not cut the music twice; it comes back to
 //    kLatencyUs kLatencyHoldUs after the last such message, by kLatencyBackPpm (the music a little faster, unheard).
@@ -116,7 +117,7 @@ struct MusicClockStats {
 
 class MusicClock {
 public:
-    static const int64_t kLatencyUs = 1000000;       // the music heard 1 s after the quickest way ...
+    static const int64_t kLatencyUs = 400000;        // the music heard 0.4 s after the quickest way ...
     static const int64_t kLatencyMostUs = 2000000;   // ... up to 2 s after sound that came late (kept)
     static const int64_t kLatencyHoldUs = 30000000;  // the latency kept 30 s after the last late sound ...
     static const int kLatencyBackPpm = 1000;         // ... then back by 1 ms a second, the music that much faster
