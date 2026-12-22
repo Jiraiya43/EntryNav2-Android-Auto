@@ -1592,9 +1592,63 @@ void checkOutputFailed() {
     puts("PASS audio routes, output failed: given back once closed, refused for what follows, the phone told");
 }
 
+// A car without BMW's CarPlay, its source 0x24/0x70 ours: iDrive builds 0x315 again by itself as soon as the source is
+// there (seen on a car: 084 085 at the start, 084 085 315 at the session). Nobody else can hold it: it is still asked.
+void checkOwnSource() {
+    const uint16_t a = 0x084, b = 0x085;
+    {
+        AudioRoutes r;
+        r.sourceOurs(true);
+        r.begin(0);
+        due(r, 0);
+        sendTable(r, {a, b, A::kMediaConnection, A::kGuidanceConnection}, 10);  // left by the service before
+        CHECK(r.check() == AudioRoutes::kUsable);
+        const char* why = "x";
+        CHECK(r.sessionAsks(100, why) && !why);
+        CHECK(due(r, 100).size() == 1);
+        sendTable(r, {a, b, A::kMediaConnection}, 110);
+        r.mediaStarted(200);
+        CHECK(due(r, 200).size() == 1);  // the table before
+        sendTable(r, {a, b, A::kMediaConnection}, 210);
+        const std::vector<std::string> ask = due(r, 210);
+        CHECK(ask.size() == 1 && starts(ask[0], "build 315 "));
+        granted(r, handleOf(ask[0]), 230, {a, b, A::kMediaConnection});
+        CHECK(r.mediaHeld() && !r.takeLost());
+        // A prompt whose route the table lists is asked too.
+        sendTable(r, {a, b, A::kMediaConnection, A::kGuidanceConnection}, 300);
+        r.guidanceStarted(310);
+        CHECK(has(routesDue(r, 310, {a, b, A::kMediaConnection}), "build 31a "));
+    }
+    {
+        // Given back, and built again by iDrive each time: left there, the next session may still play.
+        AudioRoutes r;
+        r.sourceOurs(true);
+        usable(r, 0);
+        session(r, 50, {a, b, A::kMediaConnection});
+        r.mediaStarted(100);
+        due(r, 100);
+        sendTable(r, {a, b, A::kMediaConnection}, 110);
+        const std::vector<std::string> ask = due(r, 110);
+        CHECK(ask.size() == 1);
+        granted(r, handleOf(ask[0]), 130, {a, b, A::kMediaConnection});
+        r.outputsClosed(true, true);
+        r.sessionEnded(20000);
+        std::vector<std::string> back = routesDue(r, 20000, {a, b, A::kMediaConnection});
+        for (uint32_t i = 0; i < A::kGiveBackTries; ++i) {
+            CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+            back = givenBack(r, back[0], A::kOpResultAck, 20100 + i * 100, {a, b, A::kMediaConnection});
+        }
+        CHECK(back.empty() && r.idle() && r.check() == AudioRoutes::kUsable);
+        const char* why = "x";
+        CHECK(r.sessionAsks(30000, why) && !why);
+    }
+    puts("PASS audio routes, CarPlay's source ours: 0x315 already listed is asked all the same");
+}
+
 }  // namespace
 
 int main() {
+    checkOwnSource();
     checkStart();
     checkMediaRestored();
     checkMediaRemoved();

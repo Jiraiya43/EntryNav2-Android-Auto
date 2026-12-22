@@ -117,6 +117,9 @@ public:
     int connect(VmostCallback cb, void* user, int flags);
     int shadowRegister(uint8_t fblock, uint8_t inst);
     int shadowDeregister(uint8_t fblock, uint8_t inst);
+    // A block served by us: vmostd sends us the requests made to it. -1 when the library lacks the function.
+    int fblockRegister(uint8_t fblock, uint8_t inst);
+    int fblockDeregister(uint8_t fblock, uint8_t inst);
     // kVmostOwnAddressFunction, only while the library holds its connection, as a registration; kNoFunction when the
     // library lacks it. *addr is set only on 0.
     enum { kNoFunction = -1 };
@@ -141,6 +144,8 @@ private:
     int (*disconnect_)();
     int (*send_)(void*);
     int (*ownAddress_)(uint16_t*);          // optional, or null
+    int (*register_)(uint8_t, uint8_t);     // optional, or null
+    int (*deregister_)(uint8_t, uint8_t);   // optional, or null
     const volatile int* libraryConnected_;  // the library's 'connected', or null
     bool open_;                             // between a successful connect() and disconnect()
     bool skipNoted_;                        // once per connection
@@ -160,6 +165,8 @@ public:
     virtual ~VmostPort() {}
     virtual int send(VmostMsgOut& m) = 0;  // 0: handed to vmostd
     virtual int shadow(uint8_t fblock, uint8_t inst, bool on) = 0;
+    // A block registered as ours, or given back; 0: done.
+    virtual int registerBlock(uint8_t, uint8_t, bool) { return -1; }
     virtual void pump(int ms) = 0;          // reads what arrives for that long; only when the reader is closing
     virtual bool linked() { return true; }  // the connection still holds (a refused send may be tried again)
 };

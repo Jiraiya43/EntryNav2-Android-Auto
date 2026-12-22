@@ -27,7 +27,7 @@ std::string g_wlanFlag = "/tmp/startup-mgr/wlan";
 // BMW's CARPLAY process (/usr/local/bin/CARPLAY, CARPLAY.service): the AuxiliaryInput source 0x24/0x70 behind
 // CarPlay's routes, which answers the car when a route is built. Looked for at each session: the service may start
 // before it, and its watchdog restarts it.
-bool carPlayRunning() {
+bool carPlayProcess() {
     DIR* dir = opendir(g_procDir.c_str());
     if (!dir) {
         return false;
@@ -69,6 +69,10 @@ unsigned mediaRate(uint32_t config) {
 
 }  // namespace
 
+bool CarAudio::carPlayRunning() {
+    return carPlayProcess();
+}
+
 void CarAudio::setCarForTest(const char* procDir, const char* wlanFlag) {
     g_procDir = procDir ? procDir : "/proc";
     g_wlanFlag = wlanFlag ? wlanFlag : "/tmp/startup-mgr/wlan";
@@ -79,6 +83,8 @@ CarAudio::CarAudio()
       guidance_(kGuidancePcm, kGuidanceWaitMs, true),
       loss_(nullptr),
       lossUser_(nullptr),
+      sourceReady_(nullptr),
+      sourceReadyUser_(nullptr),
       started_(false),
       startMs_(0),
       startRefusal_(nullptr),
@@ -190,7 +196,7 @@ void CarAudio::logSessionRefusal(const char* why) {
 bool CarAudio::pathQuery(void* self) {
     CarAudio* a = static_cast<CarAudio*>(self);
     const uint32_t now = monoMs();
-    const bool carPlay = carPlayRunning();
+    const bool carPlay = carPlayProcess();
     const char* runWhy = nullptr;
     const char* sessionWhy = nullptr;
     bool ok = false;
@@ -206,7 +212,9 @@ bool CarAudio::pathQuery(void* self) {
         } else if (!a->routes_.begun() && now - a->startMs_ >= audio::kCheckMs) {
             sessionWhy = "the controller reader's vMOST connection has not started";  // the next session looks again
         } else if (check == audio::AudioRoutes::kUsable) {
-            if (!carPlay) {
+            const bool ownSource = a->sourceReady_ && a->sourceReady_(a->sourceReadyUser_);
+            a->routes_.sourceOurs(ownSource);
+            if (!carPlay && !ownSource) {
                 sessionWhy = "BMW's CarPlay program is not running";  // the next session looks again
             } else {
                 ok = a->routes_.sessionAsks(now, sessionWhy);
@@ -380,6 +388,7 @@ bool CarAudio::wants(const VmostMsgView& m) const {
 
 void CarAudio::onMessage(const VmostMsgView& m) {
     pthread_mutex_lock(&mu_);
+    routes_.sourceOurs(sourceReady_ && sourceReady_(sourceReadyUser_));  // before a table is judged
     routes_.message(m.fkt, m.op, m.data, m.len, monoMs());
     pthread_mutex_unlock(&mu_);
 }

@@ -299,6 +299,7 @@ private:
     // VmostPort, for the peer
     int send(VmostMsgOut& m) override;
     int shadow(uint8_t fblock, uint8_t inst, bool on) override;
+    int registerBlock(uint8_t fblock, uint8_t inst, bool on) override;
     void pump(int ms) override;
     bool linked() override { return vmost_.linked(); }
 

@@ -89,9 +89,18 @@ class CarAudio : public VmostPeer {
 public:
     // The phone is to be told it lost the sound (it pauses its media): AASession::postAudioLoss.
     using LossCallback = void (*)(void* user);
+    using SourceReadyQuery = bool (*)(void* user);
 
     CarAudio();
     ~CarAudio();
+
+    // BMW's CARPLAY process runs; any thread.
+    static bool carPlayRunning();
+    // Whether CarPlay's source is the service's own (CarPlaySource::ownSourceRegistered): then CARPLAY is not needed.
+    void setSourceReady(SourceReadyQuery q, void* user) {
+        sourceReady_ = q;
+        sourceReadyUser_ = user;
+    }
 
     // At the service's start, with the box ticked: a car with Wi-Fi (CARPLAY.service's condition), the car's libasound
     // loaded, and the outputs' threads started. False otherwise, the reason kept for the session's question.
@@ -177,6 +186,8 @@ private:
     EvoAudioOut guidance_;  // the prompts': on carplay_alt, or tts while the prompt of the moment is on 0x319
     LossCallback loss_;
     void* lossUser_;
+    SourceReadyQuery sourceReady_;
+    void* sourceReadyUser_;
     bool started_;
     uint32_t startMs_;
     const char* startRefusal_;

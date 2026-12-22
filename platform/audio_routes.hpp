@@ -24,7 +24,8 @@
 // its output still plays), one request at a time:
 // - At the service's start, the table is read once: no answer, an error, or a table where 0x315 or 0x31A already exist
 //   (an iPhone on CarPlay) refuse sound through Android Auto for the service's life, and the phone keeps Bluetooth. A
-//   session also keeps Bluetooth when the last table read shows CarPlay's routes held by someone else.
+//   session also keeps Bluetooth when the last table read shows CarPlay's routes held by someone else. Neither when
+//   CarPlay's source is the service's own (sourceOurs): iDrive then builds 0x315 again by itself.
 // - The music asks for 0x315: the table is read before, and once 0x315 is granted the one entertainment connection that
 //   left the table is the source it took the place of. 0x315 stays while the music pauses, as CarPlay keeps it. While a
 //   route is held the table is read every 3 s: 0x315 leaving it after it was listed, with a connection that was not
@@ -174,6 +175,7 @@ public:
           sendHold_(false),
           sendHoldUntil_(0),
           closing_(false),
+          sourceOurs_(false),
           session_(0),
           inSession_(false),
           lost_(false),
@@ -218,6 +220,10 @@ public:
 
     // ---- inputs ----
 
+    // CarPlay's source 0x24/0x70 is the service's own (a car without BMW's CarPlay): its routes in the table are then
+    // nobody else's. iDrive builds 0x315 again by itself as soon as the source is there, and it is asked all the same.
+    void sourceOurs(bool ours) { sourceOurs_ = ours; }
+
     // The start check: the table is read, and must come within kCheckMs (once the ConnectionMaster can be reached).
     void begin(uint32_t nowMs) {
         if (!begun_) {
@@ -253,8 +259,8 @@ public:
         }
         wantTable(nowMs);
         noteNextTable_ = true;
-        if ((contains(table_, kMediaConnection) && !ours(media_)) ||
-            (contains(table_, kGuidanceConnection) && !ours(guidance_))) {
+        if ((heldByOther(kMediaConnection) && !ours(media_)) ||
+            (heldByOther(kGuidanceConnection) && !ours(guidance_))) {
             why = "CarPlay's sound routes are in use";
             return false;
         }
@@ -658,6 +664,9 @@ private:
     // The route is ours in the car: asked, held, or being given back.
     static bool ours(const Route& r) { return r.phase != kIdle && r.phase != kSnapshot; }
 
+    // One of CarPlay's routes is in the table and may be someone else's: never when its source is ours.
+    bool heldByOther(uint16_t connection) const { return !sourceOurs_ && contains(table_, connection); }
+
     bool usable() const { return check_ == kUsable && !closing_; }
 
     // The route whose request has this handle, sent or to send.
@@ -859,9 +868,9 @@ private:
             case kAsk:
                 if (!usable() || !inSession_) {
                     dropPrompt();
-                } else if (&r == &speech_ && (!speechAllowed() || contains(table_, kSpeechConnection))) {
+                } else if (&r == &speech_ && (!speechAllowed() || heldByOther(kSpeechConnection))) {
                     promptSpeech_ = false;  // this voice with 0x31A, as before; the next one may have 0x319
-                } else if (contains(table_, r.connection)) {
+                } else if (heldByOther(r.connection)) {
                     dropPrompt();  // not now: this prompt is not heard
                 } else {
                     r.phase = kAsking;
@@ -919,7 +928,7 @@ private:
             noted_ = table_;
         }
         if (check_ == kChecking) {
-            if (contains(table_, kMediaConnection) || contains(table_, kGuidanceConnection)) {
+            if (heldByOther(kMediaConnection) || heldByOther(kGuidanceConnection)) {
                 refuse("CarPlay's sound routes are in use");
             } else {
                 check_ = kUsable;
@@ -944,7 +953,7 @@ private:
             haveBefore_ = true;
             if (!mediaWanted_) {
                 media_.phase = kIdle;  // no longer wanted (the session ended): nothing asked
-            } else if (contains(table_, kMediaConnection)) {
+            } else if (heldByOther(kMediaConnection)) {
                 media_.phase = kIdle;  // someone else holds CarPlay's media route: an iPhone came
                 mediaWanted_ = false;
                 markLost(media_);
@@ -1006,7 +1015,7 @@ private:
                     request(*r, kRemoveFkt, r->connection, nowMs);
                 } else {
                     r->phase = kIdle;
-                    if (listed) {
+                    if (listed && !sourceOurs_) {  // ours: iDrive built it again, the next session may ask
                         refuse("the car kept CarPlay's sound route");
                     }
                 }
@@ -1290,6 +1299,7 @@ private:
     bool sendHold_;  // vmostd refused a request: nothing sent before sendHoldUntil_
     uint32_t sendHoldUntil_;
     bool closing_;
+    bool sourceOurs_;   // CarPlay's source is the service's own
     unsigned session_;  // counts the sessions that asked
     bool inSession_;    // the current one declared the sinks
     bool lost_;

@@ -38,6 +38,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <atomic>
 #include <vector>
 
 #include "audio_file_info.hpp"
@@ -79,9 +80,16 @@ public:
     using MusicQuery = bool (*)(void* user);                    // CarAudio::musicOnRoute
     using ReleaseQuery = bool (*)(void* user, uint32_t* atMs);  // EvoKnob::rockerRelease
 
+    // The source is ours, registered in a car where CARPLAY does not run (CarAudio::setSourceReady); any thread.
+    static bool ownSourceRegistered(void* self) {
+        return self && static_cast<const CarPlaySource*>(self)->ownRegistered_.load();
+    }
+
     CarPlaySource();
     ~CarPlaySource();
-    // Before the reader starts.
+    // Before the reader starts. Whether BMW's CARPLAY runs (CarAudio::carPlayRunning): when it does not, the source is
+    // ours, and the car's requests for its sound are answered here. Never ours without this query.
+    void setCarPlayQuery(bool (*runs)()) { carPlayRuns_ = runs; }
     void setMusicQuery(MusicQuery q, void* user) {
         music_ = q;
         musicUser_ = user;
@@ -114,13 +122,51 @@ private:
     void onAudioFileInfo(const VmostMsgView& m);
     void showTrack(uint32_t nowMs, VmostPort& port);
     void askBack(VmostPort& port, const char* why);
+    void copy(VmostPort& port);
+    bool claim(VmostPort& port);
+    void release(VmostPort& port);
+    void forgetOwn();
+    void checkOwner(uint32_t nowMs, VmostPort& port);
+    void expireStreams();
+    void handleOwnRequest(const VmostMsgView& m);
+    void handleStreamManager(const VmostMsgView& m);
+    void queueReply(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt, uint32_t op, const uint8_t* data,
+                    size_t len);
+    void queueOwnError(uint16_t addr, uint16_t fkt, uint8_t code, int info);
+    void queueAllocated(uint16_t addr, uint8_t nr);
+    void flushPending(VmostPort& port);
+
+    struct PendingOut {
+        uint16_t addr;
+        uint8_t fblock;
+        uint8_t inst;
+        uint16_t fkt;
+        uint32_t op;
+        std::vector<uint8_t> data;
+    };
+    struct AuxChannel {
+        enum State { kFree, kAllocating, kAllocated, kDeallocating };
+        State state;
+        uint16_t asker;
+        uint32_t sinceMs;  // its request to the stream manager
+        std::vector<uint8_t> channels;
+        AuxChannel() : state(kFree), asker(0), sinceMs(0) {}
+    };
 
     MusicQuery music_;
     void* musicUser_;
     ReleaseQuery release_;
     void* releaseUser_;
-    bool asked_;     // the copy and the reads, at the first tick
-    bool shadowed_;  // the copy taken, until given back or the link lost
+    bool (*carPlayRuns_)();
+    bool asked_;      // the copy and the reads, at the first tick
+    bool shadowed_;   // the copy taken, until given back or the link lost
+    bool ownSource_;  // 24.70 registered directly when BMW's CARPLAY is not present
+    bool streamShadowed_;
+    std::atomic<bool> ownRegistered_;
+    bool claimRefused_, absentBefore_;
+    uint32_t checkAtMs_, nowMs_;
+    AuxChannel aux_[9];
+    std::vector<PendingOut> pendingOut_;
     bool deviceLogged_;
     unsigned trackLines_;
     // The track's details. Set before the reader starts.

@@ -193,7 +193,8 @@ through Android Auto itself is not refused for that.
 Bluetooth stays the fallback. The phone is offered its sound over Android Auto only when the car has Wi-Fi (BMW's
 CarPlay runs only there), the car's sound library loads, the controller reader runs, the ConnectionMaster has given its
 table at the start of the service without CarPlay's routes in use (an iPhone on CarPlay), the last table read shows
-them still free, and BMW's `CARPLAY` program runs when the session starts; otherwise the session is described as
+them still free, and BMW's `CARPLAY` program runs when the session starts, or its audio source is served by the
+service (a car sold without CarPlay, below); otherwise the session is described as
 without the box. One line of the service log says why, once per start of the service:
 `[CarAudio] sound through Android Auto refused: <reason>; media and guidance over Bluetooth`. A reason that holds for
 one session only (`CARPLAY` not running yet, CarPlay's routes held, the controller reader not started 5 s after the
@@ -340,6 +341,7 @@ and no BMW file is changed:
 | `15.02.511` Get (SearchSwitch1, the wheel's track buttons, read only) | When the controller reader starts |
 | `15.02.512`, `15.02.513`, `15.02.C30`, `15.02.C31` and `15.0C.C07` Get (the other skip inputs, read only) | When the controller reader starts |
 | Shadow registration of block `0x24` instance `0x70` (CarPlay's source, a copy of its messages); `24.70.434` Get and `24.70.CC8` Get `[00 00]` (TrackInformation, DeviceInfo2, read only) | When the controller reader starts; the copy removed when it stops |
+| Registration of block `0x24` instance `0x70` as ours and shadow registration of `F3.08` (the audio stream manager), instead of the copy; the answers to the car's requests on `24.70` (`0xCE5`, `0x101`, `0x102`, `0x103`; an error to the others); `F3.08.200` and `F3.08.201` StartResult `[24 70][source][...]` (channels taken and given back) | With the box ticked, only where `CARPLAY` does not run, a minute after the unit's start at the soonest; given back when `CARPLAY` starts or Android Auto stops |
 | `24.70.C9D` Get (CurrentAudioFileInfo, read only) | With the box ticked: when the controller reader starts; once the music leaves the route, at the end of the session and when Android Auto stops, if ours was shown (`CARPLAY` then gives iDrive its own) |
 | `24.70.C9D` Status to `0xFFFF` `[00 01][01 2A]` then the title, artist and album (`[00]`, UTF-16BE, `[00 00]` each) | With the box ticked, while the phone's music is on the route: each new track, a second apart at most; again after `CARPLAY`'s own |
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
