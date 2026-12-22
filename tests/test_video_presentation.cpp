@@ -469,7 +469,7 @@ static void frameGapRule() {
         assert(hold <= gap && !(hold && heldBefore));
         heldBefore = hold != 0;
     }
-    // Without holding (USB): early frames are counted, none held.
+    // Without holding: early frames are counted, none held.
     frames.restart(false);
     assert(frames.arrive(10) == 0 && frames.arrive(11) == 0 && frames.arrive(12) == 0);
     seen = frames.take();
@@ -484,7 +484,7 @@ static void frameGapRule() {
 // with a clock of its own). What holds whatever the timing is checked on every try.
 static const int kTries = 5;
 
-// The hold runs over Wi-Fi only, between the decoder and the frame before; its counts reach the caller.
+// The hold, between the decoder and the frame before; its counts reach the caller.
 static void framesSpread(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
     typedef evo::FrameFate Fate;
     poolSize = kFakeBuffers;  // a held frame keeps its buffer until it goes: the next one takes another
@@ -513,7 +513,7 @@ static void framesSpread(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
                  seen.longestHoldMs >= evo::kFrameGapMs - 5;
     }
     assert(spread);
-    // Over the cable: at once, only counted.
+    // Without holding: at once, only counted.
     bool counted = false;
     for (int i = 0; i < kTries && !counted; ++i) {
         cfg.holdCloseFrames = false;
@@ -524,17 +524,17 @@ static void framesSpread(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
         const long long took = nowMs() - since;
         const evo::FrameGapStats seen = video.takeFrameGaps();
         video.stop();
-        assert(seen.frames == 2 && seen.held == 0);  // never held over the cable, whatever the timing
+        assert(seen.frames == 2 && seen.held == 0);  // never held then, whatever the timing
         counted = took < 15 && seen.early == 1;
     }
     assert(counted);
     poolSize = 1;
 }
 
-// Over Wi-Fi the submit thread is the only one that talks to the decoder: a frame with nothing ahead of it and no hold
-// goes from there at once, and a held frame waits in its buffer, not on the caller's thread (the phone's). The call
-// returns at once, and the decoder gets the frame at its time. The phone's thread acks each frame after the call and
-// answers the phone's pings: with the hold on it, every held frame made both late by the hold.
+// With holding the submit thread is the only one that talks to the decoder: a frame with nothing ahead of it and no
+// hold goes from there at once, and a held frame waits in its buffer, not on the caller's thread (the phone's). The
+// call returns at once, and the decoder gets the frame at its time. The phone's thread acks each frame after the call
+// and answers the phone's pings: with the hold on it, every held frame made both late by the hold.
 static void heldFrameReturnsAtOnce(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
     typedef evo::FrameFate Fate;
     poolSize = kFakeBuffers;
@@ -646,10 +646,10 @@ static unsigned callsUntilLost(evo::EvoVideo& video) {
     return 0;
 }
 
-// Over Wi-Fi the decoder refuses a frame after its call has returned: the next call says kLost, once (the session asks
-// the phone for a keyframe). SPS/PPS that went with it go again in front of the next IDR; a refused frame without them
-// leaves that alone. The fake decoder notes the refusal a moment before EvoVideo takes it in: the call right after may
-// still miss it, and a later one tells it. That the very next call tells it is what the tries look for.
+// With holding the decoder refuses a frame after its call has returned: the next call says kLost, once (the session
+// asks the phone for a keyframe). SPS/PPS that went with it go again in front of the next IDR; a refused frame without
+// them leaves that alone. The fake decoder notes the refusal a moment before EvoVideo takes it in: the call right after
+// may still miss it, and a later one tells it. That the very next call tells it is what the tries look for.
 static void frameRefusedLater(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
     typedef evo::FrameFate Fate;
     poolSize = kFakeBuffers;
@@ -749,9 +749,9 @@ static void stopWhileWaiting(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
     poolSize = 1;
 }
 
-// Over Wi-Fi too, a decoder that keeps every buffer is reported once, kLimitMs after the first frame that found none on
-// screen. A frame waiting for its time keeps a buffer that comes back once it has gone: the frames meanwhile wait for
-// it, nothing is counted then, and the stall is not reported earlier. The waiting frame still reaches the decoder.
+// With holding too, a decoder that keeps every buffer is reported once, kLimitMs after the first frame that found none
+// on screen. A frame waiting for its time keeps a buffer that comes back once it has gone: the frames meanwhile wait
+// for it, nothing is counted then, and the stall is not reported earlier. The waiting frame still reaches the decoder.
 static void stalledDecoderWhileHolding(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
     typedef evo::FrameFate Fate;
     poolSize = kFakeBuffers;
@@ -787,9 +787,9 @@ static void stalledDecoderWhileHolding(evo::EvoVideo& video, evo::EvoVideoConfig
     poolSize = 1;
 }
 
-// Over USB nothing is held, and nothing changes: every frame goes to the decoder from the caller's thread before its
+// Without holding every frame goes to the decoder from the caller's thread before its
 // call returns, even frames right behind each other, and a refused frame says so itself.
-static void usbUnchanged(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
+static void withoutHolding(evo::EvoVideo& video, evo::EvoVideoConfig cfg) {
     typedef evo::FrameFate Fate;
     cfg.holdCloseFrames = false;
     assert(video.init(cfg) && video.start());
@@ -856,13 +856,14 @@ int main() {
     frameGapRule();
     framesSpread(video, cfg);
     puts(
-        "PASS video presentation: over Wi-Fi a frame within 25 ms of the previous one reaches the decoder the rest "
-        "later, never two in a row; USB at once");
+        "PASS video presentation: with holding a frame within 25 ms of the previous one reaches the decoder the rest "
+        "later, never two in a row; without it at once");
     heldFrameReturnsAtOnce(video, cfg);
     queuedInOrder(video, cfg);
     burstLongerThanBuffers(video, cfg);
     puts(
-        "PASS video presentation: over Wi-Fi one thread feeds the decoder; a held frame waits in its buffer, the call "
+        "PASS video presentation: with holding one thread feeds the decoder; a held frame waits in its buffer, the "
+        "call "
         "returns at once; the frames behind it go in order, a burst stays spread, none dropped for want of a buffer");
     frameRefusedLater(video, cfg);
     refusalToldByDroppedFrame(video, cfg);
@@ -872,7 +873,7 @@ int main() {
     stopWhileWaiting(video, cfg);
     puts("PASS video presentation: stop() with a held frame waiting: never decoded, buffer freed, no hang");
     stalledDecoderWhileHolding(video, cfg);
-    puts("PASS video presentation: over Wi-Fi a decoder that keeps every buffer is still reported once, after 3 s");
-    usbUnchanged(video, cfg);
-    puts("PASS video presentation: over USB every frame still goes to the decoder from the caller, before it returns");
+    puts("PASS video presentation: with holding a decoder that keeps every buffer is still reported once, after 3 s");
+    withoutHolding(video, cfg);
+    puts("PASS video presentation: without holding every frame goes to the decoder from the caller, before it returns");
 }

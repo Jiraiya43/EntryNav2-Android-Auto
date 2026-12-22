@@ -40,20 +40,20 @@ struct EvoVideoConfig {
     uint32_t layerId;                      // kAaLayerId, already visible
     unsigned bufCount;                     // 8 dma-bufs
     uint32_t bufSize;                      // 1 MiB each
-    bool holdCloseFrames;                  // the phone on Wi-Fi: frames that come in pairs are spread (FrameGap)
-    EvoVideoConfig();                      // the reference car's values; frames never held (USB)
+    bool holdCloseFrames;                  // frames that come in pairs are spread (FrameGap)
+    EvoVideoConfig();                      // the reference car's values; frames never held
     // The stream and its shown part for a panel. A 1920x1080 stream gets larger buffers for its keyframes.
     // shownWidth x shownHeight is the part of the stream put on the panel; 0: the panel's own size (no scaling).
     void setDisplay(uint32_t canvasWidth, uint32_t canvasHeight, uint32_t panelWidth, uint32_t panelHeight,
                     uint32_t shownWidth = 0, uint32_t shownHeight = 0);
 };
 
-// Frames that come too close together. Over Wi-Fi, frames can arrive in pairs a few milliseconds apart: the compositor
+// Frames that come too close together. Frames can arrive in pairs a few milliseconds apart: the compositor
 // draws only the latest buffer at each refresh, so the first of a pair never reaches the screen and the picture
 // stutters although nothing is lost on the network.
 // A frame that comes less than kFrameGapMs after the previous one is held for the rest of that time before it goes to
 // the decoder. The frame after a held one is never held: holds never add up, no frame waits more than kFrameGapMs,
-// and evenly spaced frames go through at once. Without holding (USB) early frames are only counted, for the log.
+// and evenly spaced frames go through at once. Without holding, early frames are only counted, for the log.
 // The hold runs in EvoVideo, not on the thread that reads the phone (see postVideoFrame). A frame's time is when it
 // could go to the decoder at the earliest: its arrival, or later when frames before it still wait for theirs.
 // Under EvoVideo's lock; monotonic milliseconds from the caller, compared with wrap-around.
@@ -71,7 +71,7 @@ struct FrameGapStats {
 class FrameGap {
 public:
     FrameGap() : lastMs_(0), hold_(false), seen_(false), lastHeld_(false) {}
-    // A new stream. hold: early frames are held back (Wi-Fi), else only counted.
+    // A new stream. hold: early frames are held back, else only counted.
     void restart(bool hold) {
         hold_ = hold;
         seen_ = lastHeld_ = false;
@@ -111,9 +111,9 @@ private:
 
 // What became of one frame handed to postVideoFrame.
 enum class FrameFate {
-    kDecoding,  // in the decoder, or over Wi-Fi on its way to it (the submit thread)
+    kDecoding,  // in the decoder, or on its way to it (the submit thread)
     kLost,      // dropped (no free buffer in time, larger than a buffer) or refused by the decoder: the frames after it
-                // refer to a picture the decoder never had. Over Wi-Fi a frame is refused after its call has
+                // refer to a picture the decoder never had. With holding, a frame is refused after its call has
                 // returned: the next call says kLost for it.
     kNoStream,  // the decoder is not running
     kStalled,   // dropped, and the decoder gives no buffer back any more (DecoderStall): only a new one shows the
@@ -159,9 +159,9 @@ private:
     bool starving_, reported_;
 };
 
-// The threads: the caller's (the AA session thread, which reads the phone) fills a dma-buf; over USB it hands it to the
-// decoder itself, over Wi-Fi the submit thread does, each frame at its time, so that one thread only talks to the
-// decoder there. The event thread takes the buffers back. The session thread must not wait for a hold: it acks each
+// The threads: the caller's (the AA session thread, which reads the phone) fills a dma-buf; without holding it hands it
+// to the decoder itself, with holding the submit thread does, each frame at its time, so that one thread only talks to
+// the decoder there. The event thread takes the buffers back. The session thread must not wait for a hold: it acks each
 // frame after postVideoFrame and answers the phone's pings, and a burst of pairs would make all of them late by a hold
 // each. It still waits, as before, for a free buffer when the decoder has none left.
 class EvoVideo {
@@ -172,8 +172,8 @@ public:
     ~EvoVideo();
 
     bool init(const EvoVideoConfig& cfg);
-    // Opens and configures libxsvideo, starts the event thread (and the submit thread over Wi-Fi), attaches the hidden
-    // surface.
+    // Opens and configures libxsvideo, starts the event thread (and the submit thread with holding), attaches the
+    // hidden surface.
     bool start();
     // Joins the threads, then releases the buffers of the frames still waiting for their time (they never reach the
     // decoder), then closes the decoder. Not while postVideoFrame runs: the session is stopped first.
@@ -196,11 +196,11 @@ public:
     // Kept, it would go in front of each IDR and leave no room for it in the buffer: every IDR would be lost.
     static const size_t kMaxCodecConfig = 4096;
     void postCodecConfig(const uint8_t* data, size_t len);
-    // One H.264 access unit, copied into a free dma-buf and handed to the decoder. Over Wi-Fi the submit thread hands
+    // One H.264 access unit, copied into a free dma-buf and handed to the decoder. With holding the submit thread hands
     // it over and the call returns at once: a frame that comes right after the previous one waits up to kFrameGapMs in
     // its buffer (FrameGap), the frames behind it wait for it so that the decoder gets them in order, the others go at
-    // once. Over USB the frame goes to the decoder on the calling thread, before the call returns. One caller at a
-    // time: the session thread.
+    // once. Without holding the frame goes to the decoder on the calling thread, before the call returns. One caller at
+    // a time: the session thread.
     FrameFate postVideoFrame(const uint8_t* data, size_t len, uint64_t pts);
     // What FrameGap saw since the previous call (the periodic log line); any thread.
     FrameGapStats takeFrameGaps();
@@ -239,7 +239,8 @@ private:
     std::vector<uint8_t> codecCfg_;  // cached SPS/PPS
     DecoderStall stall_;
     FrameGap gap_;
-    // The submit thread (Wi-Fi), started and joined by start() and stop(); its queue and the flags below under mu_.
+    // The submit thread (holdCloseFrames), started and joined by start() and stop(); its queue and the flags below
+    // under mu_.
     pthread_t subThread_;
     bool subStarted_;
     bool subRunning_;               // the submit thread takes frames; false from stop() on
