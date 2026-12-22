@@ -154,7 +154,7 @@ void touchPictureBack() {
 // iDrive's focus on the blank state, our menu or its Help page, handed to the hold machine.
 bool onAaFocus(void*, const bmw::Parcel& p) {
     try {
-        g_hold.aaFocus(parcelBool(p));
+        g_hold.aaFocus(parcelBool(p), monoSeconds());
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {

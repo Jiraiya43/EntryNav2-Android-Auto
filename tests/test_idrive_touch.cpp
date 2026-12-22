@@ -311,7 +311,7 @@ struct App : public HoldIo {
         rule("page visible");
     }
     void focus(bool f) {
-        hold.aaFocus(f);
+        hold.aaFocus(f, now);
         rule("focus");
     }
     void gear(int g) {
