@@ -158,7 +158,8 @@ static bool service(const std::vector<uint8_t>& sdr, uint64_t channel, std::vect
 // What a description tells the phone about the picture: canvas number, the two margins, the two densities, the
 // insets, the touchscreen's size.
 struct Shown {
-    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density, realDensity, pixelAspect;
+    uint64_t resolution, marginW, marginH, top, bottom, left, right, touchW, touchH, density, realDensity, pixelAspect,
+        frameRate;
 };
 static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
     std::vector<uint8_t> video, sink, config, ui, insets, input, source, touch;
@@ -167,6 +168,7 @@ static bool shown(const std::vector<uint8_t>& sdr, Shown& s) {
         return false;
     }
     s.resolution = value(config, 1);
+    s.frameRate = value(config, 2);
     s.marginW = value(config, 3);
     s.marginH = value(config, 4);
     s.density = value(config, 5);
@@ -408,6 +410,17 @@ int main() {
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, larger);
     CHECK(shown(forLarger, s) && s.density == 160 && s.realDensity == 160 && s.resolution == 1 && s.marginW == 0 &&
           s.marginH == 0 && s.bottom == 0 && s.touchW == 800 && s.touchH == 480);
+    // The fps60 file: the frame rate alone changes, 60 a second (1) instead of 30 (2), one byte of the description.
+    aa::DisplayPlan sixty = small;
+    sixty.sixtyFps = true;
+    const std::vector<uint8_t> forSixty =
+        aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, sixty);
+    CHECK(shown(forSmall, s) && s.frameRate == 2 && shown(forSixty, s) && s.frameRate == 1);
+    size_t changedBytes = 0;
+    for (size_t i = 0; i < forSixty.size() && i < forSmall.size(); ++i) {
+        changedBytes += forSixty[i] != forSmall[i] ? 1 : 0;
+    }
+    CHECK(forSixty.size() == forSmall.size() && changedBytes == 1);
     // A 1440x540 panel: the large canvas, its UI kept in the top-left 1440x540.
     const std::vector<uint8_t> forWide =
         aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, wide);

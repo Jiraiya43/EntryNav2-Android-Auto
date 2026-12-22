@@ -349,6 +349,7 @@ int main(int argc, char** argv) {
     if (access(evo::contract::kLargerText, F_OK) == 0) {  // the menu's box; the [SDR] line says the density sent
         display.density = aa::DisplayPlan::kLargerDensity;
     }
+    display.sixtyFps = access(evo::contract::kSixtyFps, F_OK) == 0;
     display.hiddenSide = aa::surroundSide(brand, display.shownWidth);
     if (display.hiddenSide) {
         ELOG("Main",
@@ -361,6 +362,7 @@ int main(int argc, char** argv) {
     app.videoConfig.setDisplay(display.canvasWidth, display.canvasHeight, display.width, display.height,
                                display.shownWidth, display.shownHeight);
     app.videoConfig.holdCloseFrames = !usb;  // pairs come from the Wi-Fi's bursts, not the cable
+    app.videoConfig.frameGapMs = display.sixtyFps ? evo::kFrameGapSixtyMs : evo::kFrameGapMs;
     app.session.setDisplay(display);
     app.session.setCarMake(aa::brandName(brand));
     app.session.setCodedDriverSide(readCodedDriverSide());
@@ -673,7 +675,7 @@ int main(int argc, char** argv) {
                      "in %u s: the phone's longest silence %u ms; video: %u frames, %u within %u ms of the previous "
                      "one, %u held (longest %u ms)%s",
                      (nowMs - paceMs + 500) / 1000, app.session.takeLongestSilenceMs(), gaps.frames, gaps.early,
-                     evo::kFrameGapMs, gaps.held, gaps.longestHoldMs, music);
+                     app.videoConfig.frameGapMs, gaps.held, gaps.longestHoldMs, music);
                 paceMs = nowMs;
             }
         }

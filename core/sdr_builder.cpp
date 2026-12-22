@@ -23,6 +23,7 @@ const uint32_t kInputSourceField = 4;    // in a service
 const uint32_t kAudioTypeField = 2;      // in a media sink
 const uint32_t kVideoConfigField = 4;    // in a media sink
 const uint32_t kResolutionField = 1;     // in a video config: the canvas, 1 800x480, 2 1280x720, 3 1920x1080
+const uint32_t kFrameRateField = 2;      // in a video config: 1 60 frames/s, 2 30 frames/s
 const uint32_t kWidthMarginField = 3;    // in a video config, with kHeightMarginField
 const uint32_t kHeightMarginField = 4;
 const uint32_t kDensityField = 5;      // in a video config, with kRealDensityField
@@ -114,6 +115,10 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const DisplayPlan& dis
         if (field.type == pb::kVarint && field.number == kResolutionField) {
             templateCanvas = field.value == display.resolution;
             pb::appendUint(to, field.number, display.resolution);
+            return true;
+        }
+        if (display.sixtyFps && field.type == pb::kVarint && field.number == kFrameRateField) {
+            pb::appendUint(to, field.number, 1);
             return true;
         }
         if (field.type == pb::kVarint && !templateCanvas &&
@@ -255,9 +260,10 @@ bool tuneMainDisplay(std::vector<uint8_t>& sdr, const DisplayPlan& display) {
         changed);
     if (ok && changed) {
         // The margins as sent (top, bottom, left, right): the left one is the MINI's surround.
-        printf("[SDR] main VideoConfig: canvas %ux%u for a %ux%u panel, dpi=%u pixel_aspect=%u insets=(0,%u,%u,%u)\n",
+        printf("[SDR] main VideoConfig: canvas %ux%u for a %ux%u panel, dpi=%u pixel_aspect=%u insets=(0,%u,%u,%u)%s\n",
                display.canvasWidth, display.canvasHeight, display.width, display.height, display.density,
-               display.pixelAspectE4(), display.bottomInset(), display.leftInset(), display.rightInset());
+               display.pixelAspectE4(), display.bottomInset(), display.leftInset(), display.rightInset(),
+               display.sixtyFps ? ", 60 frames/s" : "");
     }
     return ok && changed;
 }
