@@ -526,8 +526,7 @@ int main(int argc, char** argv) {
         knob.addPeer(&app.kombiMost);
         app.carAudio.keepLogs(logsKept);  // the maintenance profile: the exchange with the car step by step
         if (phoneAudio && app.carAudio.start(evo::ServiceApp::audioLoss, &app)) {
-            // A car without BMW's CarPlay: its source, behind the sound's routes, is served here.
-            app.carPlaySource.setCarPlayQuery(evo::CarAudio::carPlayRunning);
+            // Where nobody serves CarPlay's source, behind the sound's routes, it is served here.
             app.carAudio.setSourceReady(evo::CarPlaySource::ownSourceRegistered, &app.carPlaySource);
             knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
             knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays

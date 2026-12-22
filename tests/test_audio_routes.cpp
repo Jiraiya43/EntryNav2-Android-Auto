@@ -1598,7 +1598,7 @@ void checkOwnSource() {
     const uint16_t a = 0x084, b = 0x085;
     {
         AudioRoutes r;
-        r.sourceOurs(true);
+        r.sourceOurs(true, 0);
         r.begin(0);
         due(r, 0);
         sendTable(r, {a, b, A::kMediaConnection, A::kGuidanceConnection}, 10);  // left by the service before
@@ -1622,7 +1622,7 @@ void checkOwnSource() {
     {
         // Given back, and built again by iDrive each time: left there, the next session may still play.
         AudioRoutes r;
-        r.sourceOurs(true);
+        r.sourceOurs(true, 0);
         usable(r, 0);
         session(r, 50, {a, b, A::kMediaConnection});
         r.mediaStarted(100);
@@ -1642,7 +1642,67 @@ void checkOwnSource() {
         const char* why = "x";
         CHECK(r.sessionAsks(30000, why) && !why);
     }
-    puts("PASS audio routes, CarPlay's source ours: 0x315 already listed is asked all the same");
+    // Refused before the source was ours, for want of it: checked anew once it is, and once only.
+    for (int how = 0; how < 4; ++how) {
+        AudioRoutes r;
+        uint32_t t = 0;
+        if (how == 0) {  // 0x315 left in the table by the service before
+            r.begin(0);
+            due(r, 0);
+            sendTable(r, {a, b, A::kMediaConnection}, 10);
+        } else {
+            usable(r, 0);
+            session(r, 50, {a, b});
+            r.mediaStarted(100);
+            due(r, 100);
+            sendTable(r, {a, b}, 110);
+            const std::vector<std::string> ask = due(r, 110);
+            CHECK(ask.size() == 1);
+            if (how == 1) {  // no answer
+                t = 110 + A::kMediaAnswerMs;
+                due(r, t);
+            } else {  // refused; and the source ours while that refusal is still judged
+                answer(r, A::kBuildFkt, A::kOpErrorAck, handleOf(ask[0]), 9000);
+                t = 9000;
+                if (how == 2) {
+                    due(r, 9000);
+                    sendTable(r, {a, b}, 9010);
+                    due(r, 9000 + A::kJudgeMs);
+                    t = 9000 + A::kJudgeMs + 10;
+                    sendTable(r, {a, b}, t);
+                }
+            }
+        }
+        CHECK(r.check() == (how == 3 ? AudioRoutes::kUsable : AudioRoutes::kRefused));
+        r.sourceOurs(true, t + 10);
+        CHECK(r.sourceIsOurs());
+        for (uint32_t i = 0; i < 40; ++i) {  // the table, and what is given back, until all is quiet
+            const std::vector<std::string> d = due(r, t + 20 + i * 200);
+            for (const std::string& q : d) {
+                if (starts(q, "remove ")) {
+                    answer(r, A::kRemoveFkt, A::kOpResultAck, handleOf(q), t + 25 + i * 200);
+                }
+            }
+            sendTable(r, {a, b, A::kMediaConnection}, t + 30 + i * 200);
+        }
+        CHECK(r.check() == AudioRoutes::kUsable && !r.refusal());
+        const char* why = "x";
+        CHECK(r.sessionAsks(t + 20000, why) && !why);
+        r.refuse("later", true);
+        r.sourceOurs(true, t + 20010);  // already ours: the refusal holds
+        CHECK(r.check() == AudioRoutes::kRefused);
+    }
+    // A refusal that has nothing to do with the source holds.
+    {
+        AudioRoutes r;
+        usable(r, 0);
+        r.outputFailed(100);
+        r.sourceOurs(true, 200);
+        CHECK(r.check() == AudioRoutes::kRefused);
+    }
+    puts(
+        "PASS audio routes, CarPlay's source ours: 0x315 already listed is asked all the same, what was refused for "
+        "want of the source checked anew");
 }
 
 }  // namespace

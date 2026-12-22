@@ -25,7 +25,8 @@
 // - At the service's start, the table is read once: no answer, an error, or a table where 0x315 or 0x31A already exist
 //   (an iPhone on CarPlay) refuse sound through Android Auto for the service's life, and the phone keeps Bluetooth. A
 //   session also keeps Bluetooth when the last table read shows CarPlay's routes held by someone else. Neither when
-//   CarPlay's source is the service's own (sourceOurs): iDrive then builds 0x315 again by itself.
+//   CarPlay's source is the service's own (sourceOurs): iDrive then builds 0x315 again by itself, and what the car
+//   refused for want of that source is asked anew.
 // - The music asks for 0x315: the table is read before, and once 0x315 is granted the one entertainment connection that
 //   left the table is the source it took the place of. 0x315 stays while the music pauses, as CarPlay keeps it. While a
 //   route is held the table is read every 3 s: 0x315 leaving it after it was listed, with a connection that was not
@@ -165,6 +166,7 @@ public:
     AudioRoutes()
         : check_(kChecking),
           refusal_(nullptr),
+          forSource_(false),
           begun_(false),
           checkSince_(0),
           tableWanted_(false),
@@ -222,7 +224,22 @@ public:
 
     // CarPlay's source 0x24/0x70 is the service's own (a car without BMW's CarPlay): its routes in the table are then
     // nobody else's. iDrive builds 0x315 again by itself as soon as the source is there, and it is asked all the same.
-    void sourceOurs(bool ours) { sourceOurs_ = ours; }
+    // The routes refused before that were refused for want of a source: the start check is made again.
+    void sourceOurs(bool ours, uint32_t nowMs) {
+        const bool taken = ours && !sourceOurs_;
+        sourceOurs_ = ours;
+        if (!taken) {
+            return;
+        }
+        judging_ = nullptr;
+        if (check_ == kRefused && forSource_) {
+            check_ = kChecking;
+            refusal_ = nullptr;
+            checkSince_ = nowMs;
+            wantTable(nowMs);
+        }
+    }
+    bool sourceIsOurs() const { return sourceOurs_; }
 
     // The start check: the table is read, and must come within kCheckMs (once the ConnectionMaster can be reached).
     void begin(uint32_t nowMs) {
@@ -233,11 +250,13 @@ public:
         }
     }
 
-    // Sound through Android Auto is not possible on this car, or no longer: why (kept as given).
-    void refuse(const char* why) {
+    // Sound through Android Auto is not possible on this car, or no longer: why (kept as given). forSource: the car's
+    // answer about CarPlay's routes, which holds only as long as their source is not ours (sourceOurs).
+    void refuse(const char* why, bool forSource = false) {
         if (check_ != kRefused) {
             check_ = kRefused;
             refusal_ = why;
+            forSource_ = forSource;
         }
     }
 
@@ -929,7 +948,7 @@ private:
         }
         if (check_ == kChecking) {
             if (heldByOther(kMediaConnection) || heldByOther(kGuidanceConnection)) {
-                refuse("CarPlay's sound routes are in use");
+                refuse("CarPlay's sound routes are in use", true);
             } else {
                 check_ = kUsable;
             }
@@ -1122,7 +1141,7 @@ private:
     // No empty table since a route was refused: the car refuses it, for what follows.
     void refusalCounts() {
         if (judging_) {
-            refuse(judging_);
+            refuse(judging_, true);
         }
         if (judgingSpeech_) {
             speechFallback(judgingSpeech_);
@@ -1246,13 +1265,13 @@ private:
                 if (r->phase == kAsking) {
                     // A late grant would leave the route to us unknown: removed, whatever it was, and remembered.
                     if (r == &media_) {
-                        refuse("the car did not answer for its media route");
+                        refuse("the car did not answer for its media route", true);
                         mediaWanted_ = false;
                         markLost(media_);
                     } else if (r == &speech_) {
                         speechFallback("the car did not answer for its speech route");
                     } else {
-                        refuse("the car did not answer for its guidance route");
+                        refuse("the car did not answer for its guidance route", true);
                         dropPrompt();
                     }
                     if (sent) {
@@ -1287,6 +1306,7 @@ private:
 
     Check check_;
     const char* refusal_;
+    bool forSource_;  // refused for want of CarPlay's source, maybe
     bool begun_;
     uint32_t checkSince_;
     std::vector<uint16_t> table_;   // the last whole table seen

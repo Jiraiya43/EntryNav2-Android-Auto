@@ -6,12 +6,14 @@
 // given back at the end, not once the link is lost. The track's details (off unless the service shows them): sent as
 // CARPLAY's CurrentAudioFileInfo status while the music is on the route, once per track, a second apart at most, again
 // after CARPLAY's own replaced them, CARPLAY's own asked back when the music leaves, the session ends or the service
-// stops; never a text in the log.
+// stops; never a text in the log. The source ours where nobody answers: when it is taken and when never, the car's
+// requests answered, and all of it given back at the stop.
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -40,7 +42,7 @@ struct Sent {
 
 class FakePort : public evo::VmostPort {
 public:
-    FakePort() : refuseShadow(false), gone(false), ownBlock(false) {}
+    FakePort() : sentAtRelease(0), refuseShadow(false), refuseStream(false), gone(false), ownBlock(false) {}
     int send(evo::VmostMsgOut& m) override {
         if (gone) {
             return -1;
@@ -57,27 +59,33 @@ public:
     }
     int shadow(uint8_t fblock, uint8_t inst, bool on) override {
         shadows.push_back(static_cast<unsigned>(fblock << 16 | inst << 8 | (on ? 1 : 0)));
-        return on && refuseShadow ? -1 : 0;
+        return on && (refuseShadow || (refuseStream && fblock == 0xF3)) ? -1 : 0;
     }
-    int registerBlock(uint8_t, uint8_t, bool on) override {
+    int registerBlock(uint8_t fblock, uint8_t inst, bool on) override {
+        CHECK(fblock == C::kFblock && inst == C::kInstance);
         blocks.push_back(on);
+        if (!on) {
+            sentAtRelease = sent.size();
+        }
         return ownBlock ? 0 : -1;
     }
-    void pump(int) override {}
+    void pump(int) override {
+        if (onPump) {
+            onPump();
+        }
+    }
     bool linked() override { return !gone; }
 
     std::vector<Sent> sent;
     std::vector<unsigned> shadows;
     std::vector<bool> blocks;  // 24.70 registered (true), given back (false)
+    size_t sentAtRelease;      // messages sent when 24.70 was given back
+    std::function<void()> onPump;
     bool refuseShadow;
+    bool refuseStream;  // the copy of F3.08 only
     bool gone;
-    bool ownBlock;  // no CARPLAY in this car: 24.70 can be registered
+    bool ownBlock;  // nobody owns 24.70: it can be registered
 };
-
-bool g_carPlay = false;
-bool carPlayRuns() {
-    return g_carPlay;
-}
 
 bool g_music = false;
 bool music(void*) {
@@ -426,89 +434,339 @@ void trackDetails() {
         "a second apart, again after CARPLAY's own; CARPLAY's asked back; no text logged");
 }
 
-// A car without CARPLAY: 24.70 is ours, and the car's requests for its music (as an F20 sends them) are answered.
+// A message of the stream manager (F3.08), an answer to a request for 24.70's channels.
+evo::VmostMsgView stream(uint16_t fkt, uint32_t op, const std::vector<uint8_t>& data) {
+    evo::VmostMsgView m = view(fkt, op, data.data(), static_cast<uint16_t>(data.size()));
+    m.fblock = 0xF3;
+    m.inst = 0x08;
+    return m;
+}
+void request(evo::CarPlaySource& s, uint16_t fkt, uint32_t op, const std::vector<uint8_t>& data) {
+    s.onMessage(view(fkt, op, data.data(), static_cast<uint16_t>(data.size())));
+}
+bool is(const Sent& s, uint8_t fblock, uint16_t fkt, uint32_t op, const std::vector<uint8_t>& data) {
+    return s.fblock == fblock && s.inst == (fblock == 0xF3 ? 0x08 : 0x70) && s.fkt == fkt && s.op == op &&
+           s.addr == (fblock == 0xF3 ? 0xFFFF : 0x0100) && s.data == data;
+}
+const std::vector<uint8_t> kTwo = {0x02};
+const std::vector<uint8_t> kChannels = {0x24, 0x70, 0x02, 0x04, 0x3c, 0x3d, 0x3e, 0x3f};  // as an F20 answers
+const std::vector<uint8_t> kGiven = {0x24, 0x70, 0x02, 0x3c, 0x3d, 0x3e, 0x3f};
+
+// Nobody answers on 24.70: registered as ours past the first minute. What was sent before is forgotten.
+void takeSource(evo::CarPlaySource& s, FakePort& port) {
+    port.ownBlock = true;
+    s.tick(100000, port);
+    s.tick(102000, port);
+    CHECK(evo::CarPlaySource::ownSourceRegistered(&s) && port.blocks == std::vector<bool>({true}));
+    port.sent.clear();
+}
+// Source 2 allocated, its channels the stream manager's.
+void allocateTwo(evo::CarPlaySource& s, FakePort& port, uint32_t nowMs) {
+    request(s, 0x101, 0x2, kTwo);
+    s.tick(nowMs, port);
+    s.onMessage(stream(0x200, 0xC, kChannels));
+    s.tick(nowMs + 10, port);
+    CHECK(is(port.sent.back(), 0x24, 0x101, 0xC, {0x02, 0x00, 0x3c, 0x3d, 0x3e, 0x3f}));
+    port.sent.clear();
+}
+
+// Whose source it is: the block tells, never a process. Taken only once silent since the reads and past the unit's
+// first minute, tried once a run; never once anything came from it.
+void whoseSource() {
+    const unsigned copyOn = 0x247001u, copyOff = 0x247000u, streamOn = 0xF30801u, streamOff = 0xF30800u;
+    const char* const again =
+        "[CarPlay] copy of CarPlay's source 24.70: OK (0); read (Get) 0x434 sent (0), 0xcc8 sent (0); nobody answered "
+        "there, not ours: ";
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        port.ownBlock = true;
+        const std::string log = logOf([&] {
+            s.tick(20000, port);
+            s.tick(30000, port);
+            s.tick(59999, port);
+            CHECK(port.blocks.empty() && !evo::CarPlaySource::ownSourceRegistered(&s));
+            s.tick(60000, port);
+            s.tick(61000, port);
+            s.finish(port);
+        });
+        CHECK(port.blocks == std::vector<bool>({true, false}));
+        CHECK(port.shadows == std::vector<unsigned>({copyOn, copyOff, streamOn, streamOff}));
+        CHECK(countOf(log,
+                      "[CarPlay] copy of CarPlay's source 24.70: given back, nobody answered there: the source is ours "
+                      "(0), with a copy of f3.08 (0)\n") == 1);
+        CHECK(countOf(log, "\n") == 2);  // the first copy, then this
+    }
+    // Started later: the reads have 2 s to be answered.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        port.ownBlock = true;
+        logOf([&] {
+            s.tick(100000, port);
+            s.tick(101999, port);
+            CHECK(port.blocks.empty());
+            s.tick(102000, port);
+            CHECK(port.blocks == std::vector<bool>({true}));
+        });
+    }
+    // CARPLAY answers at the first look, a status or an error: never ours in that run, though it never speaks again
+    // (CARPLAY stopped) and vmostd would allow it. A request is no answer.
+    for (uint32_t op : {0xCu, 0xFu, 0x6u}) {
+        evo::CarPlaySource s;
+        FakePort port;
+        port.ownBlock = true;
+        logOf([&] {
+            s.tick(20000, port);
+            request(s, 0x434, op, {0x07});
+            for (uint32_t at = 30000; at < 400000; at += 1000) {
+                s.tick(at, port);
+            }
+        });
+        CHECK(port.blocks.empty() == (op != 0x6) && evo::CarPlaySource::ownSourceRegistered(&s) == (op == 0x6));
+    }
+    // The copy refused, so nothing read: silence says nothing.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        port.ownBlock = port.refuseShadow = true;
+        logOf([&] {
+            s.tick(100000, port);
+            s.tick(110000, port);
+        });
+        CHECK(port.blocks.empty());
+    }
+    // Another program owns it (vmostd refuses): tried once, the copy taken again.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        s.showTrackDetails(true);
+        const std::string log = logOf([&] {
+            s.tick(100000, port);
+            for (uint32_t at = 102000; at < 200000; at += 1000) {
+                s.tick(at, port);
+            }
+        });
+        CHECK(port.blocks == std::vector<bool>({true}) && !evo::CarPlaySource::ownSourceRegistered(&s));
+        CHECK(port.shadows == std::vector<unsigned>({copyOn, copyOff, copyOn}));
+        CHECK(countOf(log, (std::string(again) + "registration refused (-1)\n").c_str()) == 1);
+        CHECK(countOf(log, "the track's details on iDrive's CarPlay source: on") == 1);
+    }
+    // No copy of the stream manager's messages: the source given back at once, the copy taken again.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        port.ownBlock = port.refuseStream = true;
+        const std::string log = logOf([&] {
+            s.tick(100000, port);
+            s.tick(102000, port);
+            s.tick(110000, port);
+            s.finish(port);
+        });
+        CHECK(port.blocks == std::vector<bool>({true, false}) && !evo::CarPlaySource::ownSourceRegistered(&s));
+        CHECK(port.shadows == std::vector<unsigned>({copyOn, copyOff, streamOn, copyOn, copyOff}));
+        CHECK(countOf(log, (std::string(again) + "copy of f3.08 refused (-1)\n").c_str()) == 1);
+    }
+    puts(
+        "PASS CarPlay's source, whose it is: ours once nobody answered past the first minute, tried once; never once "
+        "CARPLAY answered; given back without the stream manager's copy");
+}
+
+// The source ours: the car's requests for its music (as an F20 sends them) are answered.
 void ownSource() {
     evo::CarPlaySource s;
     FakePort port;
-    port.ownBlock = true;
-    s.setCarPlayQuery(carPlayRuns);
     logOf([&] {
-        s.tick(100000, port);
-        CHECK(evo::CarPlaySource::ownSourceRegistered(&s));
-        CHECK(port.sent.empty());
+        takeSource(s, port);
         // RequestConnection for 0x315: yes.
-        const uint8_t ask[] = {0xa6, 0x01, 0xa5, 0xc1, 0x03, 0x15, 0x00};
-        s.onMessage(view(0xCE5, 0x6, ask, sizeof(ask)));
-        s.tick(100010, port);
-        CHECK(port.sent.size() == 1 && port.sent[0].fkt == 0xCE5 && port.sent[0].op == 0xD);
-        CHECK(port.sent[0].data == std::vector<uint8_t>({0xa6, 0x01, 0xa5, 0xc1, 0x01}));
+        request(s, 0xCE5, 0x6, {0xa6, 0x01, 0xa5, 0xc1, 0x03, 0x15, 0x00});
+        CHECK(s.dueInMs(103000) == 0);
+        s.tick(103000, port);
+        CHECK(port.sent.size() == 1 && is(port.sent[0], 0x24, 0xCE5, 0xD, {0xa6, 0x01, 0xa5, 0xc1, 0x01}));
         // Allocate source 2: its channels asked of the stream manager with a StartResult (0x2).
-        const uint8_t two[] = {0x02};
-        s.onMessage(view(0x101, 0x2, two, sizeof(two)));
-        s.tick(100020, port);
-        CHECK(port.sent.size() == 2 && port.sent[1].fblock == 0xF3 && port.sent[1].inst == 0x08);
-        CHECK(port.sent[1].addr == 0xFFFF && port.sent[1].fkt == 0x200 && port.sent[1].op == 0x2);
-        CHECK(port.sent[1].data == std::vector<uint8_t>({0x24, 0x70, 0x02, 0x04}));
-        // Its answer passed on to who asked.
-        const uint8_t got[] = {0x24, 0x70, 0x02, 0x04, 0x3c, 0x3d, 0x3e, 0x3f};
-        evo::VmostMsgView m = view(0x200, 0xC, got, sizeof(got));
-        m.fblock = 0xF3;
-        m.inst = 0x08;
-        CHECK(s.wants(m));
-        s.onMessage(m);
-        s.tick(100030, port);
-        CHECK(port.sent.size() == 3 && port.sent[2].fkt == 0x101 && port.sent[2].op == 0xC);
-        CHECK(port.sent[2].addr == 0x0100);
-        CHECK(port.sent[2].data == std::vector<uint8_t>({0x02, 0x00, 0x3c, 0x3d, 0x3e, 0x3f}));
-        // DeAllocate: the channels given back, a StartResult too.
-        s.onMessage(view(0x102, 0x2, two, sizeof(two)));
-        s.tick(100040, port);
-        CHECK(port.sent.size() == 4 && port.sent[3].fkt == 0x201 && port.sent[3].op == 0x2);
-        // A request we do not serve, with a handle: ErrorAck (0x9).
-        s.onMessage(view(0x777, 0x6, ask, sizeof(ask)));
-        s.tick(100050, port);
-        CHECK(port.sent.size() == 5 && port.sent[4].op == 0x9);
-        // The stream manager never answers the DeAllocate: the asker is answered after 3 s, and may allocate again.
+        request(s, 0x101, 0x2, kTwo);
+        s.tick(103010, port);
+        CHECK(port.sent.size() == 2 && is(port.sent[1], 0xF3, 0x200, 0x2, {0x24, 0x70, 0x02, 0x04}));
+        // DeAllocate, or Allocate again, before its answer: busy, and the channels are not lost.
+        request(s, 0x102, 0x2, kTwo);
+        request(s, 0x101, 0x2, kTwo);
+        s.tick(103020, port);
+        CHECK(port.sent.size() == 4 && is(port.sent[2], 0x24, 0x102, 0xF, {0x40, 0x00}) &&
+              is(port.sent[3], 0x24, 0x101, 0xF, {0x40, 0x00}));
+        // The answer passed on to who asked.
+        CHECK(s.wants(stream(0x200, 0xC, kChannels)));
+        s.onMessage(stream(0x200, 0xC, kChannels));
+        s.tick(103030, port);
+        CHECK(port.sent.size() == 5 && is(port.sent[4], 0x24, 0x101, 0xC, {0x02, 0x00, 0x3c, 0x3d, 0x3e, 0x3f}));
+        // SourceActivity: what was asked.
+        request(s, 0x103, 0x2, {0x02, 0x02});
+        s.tick(103040, port);
+        CHECK(port.sent.size() == 6 && is(port.sent[5], 0x24, 0x103, 0xC, {0x02, 0x02}));
+        // DeAllocate: the channels given back, a StartResult too; again before the answer: busy.
+        request(s, 0x102, 0x2, kTwo);
+        request(s, 0x102, 0x2, kTwo);
         s.tick(103050, port);
+        CHECK(port.sent.size() == 8 && is(port.sent[6], 0xF3, 0x201, 0x2, kGiven) &&
+              is(port.sent[7], 0x24, 0x102, 0xF, {0x40, 0x00}));
+        s.onMessage(stream(0x201, 0xC, kGiven));
         s.tick(103060, port);
-        CHECK(port.sent.size() == 6 && port.sent[5].fkt == 0x102 && port.sent[5].op == 0xC);
-        s.onMessage(view(0x101, 0x2, two, sizeof(two)));
+        CHECK(port.sent.size() == 9 && is(port.sent[8], 0x24, 0x102, 0xC, kTwo));
+        // A request we do not serve, with a handle: ErrorAck (0x9).
+        request(s, 0x777, 0x6, {0xa6, 0x01, 0x00});
         s.tick(103070, port);
-        CHECK(port.sent.size() == 7 && port.sent[6].fkt == 0x200);
-        // CARPLAY starts: the source is left to it, and copied as in any car.
-        CHECK(port.blocks == std::vector<bool>({true}));
-        g_carPlay = true;
-        s.tick(105000, port);
-        CHECK(port.blocks == std::vector<bool>({true, false}) && !evo::CarPlaySource::ownSourceRegistered(&s));
-        CHECK(port.shadows.back() == 0x247001u);
-        s.tick(200000, port);
-        CHECK(port.blocks.size() == 2);
+        CHECK(port.sent.size() == 10 && port.sent[9].op == 0x9);
+        // The stream manager never answers: the asker is told after 3 s, and may ask again.
+        allocateTwo(s, port, 103080);
+        request(s, 0x102, 0x2, kTwo);
+        s.tick(103100, port);
+        s.tick(106089, port);
+        CHECK(port.sent.size() == 1);
+        s.tick(106090, port);
+        CHECK(port.sent.size() == 2 && is(port.sent[1], 0x24, 0x102, 0xC, kTwo));
+        request(s, 0x101, 0x2, kTwo);
+        s.tick(106110, port);
+        s.tick(109110, port);
+        CHECK(port.sent.size() == 4 && is(port.sent[3], 0x24, 0x101, 0xF, {0x40, 0x00}));
+        // The first tick's copy is not taken again, nor the source registered twice.
+        CHECK(port.blocks.size() == 1 && port.shadows.size() == 3);
     });
-    // Never in a car where CARPLAY runs, nor in the unit's first minute, nor after CARPLAY was away for one look only;
-    // vmostd refusing is not asked twice.
-    evo::CarPlaySource late;
-    FakePort early;
-    early.ownBlock = true;
-    late.setCarPlayQuery(carPlayRuns);
-    logOf([&] {
-        g_carPlay = false;
-        late.tick(20000, early);
-        late.tick(26000, early);
-        late.tick(32000, early);
-        CHECK(early.blocks.empty() && early.shadows.back() == 0x247001u);
-        g_carPlay = true;
-        late.tick(61000, early);
-        g_carPlay = false;
-        late.tick(67000, early);
-        CHECK(early.blocks.empty());
-        early.ownBlock = false;
-        late.tick(73000, early);
-        CHECK(early.blocks.size() == 1 && early.shadows.back() == 0x247001u);
-        late.tick(79000, early);
-        late.tick(85000, early);
-        CHECK(early.blocks.size() == 1 && !evo::CarPlaySource::ownSourceRegistered(&late));
-    });
-    puts("PASS CarPlay's source, ours in a car without CARPLAY: its requests answered; left to CARPLAY when it runs");
+    puts("PASS CarPlay's source, ours: the car's requests answered, busy while the stream manager has not");
+}
+
+// Android Auto stops with the source ours.
+void ownSourceStops() {
+    // While another peer gives the routes back (EvoKnob::pump): answered without a tick.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        logOf([&] {
+            takeSource(s, port);
+            allocateTwo(s, port, 103000);
+            request(s, 0x102, 0x2, kTwo);
+            s.answer(103100, port);
+            CHECK(port.sent.size() == 1 && is(port.sent[0], 0xF3, 0x201, 0x2, kGiven));
+            s.onMessage(stream(0x201, 0xC, kGiven));
+            s.answer(103110, port);
+            CHECK(port.sent.size() == 2 && is(port.sent[1], 0x24, 0x102, 0xC, kTwo));
+        });
+    }
+    // The channels still held go back to the stream manager, the requests queued or arriving meanwhile are answered,
+    // then the source is given back.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        logOf([&] {
+            takeSource(s, port);
+            allocateTwo(s, port, 103000);
+            request(s, 0x103, 0x2, {0x02, 0x00});  // queued
+            unsigned pumps = 0;
+            port.onPump = [&] {
+                CHECK(port.blocks.size() == 1);
+                if (++pumps == 1) {
+                    CHECK(port.sent.size() == 2 && is(port.sent[0], 0x24, 0x103, 0xC, {0x02, 0x00}) &&
+                          is(port.sent[1], 0xF3, 0x201, 0x2, kGiven));
+                    request(s, 0x102, 0x2, kTwo);    // arriving: told once the stream manager answered
+                    request(s, 0x101, 0x2, {0x04});  // no channels taken any more
+                } else if (pumps == 2) {
+                    CHECK(port.sent.size() == 3 && is(port.sent[2], 0x24, 0x101, 0xF, {0x40, 0x00}));
+                    s.onMessage(stream(0x201, 0xC, kGiven));
+                }
+            };
+            s.finish(port);
+            CHECK(pumps == 2 && port.sent.size() == 4 && is(port.sent[3], 0x24, 0x102, 0xC, kTwo));
+            CHECK(port.blocks == std::vector<bool>({true, false}) && port.sentAtRelease == 4);
+            CHECK(port.shadows.back() == 0xF30800u && !evo::CarPlaySource::ownSourceRegistered(&s));
+        });
+    }
+    // Channels being allocated at the stop: given back once they are.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        logOf([&] {
+            takeSource(s, port);
+            request(s, 0x101, 0x2, kTwo);
+            unsigned pumps = 0;
+            port.onPump = [&] {
+                if (++pumps == 1) {
+                    s.onMessage(stream(0x200, 0xC, kChannels));
+                } else if (pumps == 2) {
+                    CHECK(is(port.sent.back(), 0xF3, 0x201, 0x2, kGiven));
+                    s.onMessage(stream(0x201, 0xC, kGiven));
+                }
+            };
+            s.finish(port);
+            CHECK(pumps == 2 && port.sentAtRelease == port.sent.size());
+        });
+    }
+    // Nothing held: what arrived is still read and answered.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        logOf([&] {
+            takeSource(s, port);
+            unsigned pumps = 0;
+            port.onPump = [&] {
+                ++pumps;
+                request(s, 0x103, 0x2, {0x02, 0x00});
+            };
+            s.finish(port);
+            CHECK(pumps == 1 && port.sentAtRelease == 1 && is(port.sent[0], 0x24, 0x103, 0xC, {0x02, 0x00}));
+        });
+    }
+    // A stream manager that never answers holds the stop a second, the asker told all the same.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        logOf([&] {
+            takeSource(s, port);
+            allocateTwo(s, port, 103000);
+            request(s, 0x102, 0x2, kTwo);
+            port.onPump = [] { usleep(20000); };
+            const uint32_t start = evo::monoMs();
+            s.finish(port);
+            const uint32_t took = evo::monoMs() - start;
+            CHECK(took >= 1000 && took < 2500 && port.blocks == std::vector<bool>({true, false}));
+            CHECK(port.sentAtRelease == 2 && is(port.sent[1], 0x24, 0x102, 0xC, kTwo));
+        });
+    }
+    // The connection lost: nothing is sent nor given back, and the source is no longer ours.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        logOf([&] {
+            takeSource(s, port);
+            allocateTwo(s, port, 103000);
+            request(s, 0x103, 0x2, {0x02, 0x00});
+            port.gone = true;
+            const size_t shadows = port.shadows.size();
+            s.connectionLost();
+            CHECK(!evo::CarPlaySource::ownSourceRegistered(&s) && !s.wants(stream(0x200, 0xC, kChannels)));
+            port.gone = false;  // whatever the port would still take
+            s.answer(103100, port);
+            s.finish(port);
+            CHECK(port.sent.empty() && port.blocks.size() == 1 && port.shadows.size() == shadows);
+        });
+    }
+    // The connection gone in the middle of the stop: not waited for, the source not given back on it.
+    {
+        evo::CarPlaySource s;
+        FakePort port;
+        logOf([&] {
+            takeSource(s, port);
+            allocateTwo(s, port, 103000);
+            unsigned pumps = 0;
+            port.onPump = [&] {
+                ++pumps;
+                port.gone = true;
+            };
+            s.finish(port);
+            CHECK(pumps == 1 && port.blocks.size() == 1 && !evo::CarPlaySource::ownSourceRegistered(&s));
+        });
+    }
+    puts(
+        "PASS CarPlay's source, ours, at the stop: the last requests answered, the channels back to the stream "
+        "manager, "
+        "then the source; nothing once the connection is lost");
 }
 
 }  // namespace
@@ -518,6 +776,8 @@ int main() {
     firstTick();
     logs();
     trackDetails();
+    whoseSource();
     ownSource();
+    ownSourceStops();
     return 0;
 }

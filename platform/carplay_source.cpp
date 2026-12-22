@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// CarPlay's source as iDrive sees it, read for the log (carplay_source.hpp).
+// CarPlay's source as iDrive sees it: read where CARPLAY serves it, served where nobody does (carplay_source.hpp).
 #include "carplay_source.hpp"
 
 #include <stdio.h>
@@ -18,11 +18,12 @@ const unsigned kForeignLinesMax = 5;   // CARPLAY's own CurrentAudioFileInfo sta
 const unsigned kBackLinesMax = 10;     // CARPLAY's own asked back
 const uint32_t kTitleEveryMs = 1000;   // one Status a second at most
 const uint32_t kReplaceAfterMs = 100;  // ours again after CARPLAY's own replaced it
-// Whose source it is, looked at again this often; never ours before the unit has been up for kBootMs: CARPLAY may still
-// be starting.
-const uint32_t kOwnerCheckMs = 5000;
+// The source is never ours before the unit has been up for kBootMs (CARPLAY may still be starting), nor before the
+// first reads had kAnswerMs to be answered.
 const uint32_t kBootMs = 60000;
+const uint32_t kAnswerMs = 2000;
 const uint32_t kStreamAnswerMs = 3000;  // the stream manager's answer awaited this long
+const uint32_t kGiveBackMs = 1000;      // at the stop, all of its answers
 
 const uint8_t kStreamManagerFblock = 0xF3;
 const uint8_t kStreamManagerInst = 0x08;
@@ -36,7 +37,9 @@ const uint32_t kMostOpStartResult = 0x2;
 const uint32_t kMostOpResultAck = 0xD;
 const uint32_t kMostOpErrorAck = 0x9;
 const uint32_t kMostOpError = 0xF;
-const uint8_t kAuxWidth[9] = {4, 4, 4, 2, 2, 4, 2, 4, 4};
+const uint8_t kErrorBusy = 0x40;
+const uint8_t kSources = 9;
+const uint8_t kAuxWidth[kSources] = {4, 4, 4, 2, 2, 4, 2, 4, 4};
 
 const char* sendResult(int rc) {
     return rc == 0 ? "sent" : "not sent";
@@ -49,15 +52,15 @@ CarPlaySource::CarPlaySource()
       musicUser_(nullptr),
       release_(nullptr),
       releaseUser_(nullptr),
-      carPlayRuns_(nullptr),
       asked_(false),
       shadowed_(false),
+      readSent_(false),
+      answered_(false),
+      claimed_(false),
       ownSource_(false),
-      streamShadowed_(false),
+      closing_(false),
       ownRegistered_(false),
-      claimRefused_(false),
-      absentBefore_(false),
-      checkAtMs_(0),
+      readAtMs_(0),
       nowMs_(0),
       deviceLogged_(false),
       trackLines_(0),
@@ -122,6 +125,9 @@ void CarPlaySource::onMessage(const VmostMsgView& m) {
     if (ownSource_ && m.op <= 0x8) {
         handleOwnRequest(m);
         return;
+    }
+    if (m.op > 0x8) {
+        answered_ = true;  // a report: someone serves the source
     }
     if (m.fkt == carplay::kDeviceInfoFkt) {
         logDevice(m);
@@ -255,16 +261,16 @@ void CarPlaySource::handleOwnRequest(const VmostMsgView& m) {
             return;
         }
         const uint8_t nr = m.data[0];
-        if (nr < 1 || nr > 9) {
+        if (nr < 1 || nr > kSources) {
             queueOwnError(m.addr, m.fkt, 0x06, nr);
             return;
         }
         AuxChannel& s = aux_[nr - 1];
         if (m.fkt == kFktAllocate) {
-            if (s.state == AuxChannel::kAllocated) {
+            if (closing_ || (s.state != AuxChannel::kFree && s.state != AuxChannel::kAllocated)) {
+                queueOwnError(m.addr, kFktAllocate, kErrorBusy, 0);
+            } else if (s.state == AuxChannel::kAllocated) {
                 queueAllocated(m.addr, nr);
-            } else if (s.state != AuxChannel::kFree) {
-                queueOwnError(m.addr, kFktAllocate, 0x40, 0);
             } else {
                 const uint8_t d[4] = {carplay::kFblock, carplay::kInstance, nr, kAuxWidth[nr - 1]};
                 s.state = AuxChannel::kAllocating;
@@ -274,20 +280,14 @@ void CarPlaySource::handleOwnRequest(const VmostMsgView& m) {
                            sizeof(d));
             }
         } else if (m.fkt == kFktDeAllocate) {
-            if (s.state != AuxChannel::kAllocated) {
-                s.state = AuxChannel::kFree;
+            if (s.state == AuxChannel::kFree) {
                 queueReply(m.addr, carplay::kFblock, carplay::kInstance, kFktDeAllocate, kMostOpStatus, &nr, 1);
+            } else if (s.state == AuxChannel::kAllocated) {
+                giveChannelsBack(nr, m.addr);
+            } else if (s.state == AuxChannel::kDeallocating && !s.asker) {
+                s.asker = m.addr;  // already on their way back, at the stop: told once they are
             } else {
-                std::vector<uint8_t> d;
-                d.push_back(carplay::kFblock);
-                d.push_back(carplay::kInstance);
-                d.push_back(nr);
-                d.insert(d.end(), s.channels.begin(), s.channels.end());
-                s.state = AuxChannel::kDeallocating;
-                s.sinceMs = nowMs_;
-                s.asker = m.addr;
-                queueReply(0xFFFF, kStreamManagerFblock, kStreamManagerInst, kFktStreamDeAllocate, kMostOpStartResult,
-                           d.data(), d.size());
+                queueOwnError(m.addr, kFktDeAllocate, kErrorBusy, 0);  // never lost: asked again once it answered
             }
         } else {
             queueReply(m.addr, carplay::kFblock, carplay::kInstance, kFktSourceActivity, kMostOpStatus, m.data, 2);
@@ -305,7 +305,7 @@ void CarPlaySource::handleOwnRequest(const VmostMsgView& m) {
 
 void CarPlaySource::handleStreamManager(const VmostMsgView& m) {
     if (m.len < 3 || m.data[0] != carplay::kFblock || m.data[1] != carplay::kInstance || m.data[2] < 1 ||
-        m.data[2] > 9) {
+        m.data[2] > kSources) {
         return;
     }
     const uint8_t nr = m.data[2];
@@ -321,13 +321,15 @@ void CarPlaySource::handleStreamManager(const VmostMsgView& m) {
             queueAllocated(s.asker, nr);
         } else if (m.op == kMostOpStatus || m.op == kMostOpError) {
             s.state = AuxChannel::kFree;
-            queueOwnError(s.asker, kFktAllocate, 0x40, 0);
+            queueOwnError(s.asker, kFktAllocate, kErrorBusy, 0);
         }
     } else if (m.fkt == kFktStreamDeAllocate && s.state == AuxChannel::kDeallocating &&
                (m.op == kMostOpStatus || m.op == kMostOpError)) {
         s.state = AuxChannel::kFree;
         s.channels.clear();
-        queueReply(s.asker, carplay::kFblock, carplay::kInstance, kFktDeAllocate, kMostOpStatus, &nr, 1);
+        if (s.asker) {
+            queueReply(s.asker, carplay::kFblock, carplay::kInstance, kFktDeAllocate, kMostOpStatus, &nr, 1);
+        }
     }
 }
 
@@ -362,74 +364,91 @@ int CarPlaySource::dueInMs(uint32_t nowMs) const {
 }
 
 void CarPlaySource::tick(uint32_t nowMs, VmostPort& port) {
-    nowMs_ = nowMs;
-    expireStreams();
-    if (!pendingOut_.empty()) {
-        flushPending(port);
-    }
+    answer(nowMs, port);
     if (!asked_) {
         asked_ = true;
-        checkAtMs_ = nowMs + kOwnerCheckMs;
-        if (!(carPlayRuns_ && nowMs >= kBootMs && !carPlayRuns_() && claim(port))) {
-            copy(port);
-        }
+        readAtMs_ = nowMs;
+        copy(port, nullptr);
         return;
     }
-    if (carPlayRuns_ && static_cast<int32_t>(nowMs - checkAtMs_) >= 0) {
-        checkAtMs_ = nowMs + kOwnerCheckMs;
-        checkOwner(nowMs, port);
+    if (unserved(nowMs)) {
+        claim(port);
     }
     if (titles_ && shadowed_) {
         showTrack(nowMs, port);
     }
 }
 
-// CARPLAY started: the source is its own again. CARPLAY absent at two looks in a row (its watchdog restarts it sooner
-// than that): the source is ours.
-void CarPlaySource::checkOwner(uint32_t nowMs, VmostPort& port) {
-    const bool runs = carPlayRuns_();
-    if (ownSource_ && runs) {
-        ELOG("CarPlay", "CARPLAY started: AuxiliaryInput 24.70 left to it");
-        release(port);
-        copy(port);
-    } else if (!ownSource_ && !runs && absentBefore_ && !claimRefused_ && nowMs >= kBootMs) {
-        if (shadowed_) {
-            port.shadow(carplay::kFblock, carplay::kInstance, false);
-            shadowed_ = shown_ = false;
-        }
-        if (!claim(port)) {
-            copy(port);
-        }
-    }
-    absentBefore_ = !runs;
+// What the car and the stream manager are owed now.
+void CarPlaySource::answer(uint32_t nowMs, VmostPort& port) {
+    nowMs_ = nowMs;
+    expireStreams(false);
+    flushPending(port);
 }
 
-// The source registered as ours; false when vmostd refuses (another program holds it): not tried again.
-bool CarPlaySource::claim(VmostPort& port) {
-    if (port.registerBlock(carplay::kFblock, carplay::kInstance, true) != 0) {
-        claimRefused_ = true;
-        return false;
-    }
-    ownSource_ = true;
-    streamShadowed_ = port.shadow(kStreamManagerFblock, kStreamManagerInst, true) == 0;
-    ownRegistered_.store(true);
-    ELOG("CarPlay", "no CARPLAY in this car: AuxiliaryInput 24.70 registered for the phone's sound (StreamManager %s)",
-         streamShadowed_ ? "OK" : "refused");
-    return true;
+// Nobody serves the source, as far as can be told: the reads went, nothing came since, the unit is up for long enough.
+bool CarPlaySource::unserved(uint32_t nowMs) const {
+    return !claimed_ && readSent_ && !answered_ && nowMs >= kBootMs && nowMs - readAtMs_ >= kAnswerMs;
 }
 
-void CarPlaySource::release(VmostPort& port) {
-    if (ownSource_ && port.linked()) {
+// The source registered as ours instead of the copy, once a run. vmostd refuses when another program owns it; without
+// the stream manager's answers it is of no use, and given back. The copy is taken again then.
+void CarPlaySource::claim(VmostPort& port) {
+    claimed_ = true;
+    port.shadow(carplay::kFblock, carplay::kInstance, false);
+    shadowed_ = shown_ = false;
+    const int br = port.registerBlock(carplay::kFblock, carplay::kInstance, true);
+    const int mr = br == 0 ? port.shadow(kStreamManagerFblock, kStreamManagerInst, true) : -1;
+    if (br == 0 && mr == 0) {
+        ownSource_ = true;
+        ownRegistered_.store(true);
+        ELOG("CarPlay",
+             "copy of CarPlay's source 24.70: given back, nobody answered there: the source is ours (%d), with a copy "
+             "of f3.08 (%d)",
+             br, mr);
+        return;
+    }
+    char why[64];
+    if (br == 0) {
         port.registerBlock(carplay::kFblock, carplay::kInstance, false);
+        snprintf(why, sizeof(why), "copy of f3.08 refused (%d)", mr);
+    } else {
+        snprintf(why, sizeof(why), "registration refused (%d)", br);
     }
-    if (streamShadowed_ && port.linked()) {
+    copy(port, why);
+}
+
+// Android Auto stops with the source ours: the car's last requests answered and the channels given back to the stream
+// manager, kGiveBackMs at most, then the source.
+void CarPlaySource::release(VmostPort& port) {
+    if (!ownSource_) {
+        return;
+    }
+    closing_ = true;
+    const uint32_t start = monoMs();
+    for (bool read = false; port.linked(); read = true) {
+        for (uint8_t nr = 1; nr <= kSources; ++nr) {
+            if (aux_[nr - 1].state == AuxChannel::kAllocated) {
+                giveChannelsBack(nr, 0);
+            }
+        }
+        flushPending(port);
+        if ((read && !streamsPending()) || monoMs() - start >= kGiveBackMs) {
+            break;
+        }
+        port.pump(20);
+    }
+    if (port.linked()) {
+        expireStreams(true);  // who still waits is told
+        flushPending(port);
+        port.registerBlock(carplay::kFblock, carplay::kInstance, false);
         port.shadow(kStreamManagerFblock, kStreamManagerInst, false);
     }
     forgetOwn();
 }
 
 void CarPlaySource::forgetOwn() {
-    ownSource_ = streamShadowed_ = false;
+    ownSource_ = false;
     ownRegistered_.store(false);
     pendingOut_.clear();
     for (AuxChannel& s : aux_) {
@@ -437,27 +456,51 @@ void CarPlaySource::forgetOwn() {
     }
 }
 
-// The stream manager never answered: the asker gets an error (or its channels are taken as gone), and may ask again.
-void CarPlaySource::expireStreams() {
-    for (unsigned i = 0; i < 9; ++i) {
-        AuxChannel& s = aux_[i];
+bool CarPlaySource::streamsPending() const {
+    for (const AuxChannel& s : aux_) {
+        if (s.state != AuxChannel::kFree) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A source's channels back to the stream manager; the asker told once it answered.
+void CarPlaySource::giveChannelsBack(uint8_t nr, uint16_t asker) {
+    AuxChannel& s = aux_[nr - 1];
+    std::vector<uint8_t> d;
+    d.push_back(carplay::kFblock);
+    d.push_back(carplay::kInstance);
+    d.push_back(nr);
+    d.insert(d.end(), s.channels.begin(), s.channels.end());
+    s.state = AuxChannel::kDeallocating;
+    s.sinceMs = nowMs_;
+    s.asker = asker;
+    queueReply(0xFFFF, kStreamManagerFblock, kStreamManagerInst, kFktStreamDeAllocate, kMostOpStartResult, d.data(),
+               d.size());
+}
+
+// The stream manager never answered (all: is no longer waited for): the asker gets an error (or its channels are taken
+// as gone), and may ask again.
+void CarPlaySource::expireStreams(bool all) {
+    for (uint8_t nr = 1; nr <= kSources; ++nr) {
+        AuxChannel& s = aux_[nr - 1];
         const bool allocating = s.state == AuxChannel::kAllocating;
-        if ((!allocating && s.state != AuxChannel::kDeallocating) || nowMs_ - s.sinceMs < kStreamAnswerMs) {
+        if ((!allocating && s.state != AuxChannel::kDeallocating) || (!all && nowMs_ - s.sinceMs < kStreamAnswerMs)) {
             continue;
         }
-        const uint8_t nr = static_cast<uint8_t>(i + 1);
         s.state = AuxChannel::kFree;
         s.channels.clear();
         if (allocating) {
-            queueOwnError(s.asker, kFktAllocate, 0x40, 0);
-        } else {
+            queueOwnError(s.asker, kFktAllocate, kErrorBusy, 0);
+        } else if (s.asker) {
             queueReply(s.asker, carplay::kFblock, carplay::kInstance, kFktDeAllocate, kMostOpStatus, &nr, 1);
         }
     }
 }
 
-// A copy of what CARPLAY says, and what it said last.
-void CarPlaySource::copy(VmostPort& port) {
+// A copy of what CARPLAY says, and what it said last. notOurs: taken again, the source not ours for that reason.
+void CarPlaySource::copy(VmostPort& port, const char* notOurs) {
     const int sr = port.shadow(carplay::kFblock, carplay::kInstance, true);
     shadowed_ = sr == 0;
     int tr = -1, dr = -1;
@@ -470,8 +513,10 @@ void CarPlaySource::copy(VmostPort& port) {
         buildVmostGet(m, carplay::kFblock, carplay::kInstance, carplay::kDeviceInfoFkt, wholeArray, sizeof(wholeArray));
         dr = port.send(m);
     }
-    ELOG("CarPlay", "copy of CarPlay's source 24.70: %s (%d); read (Get) 0x434 %s (%d), 0xcc8 %s (%d)",
-         shadowed_ ? "OK" : "refused", sr, sendResult(tr), tr, sendResult(dr), dr);
+    readSent_ = tr == 0 || dr == 0;
+    ELOG("CarPlay", "copy of CarPlay's source 24.70: %s (%d); read (Get) 0x434 %s (%d), 0xcc8 %s (%d)%s%s",
+         shadowed_ ? "OK" : "refused", sr, sendResult(tr), tr, sendResult(dr), dr,
+         notOurs ? "; nobody answered there, not ours: " : "", notOurs ? notOurs : "");
     if (titles_) {
         int ar = -1;
         if (shadowed_) {
@@ -480,10 +525,12 @@ void CarPlaySource::copy(VmostPort& port) {
             buildVmostGet(m, carplay::kFblock, carplay::kInstance, carplay::kCurrentAudioFileInfoFkt, none);
             ar = port.send(m);
         }
-        ELOG("CarPlay",
-             "the track's details on iDrive's CarPlay source: on; read (Get) 0xc9d %s (%d), shown while "
-             "the phone's music is on the car's route",
-             sendResult(ar), ar);
+        if (!notOurs) {
+            ELOG("CarPlay",
+                 "the track's details on iDrive's CarPlay source: on; read (Get) 0xc9d %s (%d), shown while "
+                 "the phone's music is on the car's route",
+                 sendResult(ar), ar);
+        }
     }
 }
 

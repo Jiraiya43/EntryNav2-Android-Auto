@@ -180,7 +180,9 @@ public:
     virtual int dueInMs(uint32_t nowMs) const = 0;  // how soon tick() has work; the reader waits 100 ms at most
     virtual void tick(uint32_t nowMs, VmostPort& port) = 0;
     virtual void finish(VmostPort& port) = 0;  // the connection closes right after
-    virtual void connectionLost() {}           // instead of finish: the connection is gone, nothing can be sent
+    // What it owes for the messages it got, while another peer's finish() pumps: tick() no longer comes then.
+    virtual void answer(uint32_t, VmostPort&) {}
+    virtual void connectionLost() {}  // instead of finish: the connection is gone, nothing can be sent
 };
 
 }  // namespace evo
