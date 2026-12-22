@@ -52,6 +52,7 @@ public:
           appKeyAt(0),
           hardKey(false),
           hardKeyAt(0),
+          phoneAudio(true),
           now(nullptr),
           reads(0),
           backs(0),
@@ -86,6 +87,7 @@ public:
         *seconds = *now - hardKeyAt;
         return true;
     }
+    bool phoneAudioOn() override { return phoneAudio; }
     // Counted; written among the other outputs only where a test traces it (the others would all change).
     void pictureBack() override {
         ++backs;
@@ -101,6 +103,7 @@ public:
     long appKeyAt;  // when the service wrote the file, on the car's clock below
     bool hardKey;   // the service's file of the last key left to iDrive
     long hardKeyAt;
+    bool phoneAudio;  // the "Android Auto sound" box
     const long* now;  // that clock
     int reads;
     int backs;        // pictureBack calls
@@ -1211,18 +1214,91 @@ void callScreen() {
         c.poll();
         CHECK_OUT(c, "popup 0");
     }
-    {  // raised over and over: bounded, then aside
+    {  // raised over and over during one call, however far apart: bounded, then aside; the next call starts over
         Car c;
         heldOnBlank(c);
         for (int i = 0; i < HoldMachine::kCallBacksMax; ++i) {
             c.callOverBlank();
+            c.polls(2);
             c.blankFocus(true);
-            CHECK_OUT(c, "own popup 1, own popup 0");
+            CHECK_OUT(c, "own popup 1, event 52, own popup 0");
+            c.polls(30);
         }
         c.callOverBlank();
         CHECK_OUT(c, "");
         c.poll();
         CHECK_OUT(c, "popup 1");
+        c.blankFocus(true);
+        c.call(false);
+        c.poll();
+        CHECK_OUT(c, "popup 0");
+        c.callOverBlank();
+        CHECK_OUT(c, "own popup 1");
+    }
+    {  // COM, the service's state not up to date yet: the driver asked for the call screen, it is not closed
+        Car c;
+        heldOnBlank(c);
+        c.call(true);
+        c.io.hardKey = true;
+        c.io.hardKeyAt = c.now;
+        c.callOverBlank();
+        CHECK_OUT(c, "");
+        CHECK(c.logged("hold: iDrive's call screen 0 s after a key left to iDrive: the driver's choice"));
+        c.polls(10);
+        CHECK_OUT(c, "popup 1");  // still said to be on screen: aside for it, never closed later either
+        Car d;                    // seen at the poll only
+        heldOnBlank(d);
+        d.call(true);
+        d.screen(511);
+        d.blankFocus(false);
+        d.io.hardKey = true;
+        d.io.hardKeyAt = d.now;
+        d.screen(evo::app::kCallScreen);
+        d.poll();
+        CHECK_OUT(d, "popup 1");
+        Car e;  // a key 7 s before, or dated after now: not the reason
+        heldOnBlank(e);
+        e.io.hardKey = true;
+        e.io.hardKeyAt = e.now - 7;
+        e.callOverBlank();
+        CHECK_OUT(e, "own popup 1");
+        e.blankFocus(true);
+        e.take();
+        e.io.hardKeyAt = e.now + 5;
+        e.callOverBlank();
+        CHECK_OUT(e, "own popup 1");
+    }
+    {  // closed, but another iDrive screen came instead of the blank state: not fought, no step aside
+        Car c;
+        heldOnBlank(c);
+        c.callOverBlank();
+        c.polls(2);
+        CHECK_OUT(c, "own popup 1, event 52, own popup 0");
+        c.screen(511);
+        c.polls(10);
+        CHECK_OUT(c, "");
+        c.screen(evo::app::kCallScreen);  // back: closed again
+        c.poll();
+        CHECK_OUT(c, "own popup 1");
+    }
+    {  // the blank state shows under it without the focus: it may still be there, Android Auto steps aside
+        Car c;
+        connected(c);
+        c.screen(evo::app::kCallScreen);
+        c.call(true);
+        c.overlay(1);
+        c.polls(4);
+        CHECK_OUT(c, "event 52, own popup 1, event 52, own popup 0");
+        c.blankVisible(true);
+        c.polls(2);
+        CHECK_OUT(c, "popup 1");
+    }
+    {  // Android Auto left the screen since the last poll: nothing opened when the focus changes
+        Car c;
+        heldOnBlank(c);
+        c.overlay(0);
+        c.callOverBlank();
+        CHECK_OUT(c, "");
     }
     {  // another call right after one: iDrive's screens follow each other without a focus change, seen at the poll
         Car c;
@@ -1508,6 +1584,21 @@ void mediaListRaised() {
         c.polls(3);
         CHECK_OUT(c, "");
     }
+    {  // "Android Auto sound" not ticked: no such route, the list is a screen like any other
+        Car c;
+        heldOnBlank(c);
+        c.io.phoneAudio = false;
+        c.screen(evo::app::kMediaListScreen);
+        c.blankLeft();
+        c.polls(2);
+        CHECK_OUT(c, "hide");
+        Car d;  // the radio page does not depend on it
+        heldOnBlank(d);
+        d.io.phoneAudio = false;
+        d.radioPage();
+        d.poll();
+        CHECK_OUT(d, "event 52");
+    }
     {  // MENU, then the list: the driver's choice
         Car c;
         heldOnBlank(c);
@@ -1526,17 +1617,62 @@ void sourceList() {
         Car c;
         heldOnBlank(c);
         c.mediaOverBlank();
+        CHECK_OUT(c, "app key removed, own popup 1");  // before any poll
+        CHECK(c.logged("our own popup opened (event 53) to ask under it"));
         c.poll();
-        CHECK_OUT(c, "app key removed, own popup 1");
+        CHECK_OUT(c, "");
         c.poll();
         CHECK_OUT(c, "event 52, own popup 0");
+        CHECK(c.logged("asked under our popup over an iDrive screen, popup closed"));
         c.blankFocus(true);
         c.polls(5);
         CHECK_OUT(c, "");
         CHECK(c.hold.holding() && !c.hold.popupPeek());
         c.mediaOverBlank();  // again at the next press
+        CHECK_OUT(c, "app key removed, own popup 1");
+        c.blankFocus(true);  // pressed again and again between two polls
+        c.mediaOverBlank();
+        CHECK_OUT(c, "own popup 0, app key removed, own popup 1");
+    }
+    {  // the service's app key file written after the focus changed: at the poll
+        Car c;
+        heldOnBlank(c);
+        c.screen(evo::app::kSourceListScreen);
+        c.blankFocus(false);
+        CHECK_OUT(c, "");
+        c.io.appKey = true;
+        c.io.appKeyAt = c.now;
         c.poll();
         CHECK_OUT(c, "app key removed, own popup 1");
+    }
+    {  // Android Auto left the screen since the last poll: nothing opened when the focus changes
+        Car c;
+        heldOnBlank(c);
+        c.overlay(0);
+        c.mediaOverBlank();
+        CHECK_OUT(c, "");
+    }
+    {  // the list closed, another popup in its place: no step aside for the list, that popup has its own poll
+        Car c;
+        heldOnBlank(c);
+        c.mediaOverBlank();
+        c.polls(2);
+        c.take();
+        c.screen(681);
+        c.polls(2);
+        CHECK_OUT(c, "");
+        c.poll();
+        CHECK_OUT(c, "popup 1");
+        Car d;  // the blank state back meanwhile
+        heldOnBlank(d);
+        d.mediaOverBlank();
+        d.polls(2);
+        d.take();
+        d.screen(681);
+        d.polls(2);
+        d.blankFocus(true);
+        d.polls(3);
+        CHECK_OUT(d, "");
     }
     {  // iDrive keeps its list: a popup like any other, then back when it closes
         Car c;
@@ -1600,8 +1736,10 @@ void sourceList() {
     {  // another popup, or that list without the key: Android Auto steps aside at once, as before
         Car c;
         heldOnBlank(c);
-        c.mediaOverBlank();
+        c.io.appKey = true;
+        c.io.appKeyAt = c.now;
         c.screen(681);
+        c.blankFocus(false);
         c.poll();
         CHECK_OUT(c, "popup 1");
         Car d;

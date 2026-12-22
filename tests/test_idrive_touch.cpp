@@ -288,6 +288,7 @@ struct App : public HoldIo {
     bool appKeyAge(long*) override { return false; }
     void removeAppKey() override {}
     bool hardKeyAge(long*) override { return false; }
+    bool phoneAudioOn() override { return false; }
     void pictureBack() override { note(touch.back(pageVisible, port)); }
 
     void note(TouchSwitchHolder::Action a) {

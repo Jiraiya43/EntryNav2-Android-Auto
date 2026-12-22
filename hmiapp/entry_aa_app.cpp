@@ -87,6 +87,7 @@ public:
     bool appKeyAge(long* seconds) override { return fileAge(contract::kAppKeyFile, seconds); }
     void removeAppKey() override { unlink(contract::kAppKeyFile); }
     bool hardKeyAge(long* seconds) override { return fileAge(contract::kHardKeyFile, seconds); }
+    bool phoneAudioOn() override { return evo::app::phoneAudioOn(); }
     void pictureBack() override { touchPictureBack(); }
 
 private:

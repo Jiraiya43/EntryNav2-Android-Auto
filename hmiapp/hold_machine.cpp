@@ -59,7 +59,6 @@ HoldMachine::HoldMachine(HoldIo& io)
       callScreen_(kCallNone),
       callScreenAt_(0),
       callBacks_(0),
-      callSince_(0),
       servicePid_(0) {
     memset(prevState_, 0, sizeof(prevState_));
     strcpy(prevState_, "idle");
@@ -78,6 +77,9 @@ void HoldMachine::say(const char* fmt, ...) {
 void HoldMachine::callChanged(bool inCall, long now) {
     if (inCall_ && !inCall) {
         callEnd_ = now;
+    }
+    if (!inCall_ && inCall) {
+        callBacks_ = 0;
     }
     inCall_ = inCall;
 }
@@ -190,6 +192,19 @@ void HoldMachine::holdViaMenu(const char* why, long now) {
 // states shows or has the focus, Android Auto is brought to the front another way, it steps aside, the session ends.
 // Left open, it kept the focus over the blank state, which then looked covered by an iDrive popup: Android Auto was
 // hidden behind an empty popup that nothing closed (code review of 25/11, H10).
+void HoldMachine::openOwnPopup(const char* why) {
+    popupOpen_ = true;
+    io_.ownPopup(true);
+    say("hold: %s: our own popup opened (event %u) to ask under it", why, kEvOwnPopup);
+}
+
+void HoldMachine::askUnderOwnPopup(long now) {
+    holdTime_ = now;
+    io_.triggerEvent(kEvHoldAa);
+    closeOwnPopup();
+    say("hold: event %u -> state %u asked under our popup over an iDrive screen, popup closed", kEvHoldAa, kAaState);
+}
+
 void HoldMachine::closeOwnPopup() {
     if (popupOpen_) {
         popupOpen_ = false;
@@ -256,21 +271,32 @@ bool HoldMachine::appKeyRecent() {
     return io_.appKeyAge(&age) && age >= 0 && age <= kAppKeyS;
 }
 
+// A key was left to iDrive just before it opened `what` (the service's file): the driver's choice.
+bool HoldMachine::hardKeyRecent(const char* what, bool log) {
+    long age = 0;
+    if (!io_.hardKeyAge(&age) || age < 0 || age > kHardKeyS) {  // dated after now: not recent (appKeyRecent)
+        return false;
+    }
+    if (log) {
+        say("hold: iDrive's %s %ld s after a key left to iDrive: the driver's choice", what, age);
+    }
+    return true;
+}
+
 // iDrive left the blank state with no key left to iDrive just before, for a screen it raises by itself: its FM station
 // page, the tuner following the station to another frequency (#138), or its Media/Radio list, the car having just built
-// the phone's music route (0x315). Back to the blank state at once, a bounded number of times per window so a page
-// raised over and over cannot start a fight. A key pressed just before (the service's file) is the driver's choice: the
-// hard key step aside.
+// the phone's music route (0x315: only with the "Android Auto sound" box ticked). Back to the blank state at once, a
+// bounded number of times per window so a page raised over and over cannot start a fight. A key pressed just before
+// (the service's file) is the driver's choice: the hard key step aside.
 bool HoldMachine::winBackRaisedScreen(long now) {
     if (screen_ != kRadioStationScreen && screen_ != kMediaListScreen) {
         return false;
     }
+    if (screen_ == kMediaListScreen && !io_.phoneAudioOn()) {
+        return false;
+    }
     const char* const what = screen_ == kRadioStationScreen ? "radio page" : "Media/Radio list";
-    long age = 0;
-    if (io_.hardKeyAge(&age) && age >= 0 && age <= kHardKeyS) {  // dated after now: not recent (appKeyRecent)
-        if (!leftSeen_) {
-            say("hold: iDrive's %s %ld s after a key left to iDrive: the driver's choice", what, age);
-        }
+    if (hardKeyRecent(what, !leftSeen_)) {
         return false;
     }
     if (!radioSince_ || now - radioSince_ >= kRadioWindowS) {
@@ -296,13 +322,28 @@ bool HoldMachine::winBackRaisedScreen(long now) {
 }
 
 // MEDIA went to Android Auto, and iDrive opened its short list of sources over the blank state, which stays visible:
-// only the focus is lost. Closed the way iDrive lets an app act over one of its popups (bringIdrive), one try per
-// press. True while that runs: the list is not a popup to step aside for yet. overlay: Android Auto on screen, and it
-// already was at the previous poll.
+// only the focus is lost.
+bool HoldMachine::listCovers() const {
+    return holding_ && blankShown() && !aaFocused_ && !inCall_ && !cameraWins() && !underPopup_ && !popup_.active();
+}
+
+// Closed the way iDrive lets an app act over one of its popups (bringIdrive), one try per press.
+bool HoldMachine::openOverSourceList(long now) {
+    if (sourceList_ != kListNone || screen_ != kSourceListScreen || popupOpen_ || !appKeyRecent()) {
+        return false;
+    }
+    io_.removeAppKey();
+    sourceList_ = kListCovered;
+    sourceListAt_ = now;
+    openOwnPopup("iDrive's list of sources over Android Auto's page");
+    return true;
+}
+
+// The steps after it, at each poll; the first one too when the service wrote its app key file after the focus changed.
+// True while they run: the list is not a popup to step aside for yet. overlay: Android Auto on screen, and it already
+// was at the previous poll.
 bool HoldMachine::closeSourceList(bool overlay, long now) {
-    const bool covered = overlay && holding_ && blankShown() && !aaFocused_ && !inCall_ && !cameraWins() &&
-                         !underPopup_ && !popup_.active();
-    if (!covered) {
+    if (!overlay || !listCovers()) {
         if (sourceList_ == kListCovered) {
             closeOwnPopup();
         }
@@ -310,27 +351,13 @@ bool HoldMachine::closeSourceList(bool overlay, long now) {
         return false;
     }
     if (sourceList_ == kListNone) {
-        if (screen_ != kSourceListScreen || popupOpen_ || !appKeyRecent()) {
-            return false;
-        }
-        io_.removeAppKey();
-        sourceList_ = kListCovered;
-        sourceListAt_ = now;
-        popupOpen_ = true;
-        io_.ownPopup(true);
-        say("hold: MEDIA opened iDrive's list of sources (screen %d) over state %u: our own popup opened (event %u)",
-            screen_, kAaState, kEvOwnPopup);
-        return true;
+        return openOverSourceList(now);
     }
     if (sourceList_ == kListCovered) {
-        if (now - sourceListAt_ >= 1) {
+        if (now - sourceListAt_ > 1) {  // whole seconds: at least one
             sourceList_ = kListAsked;
             sourceListAt_ = now;
-            holdTime_ = now;
-            io_.triggerEvent(kEvHoldAa);
-            closeOwnPopup();
-            say("hold: event %u -> state %u asked under our popup over iDrive's list of sources, popup closed",
-                kEvHoldAa, kAaState);
+            askUnderOwnPopup(now);
         }
         return true;
     }
@@ -338,36 +365,34 @@ bool HoldMachine::closeSourceList(bool overlay, long now) {
         return true;
     }
     sourceList_ = kListNone;
-    say("hold: iDrive's list of sources did not close: Android Auto steps aside for it");
-    return false;
+    // Gone, another iDrive screen in its place: no step aside for the list. A popup still there at the next poll is
+    // one like any other.
+    return !stillShows(kSourceListScreen);
 }
 
-// ---- iDrive's call screen
-// -------------------------------------------------------------------------------------------- A call is on and
-// iDrive's focus is on none of our pages: what the knob does under Android Auto is iDrive's.
+// ---- iDrive's call screen -------------------------------------------------------------------------------------------
+// A call is on and iDrive's focus is on none of our pages: what the knob does under Android Auto is iDrive's.
 bool HoldMachine::callCovers() const {
     return inCall_ && holding_ && !aaFocused_ && !menuFocused_ && !cameraWins();
 }
 
 // Our own popup over iDrive's call screen: iDrive closes that screen for it, and the knob has nothing left to hang up.
+// Not when the driver just asked for that screen (COM), nor past the limit for this call: Android Auto steps aside.
 void HoldMachine::openOverCallScreen(long now) {
-    if (!callSince_ || now - callSince_ >= kRadioWindowS) {
-        callSince_ = now;
-        callBacks_ = 0;
-    }
-    if (callBacks_ >= kCallBacksMax) {
-        callScreen_ = kCallKept;
-        say("hold: iDrive's call screen again, %d times in %d s: Android Auto steps aside for it", callBacks_,
-            kRadioWindowS);
+    if (hardKeyRecent("call screen", true) || callBacks_ >= kCallBacksMax) {
+        keepCallScreen();
         return;
     }
     ++callBacks_;
     callScreen_ = kCallCovered;
     callScreenAt_ = now;
-    popupOpen_ = true;
-    io_.ownPopup(true);
-    say("hold: iDrive's call screen (screen %d) under Android Auto: our own popup opened (event %u) to close it",
-        screen_, kEvOwnPopup);
+    openOwnPopup("iDrive's call screen under Android Auto");
+}
+
+// Left on top: Android Auto steps aside for it at the poll, as for any popup.
+void HoldMachine::keepCallScreen() {
+    callScreen_ = kCallKept;
+    underPopup_ = false;
 }
 
 // The steps after it, at each poll; the first one too when no focus change said the call screen came (it replaced
@@ -385,15 +410,13 @@ bool HoldMachine::closeCallScreen(bool overlay, long now) {
     } else if (callScreen_ == kCallCovered && now - callScreenAt_ > 1) {  // whole seconds: at least one
         callScreen_ = kCallAsked;
         callScreenAt_ = now;
-        holdTime_ = now;
-        io_.triggerEvent(kEvHoldAa);
-        closeOwnPopup();
-        say("hold: event %u -> state %u asked under our popup over iDrive's call screen, popup closed", kEvHoldAa,
-            kAaState);
+        askUnderOwnPopup(now);
     } else if (callScreen_ == kCallAsked && now - callScreenAt_ >= kSourceListS) {
-        callScreen_ = kCallKept;
-        underPopup_ = false;
-        say("hold: iDrive's call screen did not close: Android Auto steps aside for it");
+        if (stillShows(kCallScreen)) {
+            keepCallScreen();
+        } else {
+            callScreen_ = kCallNone;  // gone, another iDrive screen in its place: not fought during a call
+        }
     }
     return callScreen_ == kCallCovered || callScreen_ == kCallAsked;
 }
@@ -417,6 +440,7 @@ void HoldMachine::aaFocus(bool focused, long now) {
     aaFocused_ = focused;
     if (focused) {
         closeOwnPopup();
+        sourceList_ = kListNone;
         callScreen_ = kCallNone;
         screen_ = kScreenUnknown;
         // The blank state has the focus: it is shown, whatever visibility notification was or was not sent. The hold
@@ -441,10 +465,14 @@ void HoldMachine::aaFocus(bool focused, long now) {
     if (focused && optionPanel_) {
         backFromOptionPanel();
     }
-    // At once, not at the next poll: the knob was pressed 1 s after iDrive's call screen came (F20).
-    if (callScreen_ == kCallNone && screen_ == kCallScreen && callCovers() && !popupOpen_ &&
-        io_.readService().onScreen()) {
-        openOverCallScreen(now);
+    // At once, not at the next poll: the knob was pressed 1 s after iDrive's call screen came (F20), and in its list of
+    // sources it would pick one.
+    if (screen_ == kCallScreen && callScreen_ == kCallNone && callCovers() && !popupOpen_) {
+        if (io_.readService().onScreen()) {
+            openOverCallScreen(now);
+        }
+    } else if (screen_ == kSourceListScreen && listCovers() && io_.readService().onScreen()) {
+        openOverSourceList(now);
     }
 }
 
@@ -630,9 +658,7 @@ void HoldMachine::bringIdrive(const ServiceState& service, long now) {
         // focus events: opened now, used at the next poll.
         askedAt_ = now;
         ++asks_;
-        popupOpen_ = true;
-        io_.ownPopup(true);
-        say("hold: iDrive refused our menu: our own popup opened (event %u) to ask under it", kEvOwnPopup);
+        openOwnPopup("iDrive refused our menu");
         return;
     }
     if (asks_ >= 2) {
@@ -854,20 +880,13 @@ void HoldMachine::poll(const ServiceState& service, long now) {
         // app's. Seen on the car after a double MEDIA: Android Auto back over iDrive's screen, every request
         // refused, and the knob driving that screen underneath.
         if (popupOpen_) {
-            io_.triggerEvent(kEvHoldAa);
-            closeOwnPopup();
+            askUnderOwnPopup(now);
             underPopup_ = true;
             aaSeen_ = false;
-            holdTime_ = now;
-            say("hold: event %u -> state %u asked under our popup over an iDrive screen, popup closed", kEvHoldAa,
-                kAaState);
         } else if (menuRouteTries_ == 1 && !popupTried_) {
             popupTried_ = true;
-            popupOpen_ = true;
             holdTime_ = now;
-            io_.ownPopup(true);
-            say("hold: iDrive refused our menu over its screen: our own popup opened (event %u) to ask under it",
-                kEvOwnPopup);
+            openOwnPopup("iDrive refused our menu over its screen");
         } else if (menuRouteTries_ < kMenuRouteTries) {
             holdViaMenu("state not shown over an iDrive screen", now);
         } else if (holdTries_ == 0) {
