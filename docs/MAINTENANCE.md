@@ -783,7 +783,7 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `longest silence` | Longest time without receiving anything from the phone. Several seconds: the link got stuck |
 | `frames` | Pictures received from the phone |
 | `within 25 ms of the previous one` | Pictures that arrived less than 25 ms after the previous one: pictures in pairs, of which the screen only draws the second |
-| `held`, `longest` | Wireless only: pictures held until 25 ms after the previous one, and the longest wait. Always 0 over USB |
+| `held`, `longest` | Pictures held until 25 ms after the previous one, and the longest wait |
 | `music: N acked by force` | Only with the *Android Auto sound (experimental)* box: the phone's music messages acked a second after they came, before the car played them (its route not granted, its output closed). Several while the music plays: the car's output is not keeping up |
 | `N cut(s)` | Same box: the times the car's music output ran out of sound and more came less than 1.5 s later: the music was cut. With a `longest silence` above 500 ms on the same line, a stall of the link; without, a pause, a skip or the gap between two tracks |
 | `clock +2 ms +70 ppm` | Same box, the music on the phone's clock: heard that late of its time (smoothed), and its playing rate against the car's |
