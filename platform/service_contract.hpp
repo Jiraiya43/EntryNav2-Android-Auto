@@ -25,6 +25,8 @@ constexpr char kKombiShown[] = "/var/local/data/AA/kombi-nav.shown";  // an arro
 constexpr char kPhoneGps[] = "/var/local/data/AA/gps-telephone";      // present: the phone keeps its own GPS
 // Present: Android Auto draws its text and icons larger (the density told to the phone, core/display_plan.hpp).
 constexpr char kLargerText[] = "/var/local/data/AA/larger-text";
+// Present: the phone is asked for 60 pictures a second instead of 30 (experimental, no box in the menu).
+constexpr char kSixtyFps[] = "/var/local/data/AA/fps60";
 // Present: sound through Android Auto, the car plays the phone's media and guidance itself (experimental,
 // car_audio.hpp)
 constexpr char kPhoneAudio[] = "/var/local/data/AA/android-auto-sound";

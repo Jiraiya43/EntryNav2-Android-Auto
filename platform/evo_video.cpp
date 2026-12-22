@@ -30,6 +30,7 @@ EvoVideoConfig::EvoVideoConfig()
       layerId(kAaLayerId),
       bufCount(8),
       bufSize(1u << 20),
+      frameGapMs(kFrameGapMs),
       holdCloseFrames(false) {}
 
 EvoVideo::EvoVideo()
@@ -156,7 +157,7 @@ bool EvoVideo::start() {
     framesAtStart_ = framesIn_;
     stall_.restart();  // a new decoder; no frame is posted before start() returns
     pthread_mutex_lock(&mu_);
-    gap_.restart(cfg_.holdCloseFrames);  // its counts are taken by the main loop
+    gap_.restart(cfg_.holdCloseFrames, cfg_.frameGapMs);  // its counts are taken by the main loop
     waitingHead_ = waitingCount_ = 0;
     submitting_ = refusedLater_ = false;
     aborted_ = abortReported_ = awaitIdr_ = false;

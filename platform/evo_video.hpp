@@ -40,6 +40,7 @@ struct EvoVideoConfig {
     uint32_t layerId;                      // kAaLayerId, already visible
     unsigned bufCount;                     // 8 dma-bufs
     uint32_t bufSize;                      // 1 MiB each
+    uint32_t frameGapMs;                   // kFrameGapMs, or kFrameGapSixtyMs when the phone is asked for 60
     bool holdCloseFrames;                  // the phone on Wi-Fi: frames that come in pairs are spread (FrameGap)
     EvoVideoConfig();                      // the reference car's values; frames never held (USB)
     // The stream and its shown part for a panel. A 1920x1080 stream gets larger buffers for its keyframes.
@@ -57,7 +58,8 @@ struct EvoVideoConfig {
 // The hold runs in EvoVideo, not on the thread that reads the phone (see postVideoFrame). A frame's time is when it
 // could go to the decoder at the earliest: its arrival, or later when frames before it still wait for theirs.
 // Under EvoVideo's lock; monotonic milliseconds from the caller, compared with wrap-around.
-const uint32_t kFrameGapMs = 25;  // under the 33 ms between two frames at 30 frames/s
+const uint32_t kFrameGapMs = 25;       // under the 33 ms between two frames at 30 frames/s
+const uint32_t kFrameGapSixtyMs = 12;  // and the 16 ms at 60
 
 // What FrameGap saw since its counts were last taken.
 struct FrameGapStats {
@@ -70,9 +72,10 @@ struct FrameGapStats {
 
 class FrameGap {
 public:
-    FrameGap() : lastMs_(0), hold_(false), seen_(false), lastHeld_(false) {}
+    FrameGap() : gapMs_(kFrameGapMs), lastMs_(0), hold_(false), seen_(false), lastHeld_(false) {}
     // A new stream. hold: early frames are held back (Wi-Fi), else only counted.
-    void restart(bool hold) {
+    void restart(bool hold, uint32_t gapMs = kFrameGapMs) {
+        gapMs_ = gapMs;
         hold_ = hold;
         seen_ = lastHeld_ = false;
         stats_ = FrameGapStats();
@@ -82,10 +85,10 @@ public:
         uint32_t holdMs = 0;
         const uint32_t sinceMs = nowMs - lastMs_;
         ++stats_.frames;
-        if (seen_ && sinceMs < kFrameGapMs) {
+        if (seen_ && sinceMs < gapMs_) {
             ++stats_.early;
             if (hold_ && !lastHeld_) {
-                holdMs = kFrameGapMs - sinceMs;
+                holdMs = gapMs_ - sinceMs;
                 ++stats_.held;
                 stats_.longestHoldMs = holdMs > stats_.longestHoldMs ? holdMs : stats_.longestHoldMs;
             }
@@ -104,6 +107,7 @@ public:
     }
 
 private:
+    uint32_t gapMs_;   // kFrameGapMs, or kFrameGapSixtyMs
     uint32_t lastMs_;  // when the previous frame arrived
     bool hold_, seen_, lastHeld_;
     FrameGapStats stats_;

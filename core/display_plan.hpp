@@ -29,6 +29,8 @@ struct DisplayPlan {
     static const uint32_t kDensity = 140;
     static const uint32_t kLargerDensity = 160;
     uint32_t density;
+    // The phone is asked for 60 pictures a second instead of the template's 30 (service_contract.hpp, kSixtyFps).
+    bool sixtyFps;
     // The reference car.
     DisplayPlan()
         : width(1280),
@@ -39,7 +41,8 @@ struct DisplayPlan {
           canvasHeight(720),
           resolution(2),
           hiddenSide(0),
-          density(kDensity) {}
+          density(kDensity),
+          sixtyFps(false) {}
     uint32_t bottomInset() const { return canvasHeight - shownHeight; }
     uint32_t leftInset() const { return hiddenSide; }
     uint32_t rightInset() const { return canvasWidth - shownWidth + hiddenSide; }

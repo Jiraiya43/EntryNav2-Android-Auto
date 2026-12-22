@@ -477,6 +477,10 @@ static void frameGapRule() {
     // A new stream has no previous frame.
     frames.restart(true);
     assert(frames.arrive(12) == 0);
+    // At 60 frames/s the 16 ms between two frames are no pair: the gap is shorter.
+    frames.restart(true, evo::kFrameGapSixtyMs);
+    assert(frames.arrive(100) == 0 && frames.arrive(116) == 0 && frames.arrive(132) == 0);
+    assert(frames.arrive(134) == evo::kFrameGapSixtyMs - 2);
 }
 
 // The cases below run in real time: frames posted back to back reach postVideoFrame within kFrameGapMs of each other
