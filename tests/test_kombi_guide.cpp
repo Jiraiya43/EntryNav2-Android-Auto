@@ -613,6 +613,88 @@ void refusedPastTheNextManeuver() {
     CHECK(text.find("graph: 97 request(s) FAILED at request 18") != std::string::npos);
 }
 
+// A graph refused at its lane model costs the lanes, not the arrows (#415, a G20 of iDrive 202402191339).
+void refusedLaneRow() {
+    {
+        // In place: the lane model is its sixth request. The whole graph goes in the same tick, without lanes nor
+        // position, no cancel; updates in place go on, without lanes, until the next session.
+        Rig r(inPlace());
+        r.tick(0, Step(8, "MAIN ST"), 600, "0.4", 5);
+        r.out.failAt = 6;
+        r.out.script.push_back(kRefused);
+        r.tick(1, Step(7, "OAK AVE").with(junction(0)), 300, "0.2", 5);
+        CHECK(r.guide.stopped() == Guide::kRunning && r.guide.showing() && r.out.cancels == 0);
+        CHECK(!r.guide.refusedLaneRow() && r.count() == 97 + 97);
+        Rig plain;  // the graph a cluster without that maneuver's lanes gets, byte for byte
+        plain.tick(0, Step(7, "OAK AVE"), 300, "0.2", 5);
+        CHECK(plain.count() == 97);
+        for (size_t i = 0; i < 97; ++i) {
+            CHECK(r.out.sent[97 + i].body == plain.out.sent[i].body);
+        }
+        r.tick(5, Step(7, "OAK AVE").with(junction(0)), 200, "0.1", 5);
+        CHECK(r.count() == 194 + 1 && r.out.sent.back().method == 0x000A);  // its distance, no lane row
+        r.tick(9, Step(8, "ELM WAY").with(junction(2)), 300, "0.2", 5);
+        CHECK(r.count() == 195 + 9 && r.countOf(0x0010, 195) == 0);
+        r.guide.clear("Android Auto session ended");
+        r.guide.newSession();
+        r.tick(20, Step(7, "TEST ST").with(junction(0)), 300, "0.2", 5);
+        CHECK(r.count() == 204 + 94 && r.countOf(0x0010, 204) == 2);
+    }
+    {
+        // In a whole graph: stopped and cleared, and said so; the next one has no lanes.
+        Rig r(inPlace());
+        r.out.failAt = 11;
+        r.out.script.push_back(kRefused);
+        r.tick(0, Step(7, "TEST ST").with(junction(0)), 320, "0.2", 5);
+        CHECK(r.guide.stopped() == Guide::kStoppedRefused && r.out.cancels == 1 && r.count() == 0);
+        CHECK(r.guide.refusedLaneRow() && !r.guide.refusedPastNextManeuver());
+        r.guide.resumeAfterStop();
+        CHECK(!r.guide.refusedLaneRow());
+        r.tick(1, Step(7, "TEST ST").with(junction(0)), 320, "0.2", 5);
+        CHECK(r.count() == 97 && r.guide.showing());
+    }
+    {
+        // The same request number is no lane model without lanes, nor is another request with them; an unknown one
+        // (0) is none either. A template's own lane model refused in a graph without lanes: past the part, no lane row.
+        const struct {
+            size_t at;
+            bool lanes;
+            bool row;
+        } refusals[] = {{11, true, true}, {11, false, false}, {10, true, false}, {12, true, false}, {0, true, false}};
+        for (size_t k = 0; k < sizeof(refusals) / sizeof(refusals[0]); ++k) {
+            Rig r;
+            r.out.failAt = refusals[k].at;
+            r.out.script.push_back(kRefused);
+            Step s(7, "TEST ST");
+            if (refusals[k].lanes) {
+                s.with(junction(0));
+            }
+            r.tick(0, s, 320, "0.2", 5);
+            CHECK(r.guide.stopped() == Guide::kStoppedRefused && r.guide.refusedLaneRow() == refusals[k].row);
+        }
+        Rig whole;
+        whole.tick(0, Step(7, "TEST ST"), 320, "0.2", 5);
+        size_t own = 0;
+        while (!RouteGraph::isLaneModel(whole.out.sent[own])) {
+            ++own;
+        }
+        Rig r;
+        r.out.failAt = own + 1;
+        r.out.script.push_back(kRefused);
+        r.tick(0, Step(7, "TEST ST"), 320, "0.2", 5);
+        CHECK(!r.guide.refusedLaneRow() && r.guide.refusedPastNextManeuver());
+    }
+    const std::string text = logOf([]() {
+        Rig r(inPlace());
+        r.tick(0, Step(8, "MAIN ST"), 600, "0.4", 5);
+        r.out.failAt = 6;
+        r.out.script.push_back(kRefused);
+        r.tick(1, Step(7, "OAK AVE").with(junction(0)), 300, "0.2", 5);
+    });
+    CHECK(text.find("refused the update in place at its lane row: no lanes until the next Android Auto session") !=
+          std::string::npos);
+}
+
 int main() {
     demoDriveInPlace();
     gapsAndRefusals();
@@ -624,9 +706,10 @@ int main() {
     lanesInPlace();
     noRoadInLog();
     refusedPastTheNextManeuver();
+    refusedLaneRow();
     puts(
         "PASS kombi guide: in place and whole graphs, distances, lanes and positions, grace, approach, refusals, "
         "roundabout exit in iDrive's language, no road name in the log, the next maneuver's part after a refusal past "
-        "it");
+        "it, no lanes after a refused lane model");
     return 0;
 }

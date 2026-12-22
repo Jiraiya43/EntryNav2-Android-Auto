@@ -202,12 +202,17 @@ Since 1.2.0-rc.2, the service sends that graph by itself when a cluster refuses 
 fourteenth request (fifteenth with lanes): the closed graph is those first requests, byte for byte, all acknowledged
 by then. It is sent alone, after the cancel, for the rest of the Android Auto session; the next session tries the
 whole route again. A refusal within those requests, or of the closed graph itself, still turns the arrows off until
-the next session, and a cluster that takes the whole route sees no change. Tested on PC only. The log's
-`graph: … request(s) FAILED at request N` line gives the number of the refused request: a G20 of software
-`202402191339` also refuses method `0x000E` with `0x26` ([#415](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/415)),
-at a request not known yet: the closed graph helps only past request 14, not if it is request 8, the first route. The
+the next session, and a cluster that takes the whole route sees no change. The log's
+`graph: … request(s) FAILED at request N` line gives the number of the refused request. The
 exact OEM meaning of `0x26` remains unknown. If its refusals bother, `kombi-off` sends nothing to the cluster
 ([maintenance](MAINTENANCE.md)).
+
+A G20 of software `202402191339` refuses the same request 18 with the same answer
+([#415](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/415)), and showed the arrows and the distance with
+the closed graph (1.2.0-rc.2, in the car). It also refused the lane model (method `0x0010`, answer `0x09`, in SOME/IP
+a malformed message) of the first maneuver with lanes, which turned the arrows off for the session. In the versions
+after 1.2.0-rc.4, a graph refused at its lane model costs the lanes only: it goes again without them, and none is
+sent until the next session. Tested on PC only.
 
 ## Arrows on the F-series cluster
 

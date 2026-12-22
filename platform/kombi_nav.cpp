@@ -392,8 +392,7 @@ void Arrows::tick(double now) {
         if (guide_.showing() || guide_.sentAny()) {
             guide_.clear("Android Auto session ended");
         }
-        guide_.resumeAfterStop();
-        guide_.useExtent(RouteGraph::kWholeRoute);  // the next session tries the whole route again
+        guide_.newSession();  // the next session tries the whole route and the lane row again
         offUntilNextSession_ = false;
         retryAt_ = 0;
         linkFailures_ = 0;
@@ -435,15 +434,17 @@ void Arrows::tick(double now) {
         }
     }
     if (guide_.stopped() == Guide::kStoppedRefused) {
-        // Past the next maneuver's part, which the cluster took: that part alone, sent at the next tick. Any other
-        // refusal, the part's own included, turns the arrows off.
-        const bool part = guide_.refusedPastNextManeuver();
+        // At the lane row: the same graph without it, sent at the next tick. Past the next maneuver's part, which the
+        // cluster took: that part alone, likewise. Any other refusal, the part's own included, turns the arrows off.
+        const bool lanes = guide_.refusedLaneRow();
+        const bool part = !lanes && guide_.refusedPastNextManeuver();
         ELOG(kTag, "the KOMBI rejected a frame: %s",
-             part ? "the next maneuver's graph alone until the next Android Auto session"
-                  : "arrows off until the next Android Auto session (another instance handle on this car?)");
+             lanes  ? "no lanes until the next Android Auto session"
+             : part ? "the next maneuver's graph alone until the next Android Auto session"
+                    : "arrows off until the next Android Auto session (another instance handle on this car?)");
         if (part) {
             guide_.useExtent(RouteGraph::kNextManeuver);
-        } else {
+        } else if (!lanes) {
             offUntilNextSession_ = true;
         }
         guide_.resumeAfterStop();

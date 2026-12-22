@@ -75,6 +75,8 @@ public:
     // Maneuver 0's distance alone: the last maneuver-0 ManeuverDistance of the extent's template.
     bool distanceUpdate(const std::string& text, int unit, std::vector<Request>& out,
                         Extent extent = kWholeRoute) const;
+    // A lane model (method 0x0010): in a graph built with lanes, the lane row's own.
+    static bool isLaneModel(const Request& r);
     // One destination info (0x11) with the car's route position, the same in both extents.
     bool positionUpdate(double routePosition, std::vector<Request>& out) const;
     // The factory cancel: guidance state 7, 5, 0, an empty maneuver list, init, the destination cleared.

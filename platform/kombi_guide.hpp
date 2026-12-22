@@ -13,6 +13,10 @@
 // A request the cluster refuses, or a link that fails, stops the machine until resumeAfterStop(); it clears first. A
 // whole route start refused past its next maneuver's part, every request of which the cluster acknowledged, says so:
 // the service may then build that part alone (RouteGraph::Extent, useExtent()).
+// Lanes are an extra: a graph refused at its lane model costs the lane row only, left out from then on until
+// newSession(). Seen on a G20 of iDrive 202402191339 (#415), whose cluster answers 0x09 (malformed) to a lane model a
+// G20 of 202111011321 draws. Refused in place, the whole graph goes without it at once; refused in a whole graph, the
+// guide stops as for any refusal and says so.
 // Single-threaded; now is in seconds of a monotonic clock.
 #ifndef ENTRY_AAD_PLATFORM_KOMBI_GUIDE_HPP
 #define ENTRY_AAD_PLATFORM_KOMBI_GUIDE_HPP
@@ -76,6 +80,12 @@ public:
 
     // The graphs from the next one on: the whole route start (the default) or its next maneuver's part.
     void useExtent(RouteGraph::Extent extent) { extent_ = extent; }
+    // A new Android Auto session: what the cluster refused is tried again, the whole route start and the lane row.
+    void newSession() {
+        resumeAfterStop();
+        extent_ = RouteGraph::kWholeRoute;
+        lanesOk_ = true;
+    }
     RouteGraph::Extent extent() const { return extent_; }
 
     bool showing() const { return showing_; }
@@ -84,9 +94,11 @@ public:
     Stop stopped() const { return stop_; }
     // Stopped by a whole route start refused past its next maneuver's part, all of which the cluster acknowledged.
     bool refusedPastNextManeuver() const { return refusedPast_; }
+    // Stopped by a whole graph refused at its lane model: the next one has no lane row.
+    bool refusedLaneRow() const { return refusedLanes_; }
     void resumeAfterStop() {
         stop_ = kRunning;
-        refusedPast_ = false;
+        refusedPast_ = refusedLanes_ = false;
     }
 
 private:
@@ -110,6 +122,7 @@ private:
     void fitForCluster(Maneuver& m) const;
     void show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, bool lanesChanged, double now);
     bool pastNextManeuver(const ClusterManeuver& m, size_t failedAt) const;
+    bool laneRowRefused(const ClusterManeuver& m, const std::vector<Request>& requests, size_t failedAt);
     bool updateDistance(const Maneuver& m, double now);
     void reportPosition(const Maneuver& m, double now, bool forced);
     SendOutcome deliver(const char* what, const std::vector<Request>& requests, bool quiet, size_t* failedAt);
@@ -127,6 +140,7 @@ private:
     bool showing_;
     Maneuver shown_;           // as shown: distance, road and caps applied
     ClusterLanes shownLanes_;  // empty: no lane row
+    bool lanesOk_;             // false once the cluster refused a lane model, until the next session
     double graphAt_;           // when the last graph went
     bool rebuildNext_;         // the next maneuver gets the whole route start: there was a gap in the guidance
     bool inPlaceOk_;           // false once the cluster refused an update in place, until the next clear
@@ -146,7 +160,8 @@ private:
     bool sentAny_;
     bool cancelOk_;  // the last clear's cancel was acknowledged
     Stop stop_;
-    bool refusedPast_;  // refusedPastNextManeuver()
+    bool refusedPast_;   // refusedPastNextManeuver()
+    bool refusedLanes_;  // refusedLaneRow()
 };
 
 }  // namespace kombi

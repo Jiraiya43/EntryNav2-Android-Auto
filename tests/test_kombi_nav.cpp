@@ -457,6 +457,46 @@ void nextManeuverAfterALateRefusal() {
     }
 }
 
+// The log of #415, a G20 of iDrive 202402191339: the whole route refused at request 18, the part accepted, then the
+// first maneuver with lanes refused at its lane model, in place. The arrows go on without lanes, with nothing cleared.
+// Then a session whose first maneuver has lanes: its whole graph is refused at the lane model and goes again without.
+void noLanesAfterARefusedLaneModel() {
+    FakeKombi k;
+    Place p;
+    k.refuse(18);
+    const size_t inPlace = 18 + 6 + 14;
+    k.refuse(inPlace + 5);  // text, road, thresholds, distance, lane model
+    Arrows arrows(p.config(k.port()));
+    LogCapture log;
+    arrows.start();
+    tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+    CHECK(k.waitFor(inPlace));
+    const Step laned = Step(8, "OAK AVE").with(kombitest::lane(5, 0)).with(kombitest::lane(5, 1));
+    tell(arrows, laned, 400, "0.3", kUnitMilesTenths);
+    CHECK(k.waitFor(inPlace + 5 + 14));
+    tell(arrows, laned, 300, "0.2", kUnitMilesTenths);  // its distance: the arrow is up
+    CHECK(k.waitFor(inPlace + 5 + 14 + 1));
+    usleep(1200000);  // no route position, which goes with a lane row
+    CHECK(k.count() == inPlace + 5 + 14 + 1 && exists(p.marker));
+    CHECK(k.seen()[inPlace + 4].method == 0x0010);
+    arrows.onSessionEnded();
+    const size_t base = inPlace + 5 + 14 + 1 + 6;
+    CHECK(k.waitFor(base));
+    usleep(400000);
+    k.refuse(base + 11);
+    tell(arrows, laned, 400, "0.3", kUnitMilesTenths);
+    CHECK(k.waitFor(base + 11 + 6 + 97));
+    CHECK(k.seen()[base + 10].method == 0x0010);
+    arrows.stop();
+    CHECK(k.count() == base + 11 + 6 + 97 + 6);
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "maneuver: 9 request(s) FAILED at request 5: method 0x0010") == 1);
+    CHECK(occurrences(text, "graph: 93 request(s) FAILED at request 11: method 0x0010") == 1);
+    CHECK(occurrences(text, "at its lane row: no lanes until the next Android Auto session") == 1);
+    CHECK(occurrences(text, "the KOMBI rejected a frame: no lanes until the next Android Auto session") == 1);
+    CHECK(occurrences(text, "arrows off until the next Android Auto session") == 0);
+}
+
 // The MOST cluster's side of the arrows: what reaches vmostd.
 class CountingPort : public evo::VmostPort {
 public:
@@ -679,6 +719,7 @@ int main() {
     bmwGuidanceStopped();
     offUntilNextSession();
     nextManeuverAfterALateRefusal();
+    noLanesAfterARefusedLaneModel();
     mostAloneWithEthernet();
     ethernetLeftToMost();
     announcedPort();
@@ -687,7 +728,7 @@ int main() {
     puts(
         "PASS kombi nav: whole route, menu setting, session end, exit, marker of a killed run, BMW navigation, "
         "its guidance stopped for the phone's (once, one more at most, never without it), refusal, the next maneuver's "
-        "part after a refusal past it, MOST "
+        "part after a refusal past it, no lanes after a refused lane model, MOST "
         "cluster left alone by an Ethernet KOMBI, Ethernet KOMBI left once the MOST fields answered, port announced by "
         "the cluster, followed, configured without announcement");
     return 0;

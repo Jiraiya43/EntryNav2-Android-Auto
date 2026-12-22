@@ -38,6 +38,7 @@ Guide::Guide(const RouteGraph& graph, GuideOutput& output, const GuideSettings& 
       settings_(settings),
       extent_(RouteGraph::kWholeRoute),
       showing_(false),
+      lanesOk_(true),
       graphAt_(0),
       rebuildNext_(false),
       inPlaceOk_(true),
@@ -49,7 +50,8 @@ Guide::Guide(const RouteGraph& graph, GuideOutput& output, const GuideSettings& 
       sentAny_(false),
       cancelOk_(true),
       stop_(kRunning),
-      refusedPast_(false) {
+      refusedPast_(false),
+      refusedLanes_(false) {
     laneSection_.maneuverAt = 0;
     laneSection_.span = 0;
 }
@@ -69,7 +71,7 @@ void Guide::step(const Maneuver* next, double now, const char* whyNone) {
     }
     fitForCluster(m);
     ClusterLanes lanes;
-    if (settings_.lanes) {
+    if (settings_.lanes && lanesOk_) {
         clusterLanes(m.lanes, lanes);  // empty when there are none, or none the cluster can draw
     }
     const bool newTurn = !showing_ || !m.sameTurn(shown_);
@@ -190,17 +192,23 @@ void Guide::show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, boo
     ELOG(kTag, "%s type %d -> direction %d | %s %s | road of %u byte(s)%s", newTurn ? "SHOW" : "LANES", m.type,
          direction, m.distanceText.c_str(), clusterUnitName(unit), static_cast<unsigned>(m.road.size()),
          laneNote.c_str());
-    const ClusterManeuver shown(direction, m.road, m.distanceText, unit, lanes);
+    ClusterManeuver shown(direction, m.road, m.distanceText, unit, lanes);
     std::vector<Request> requests;
     LaneSection section;
     bool sent = false;
+    size_t failedAt = 0;
     if (showing_ && !rebuildNext_ && inPlaceOk_ && settings_.inPlace > GuideSettings::kFullGraphs &&
         graph_.maneuverUpdate(shown, settings_.inPlace != GuideSettings::kInPlaceWithoutGuiding, requests, &section,
                               extent_)) {
-        keepSection(lanes, section);
-        const SendOutcome outcome = deliver("maneuver", requests, false, nullptr);
+        keepSection(shown.lanes, section);
+        const SendOutcome outcome = deliver("maneuver", requests, false, &failedAt);
         if (outcome == kSent) {
             sent = true;
+        } else if (outcome == kRefused && laneRowRefused(shown, requests, failedAt)) {
+            ELOG(kTag,
+                 "the KOMBI refused the update in place at its lane row: no lanes until the next Android Auto "
+                 "session");
+            shown.lanes.clear();
         } else if (outcome == kRefused) {
             ELOG(kTag, "the KOMBI refused the update in place: whole graphs until the next clear");
             inPlaceOk_ = false;
@@ -217,11 +225,12 @@ void Guide::show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, boo
             clear("template layout");
             return;
         }
-        keepSection(lanes, section);
-        size_t failedAt = 0;
+        keepSection(shown.lanes, section);
         if (!sendOrStop("graph", requests, false, &failedAt)) {
-            refusedPast_ =
-                stop_ == kStoppedRefused && extent_ == RouteGraph::kWholeRoute && pastNextManeuver(shown, failedAt);
+            if (stop_ == kStoppedRefused) {
+                refusedLanes_ = laneRowRefused(shown, requests, failedAt);
+                refusedPast_ = extent_ == RouteGraph::kWholeRoute && pastNextManeuver(shown, failedAt);
+            }
             return;
         }
     }
@@ -230,10 +239,10 @@ void Guide::show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, boo
     shown_ = m;
     lastDistance_ = m;
     distanceAt_ = now;
-    shownLanes_ = lanes;
+    shownLanes_ = shown.lanes;
     graphAt_ = now;
     hasPosition_ = false;
-    if (!lanes.empty()) {
+    if (!shownLanes_.empty()) {
         reportPosition(m, now, true);  // the cluster checks the lane row on the next position
     }
 }
@@ -243,6 +252,14 @@ void Guide::show(const Maneuver& m, const ClusterLanes& lanes, bool newTurn, boo
 bool Guide::pastNextManeuver(const ClusterManeuver& m, size_t failedAt) const {
     std::vector<Request> part;
     return graph_.routeStart(m, part, nullptr, RouteGraph::kNextManeuver) && failedAt > part.size();
+}
+
+// The request refused at `failedAt` of a graph with a lane row is its lane model: the graphs after this one have none.
+bool Guide::laneRowRefused(const ClusterManeuver& m, const std::vector<Request>& requests, size_t failedAt) {
+    const bool refused = !m.lanes.empty() && failedAt >= 1 && failedAt <= requests.size() &&
+                         RouteGraph::isLaneModel(requests[failedAt - 1]);
+    lanesOk_ = lanesOk_ && !refused;
+    return refused;
 }
 
 // False when the machine stopped.
