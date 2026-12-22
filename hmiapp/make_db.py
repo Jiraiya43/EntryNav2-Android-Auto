@@ -7,7 +7,7 @@ EntryAad_ALL_Texts.zip holds <lang>.txt ("id=text" lines, same format as BMW's P
 EntryAad_ALL_Images.zip holds <imageId>.png, from hmiapp/res. The texts are UTF-8 with their accents, as BMW's own apps
 store theirs in the same format (<app>_common_Texts.zip, <app>_mini_Texts.zip: fr-FR.txt "Démarrage du navigateur
 Internet échoué"); the letters are limited to Latin-1 and Latin Extended-A (French, German, Spanish, Italian,
-Portuguese, Polish), which the iDrive's own languages use. Both are reproducible: same input, same bytes. The Help
+Portuguese, Polish, Turkish), which the iDrive's own languages use. Both are reproducible: same input, same bytes. The Help
 page's title carries the project's version (VERSION), so a photo of it tells which version a car runs.
 
 Usage: make_db.py <res dir> <output dir>
@@ -192,10 +192,10 @@ LANG_TEXTS = {  # printable ASCII and accented Latin letters (allowed())
     },
     "tr": {
         2: "Android Auto: Bağlanıyor...",
-        10: "Android Auto'yu Başlat",
-        11: "Android Auto'yu Durdur",
+        10: "Android Auto'yu başlat",
+        11: "Android Auto'yu durdur",
         13: "Telefona bağlanılıyor...",
-        14: "Android Auto'yu Aç",
+        14: "Android Auto'yu aç",
         15: "Otomatik başlat",
         16: "Yardım",
         17: "Kablosuz yerine USB kablosu",
@@ -222,17 +222,17 @@ LANG_TEXTS = {  # printable ASCII and accented Latin letters (allowed())
         56: "Android Auto durduruluyor...",
         57: "Yükleniyor: kontağı açık tutun",
         58: "Yüklendi: iDrive yeniden başlıyor",
-        59: "Yüklendi: iDrive'ı yeniden başlat",
+        59: "Yüklendi: iDrive'ı yeniden başlatın",
         60: "Güncelleme başarısız: değişiklik yok",
         61: "Eksik: yeniden yükleyin",
         62: "Meşgul: birazdan tekrar deneyin",
         63: "Kurulum tanınmadı",
         64: "Arama veya geri viteste olmaz",
-        20: "NAV, MAP: Android Auto navigasyon",
-        21: "MEDIA: Android Auto medya",
-        22: "COM: Android Auto telefon",
+        20: "NAV, MAP: Android Auto navigasyonu",
+        21: "MEDIA: Android Auto medyası",
+        22: "COM: Android Auto telefonu",
         23: "MENU: iDrive - BACK: geri",
-        24: "Telefon eşli, ses Bluetooth ile",
+        24: "Telefon eşleşmiş, ses Bluetooth ile",
         26: "Ücretsiz: github.com/Jiraiya43",
     },
     "pl": {

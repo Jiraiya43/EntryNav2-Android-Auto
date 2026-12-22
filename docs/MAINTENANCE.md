@@ -115,7 +115,7 @@ To be checked in a car, with *Keep logs* ticked:
 
 **Tested on PC only.** At a roundabout, the road line of the cluster and the head-up display starts with the exit to
 take: `Sortie 2 - Rue A`. Its word follows iDrive's language, as the app's menu does: *Ausfahrt* in German, *Exit* in
-English, *Salida* in Spanish, *Uscita* in Italian, *Sortie* in French, *Saída* in Portuguese, *Zjazd* in Polish.
+English, *Salida* in Spanish, *Uscita* in Italian, *Sortie* in French, *Saída* in Portuguese, *Zjazd* in Polish, *Çıkış* in Turkish.
 In iDrive's other languages it is in English, Russian included (the app's menu is in English there too), and so it is
 until the app has read the language. The words are short and come first: the road name after them is what the field
 cuts (30 characters on the F series' MOST cluster).
@@ -131,7 +131,7 @@ language changed in iDrive's settings shows at the next drawing of the arrow, on
 | `[Main] iDrive language not read from /tmp/entry-aad-language: …` | The service starts without it (the app has not read the language): English until the app gives it |
 
 iDrive numbers its languages: 1 German, 2 English (UK), 3 English (US), 4 Spanish, 5 Italian, 6 French, 14 Russian,
-15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish; `other` in the lines for the rest.
+15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish, 20 Turkish; `other` in the lines for the rest.
 
 To be checked in a car, with *Keep logs* ticked: the `CDS vehicle.language` line in `app.log` with iDrive's language;
 a roundabout during a Google Maps guidance, its exit in that language on the cluster; iDrive's language changed during
