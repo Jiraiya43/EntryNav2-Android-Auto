@@ -13,6 +13,31 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.5] - 2026-12-22 · PC
+
+Release candidate. For a driver: the cluster's arrows stay after a junction whose lanes the cluster refuses, the phone's
+sound comes back through Android Auto after the ignition was switched off and on, and a picture that fails to start, as
+after reversing, no longer ends the connection. Tested on PC. On a G20 with iDrive software 202402191339, 1.2.0-rc.2
+showed the arrows for the first time ([#426](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/426)) and opened a
+busy microphone 3 times out of 3 ([#425](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/425)), as
+[#415](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/415) reports. Installs from a USB stick on a car that
+runs 0.13.0-rc.10 or later.
+
+### Fixed
+
+- Cluster arrows kept when the cluster refuses the lanes of a junction: the maneuver goes again without them, and lanes
+  are left out until the next Android Auto session. The arrows used to stop for the rest of the drive at the first
+  junction with lanes, on a G20 with iDrive software 202402191339. Reported and diagnosed by xexu059, co-author. Tested
+  on PC only ([#446](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/446)).
+- *Android Auto sound* works again after the ignition was switched off and on with the phone connected. The car refuses
+  every sound while its own is off, and that refusal used to count until Android Auto was started again: the sound
+  stayed on Bluetooth. Press play once the ignition is on again. Seen twice on a G20. Tested on PC only
+  ([#447](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/447)).
+- A video decoder that gives up as it starts, as when the phone comes back while the reversing camera shows, is replaced
+  without ending the Android Auto session, and the music goes on. The session used to end, for 3 to 56 s on a G20. It
+  still does when the new decoder does not start or shows nothing in 5 s. Tested on PC only
+  ([#448](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/448)).
+
 ## [1.2.0-rc.4] - 2026-12-20 · PC
 
 Release candidate. For a driver: on the 6.5" screens, round icons are round again. Tested on PC; the change was tried on
@@ -1275,7 +1300,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.4...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.5...HEAD
+[1.2.0-rc.5]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.5
 [1.2.0-rc.4]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.4
 [1.2.0-rc.3]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.3
 [1.2.0-rc.2]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.2
