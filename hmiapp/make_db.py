@@ -228,7 +228,7 @@ LANG_TEXTS = {  # printable ASCII and accented Latin letters (allowed())
         62: "Meşgul: birazdan tekrar deneyin",
         63: "Kurulum tanınmadı",
         64: "Arama veya geri viteste olmaz",
-        20: "NAV, MAP: Android Auto navigasyonu",
+        20: "NAV, MAP: Android Auto navigasyon",
         21: "MEDIA: Android Auto medyası",
         22: "COM: Android Auto telefonu",
         23: "MENU: iDrive - BACK: geri",
