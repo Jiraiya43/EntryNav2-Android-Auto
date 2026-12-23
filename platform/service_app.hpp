@@ -100,6 +100,7 @@ public:
     static void mediaMetadata(const aa::MediaMetadata& m, void* user);  // the session thread: to CarPlay's source
     static bool bmwGuidanceStop(void* user);  // the phone starts guiding while the BMW navigation guides
     static void audioLoss(void* user);        // sound through Android Auto: the car took the sound back (vMOST thread)
+    static void playMusic(void* user);        // the same: the switch to it paused the phone's music, played on
     static void ended(void* user);
     static void connected(int fd, void* user);
     static void* wireless(void* user);  // thread: runWirelessLoop, then the failure the main loop sees
@@ -166,6 +167,7 @@ public:
     void phoneInput() {
         ++phoneInputs;
         pictureWaits = false;  // at once, the main loop's turn comes up to 100 ms later
+        carAudio.phoneInput();
     }
     std::atomic<bool> decoderStalled;
     bool decoderReplaced;        // in this session, last at decoderReplacedMs; the session thread's

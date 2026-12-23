@@ -79,6 +79,9 @@ CarAudio::CarAudio()
       guidance_(kGuidancePcm, kGuidanceWaitMs, true),
       loss_(nullptr),
       lossUser_(nullptr),
+      play_(nullptr),
+      playUser_(nullptr),
+      resumed_(0),
       started_(false),
       startMs_(0),
       startRefusal_(nullptr),
@@ -214,6 +217,9 @@ bool CarAudio::pathQuery(void* self) {
         }
         // kChecking: the service just started. Bluetooth for this session, nothing said; the answer tells the next.
     }
+    if (ok) {
+        a->resume_.sessionStarted(now);
+    }
     pthread_mutex_unlock(&a->mu_);
     if (runWhy) {
         a->logRefusal(runWhy);
@@ -330,6 +336,13 @@ bool CarAudio::takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uin
     return true;
 }
 
+void CarAudio::onPlaybackState(uint32_t state, void* self) {
+    CarAudio* a = static_cast<CarAudio*>(self);
+    pthread_mutex_lock(&a->mu_);
+    a->resume_.phoneState(state, monoMs());
+    pthread_mutex_unlock(&a->mu_);
+}
+
 void CarAudio::sessionEnded() {
     mediaStream_ = false;
     mediaAsked_ = false;
@@ -342,26 +355,37 @@ void CarAudio::sessionEnded() {
     media_.gather(kMediaGatherMs);
     pthread_mutex_lock(&mu_);
     routes_.sessionEnded(monoMs());
+    resume_.sessionEnded();
     pthread_mutex_unlock(&mu_);
     media_.clear();
     guidance_.clear();
 }
 
 void CarAudio::microphone(bool open) {
+    const uint32_t now = monoMs();
     pthread_mutex_lock(&mu_);
-    routes_.microphone(open, monoMs());
+    routes_.microphone(open, now);
+    resume_.microphone(open, now);
     pthread_mutex_unlock(&mu_);
 }
 
 void CarAudio::callChanged(bool inCall) {
     pthread_mutex_lock(&mu_);
     routes_.callChanged(inCall);
+    resume_.callChanged(inCall, monoMs());
     pthread_mutex_unlock(&mu_);
 }
 
 void CarAudio::driverInput() {
     pthread_mutex_lock(&mu_);
     routes_.driverInput(monoMs());
+    resume_.driverInput();
+    pthread_mutex_unlock(&mu_);
+}
+
+void CarAudio::phoneInput() {
+    pthread_mutex_lock(&mu_);
+    resume_.driverInput();
     pthread_mutex_unlock(&mu_);
 }
 
@@ -453,14 +477,20 @@ void CarAudio::sync(uint32_t nowMs) {
     pthread_mutex_unlock(&mu_);
 }
 
-void CarAudio::report() {
+void CarAudio::report(uint32_t nowMs) {
     pthread_mutex_lock(&mu_);
     const bool lost = routes_.takeLost();
+    resume_.route(routes_.musicSwitch(), nowMs);
+    const bool play = resume_.takePlay(nowMs);
     const bool refused = routes_.check() == audio::AudioRoutes::kRefused;
     const char* why = routes_.refusal();
     pthread_mutex_unlock(&mu_);
     if (lost && loss_) {
         loss_(lossUser_);
+    }
+    if (play && play_) {
+        ++resumed_;
+        play_(playUser_);
     }
     logDetails();
     if (refused) {
@@ -524,7 +554,7 @@ void CarAudio::tick(uint32_t nowMs, VmostPort& port) {
     }
     sync(nowMs);
     send(nowMs, port);
-    report();
+    report(nowMs);
 }
 
 void CarAudio::finish(VmostPort& port) {
@@ -577,6 +607,7 @@ bool CarAudio::musicOnRoute(void* self) {
 void CarAudio::audioButton() {
     pthread_mutex_lock(&mu_);
     routes_.audioButton(monoMs());
+    resume_.driverInput();
     pthread_mutex_unlock(&mu_);
 }
 
@@ -590,7 +621,7 @@ void CarAudio::connectionLost() {
     media_.allow(false);
     guidance_.allow(false);
     shadowed_ = false;  // gone with the link
-    report();
+    report(monoMs());
 }
 
 }  // namespace evo

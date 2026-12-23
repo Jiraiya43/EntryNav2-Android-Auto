@@ -156,6 +156,11 @@ void AASession::setMediaMetadataCallback(MediaMetadataCallback cb, void* user_da
     metadataCb_.user = user_data;
 }
 
+void AASession::setPlaybackStateCallback(PlaybackStateCallback cb, void* user_data) {
+    playbackCb_.fn = cb;
+    playbackCb_.user = user_data;
+}
+
 void AASession::setClock(MonotonicClock clock, void* user_data, int lookMs) {
     clock_.fn = clock;
     clock_.user = user_data;

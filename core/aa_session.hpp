@@ -41,6 +41,8 @@ using NavStatusCallback = void (*)(uint16_t, const uint8_t*, size_t, void*);
 // The phone's track details (channel 12, 0x8003: title, artist, album; media_metadata.hpp), when they change: never
 // twice the same in a row within a session; each session starts from none.
 using MediaMetadataCallback = void (*)(const MediaMetadata&, void*);
+// The phone's playback state (channel 12, 0x8001: 1 stopped, 2 playing, 3 paused), when it changes.
+using PlaybackStateCallback = void (*)(uint32_t state, void*);
 // A monotonic clock in microseconds, read on the session thread (setClock).
 using MonotonicClock = uint64_t (*)(void*);
 // Sound through Android Auto: what the phone does on one of its audio streams (AudioEvent, aa_protocol.hpp).
@@ -91,6 +93,7 @@ public:
     void setMicRequestCallback(MicRequestCallback cb, void* user_data = nullptr);
     void setNavStatusCallback(NavStatusCallback cb, void* user_data = nullptr);
     void setMediaMetadataCallback(MediaMetadataCallback cb, void* user_data = nullptr);
+    void setPlaybackStateCallback(PlaybackStateCallback cb, void* user_data = nullptr);
     // For the tests, which move time themselves: a clock in place of CLOCK_MONOTONIC for everything the session times
     // (the phone's silence and our pings, the TLS deadline, keyframe requests, the car location's age, the timestamps
     // it sends). While it waits for the phone, the session then looks at it every lookMs instead of once a second.
@@ -253,6 +256,7 @@ private:
     Callback<MicRequestCallback> microphone_;
     Callback<NavStatusCallback> navigation_;
     Callback<MediaMetadataCallback> metadataCb_;
+    Callback<PlaybackStateCallback> playbackCb_;
     Callback<MonotonicClock> clock_;
     int lookMs_;  // the longest wait on the phone's socket before the clock is read again
     Callback<AudioCallback> audio_;

@@ -23,6 +23,7 @@
 #include "car_audio.hpp"
 #include "evo_audio_out.hpp"
 #include "evo_log.hpp"
+#include "music_resume.hpp"
 #include "played_acks.hpp"
 #include "rate_converter.hpp"
 
@@ -1661,6 +1662,82 @@ void checkDetails() {
     puts("PASS car audio, maintenance profile: each step of the exchange logged; without it, nothing");
 }
 
+// The music that the switch from Bluetooth audio paused (platform/music_resume.hpp): the phone told to play once the
+// car lists 0x315, through the service's callback, called with no lock of CarAudio's held; not when the driver did
+// something first, whoever got it, nor for a call, the Assistant, the session's end or a route lost.
+struct Resumed {
+    evo::CarAudio* car;
+    unsigned plays;
+    bool held;
+};
+void onPlay(void* user) {
+    Resumed* r = static_cast<Resumed*>(user);
+    ++r->plays;
+    r->held = evo::CarAudio::musicOnRoute(r->car);  // takes its lock
+}
+void checkMusicResumed() {
+    enum { kPlays, kNotPlaying, kTouch, kIdriveInput, kAudioKnob, kCall, kAssistant, kSessionOver, kTaken, kCases };
+    for (int c = 0; c < kCases; ++c) {
+        evo::CarAudio car;
+        FakePort port(car);
+        Resumed told = {&car, 0, false};
+        car.setPlay(onPlay, &told);
+        CHECK(car.start(onLoss, nullptr));
+        tick(car, port);
+        port.table({A::kBluetoothConnection});
+        CHECK(evo::CarAudio::pathQuery(&car));
+        tick(car, port);
+        port.table({A::kBluetoothConnection});
+        evo::CarAudio::onPlaybackState(c == kNotPlaying ? 3 : 2, &car);
+        car.phoneInput();  // the play button itself
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        const std::vector<uint8_t> music = pcm(300, 48000, 2);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+        tick(car, port);
+        CHECK(port.lastIsGet());
+        port.table({A::kBluetoothConnection});
+        tick(car, port);
+        CHECK(port.sent.back().fkt == A::kBuildFkt && port.lastConnection() == A::kMediaConnection);
+        evo::CarAudio::onPlaybackState(3, &car);
+        port.grantLast();
+        tick(car, port);
+        port.table({A::kMediaConnection});
+        tick(car, port);
+        CHECK(told.plays == 0);
+        g_losses = 0;
+        if (c == kTouch) {
+            car.phoneInput();
+        } else if (c == kIdriveInput || c == kTaken) {
+            car.driverInput();
+        } else if (c == kAudioKnob) {
+            car.audioButton();
+        } else if (c == kCall) {
+            car.callChanged(true);
+        } else if (c == kAssistant) {
+            car.microphone(true);
+        } else if (c == kSessionOver) {
+            car.sessionEnded();
+        }
+        if (c == kTaken) {
+            port.table({0x001});
+        }
+        const uint32_t from = evo::monoMs();
+        while (evo::monoMs() - from < A::kResumeSettleMs + 200) {
+            tick(car, port);
+            usleep(20000);
+        }
+        CHECK(told.plays == (c == kPlays ? 1u : 0u) && told.held == (c == kPlays));
+        CHECK(g_losses == (c == kTaken ? 1u : 0u));
+        CHECK(car.takeResumed() == told.plays && car.takeResumed() == 0);
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    puts(
+        "PASS car audio: the music the switch from Bluetooth paused played on once, not after the driver's input, a "
+        "call, the Assistant, the session's end or a route taken");
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) {
         fprintf(stderr, "usage: test-car-audio <fake-libasound.so>\n");
@@ -1711,5 +1788,6 @@ int main(int argc, char** argv) {
     checkLines(logPath);
     unlink(logPath);
     checkDetails();
+    checkMusicResumed();
     return 0;
 }

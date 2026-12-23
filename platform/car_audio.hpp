@@ -44,6 +44,7 @@
 #include "audio_routes.hpp"
 #include "evo_audio_out.hpp"
 #include "music_clock.hpp"
+#include "music_resume.hpp"
 #include "played_acks.hpp"
 #include "rate_converter.hpp"
 #include "vmost_client.hpp"
@@ -89,6 +90,8 @@ class CarAudio : public VmostPeer {
 public:
     // The phone is to be told it lost the sound (it pauses its media): AASession::postAudioLoss.
     using LossCallback = void (*)(void* user);
+    // The phone is to be told to play its music on (the "play" key, never the toggle).
+    using PlayCallback = void (*)(void* user);
 
     CarAudio();
     ~CarAudio();
@@ -96,6 +99,11 @@ public:
     // At the service's start, with the box ticked: a car with Wi-Fi (CARPLAY.service's condition), the car's libasound
     // loaded, and the outputs' threads started. False otherwise, the reason kept for the session's question.
     bool start(LossCallback loss, void* user);
+    // The music paused by the switch from the car's Bluetooth audio plays on (music_resume.hpp). Before start().
+    void setPlay(PlayCallback play, void* user) {
+        play_ = play;
+        playUser_ = user;
+    }
     // Sound through Android Auto cannot run in this service (no vMOST reader): why, kept as given.
     void refuseStart(const char* why);
     // The maintenance profile: the exchange with the car logged step by step. Before start().
@@ -118,6 +126,8 @@ public:
                         void* self);
     // AASession's AudioTakenQuery: the media output's counts and format; false for the prompts, acked as they come.
     static bool takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void* self);
+    // AASession's PlaybackStateCallback: the phone's music plays, is paused or stopped.
+    static void onPlaybackState(uint32_t state, void* self);
     void sessionEnded();
     // The phone's microphone opened or closed (the Assistant): the voice that follows is for the speech route.
     void microphone(bool open);
@@ -129,10 +139,14 @@ public:
     // source that takes the music's place right after the phone came is then theirs, not iDrive's last one brought
     // back.
     void driverInput();
+    // The driver did something the phone gets: a touch, a key, the controller. Its music is theirs from here.
+    void phoneInput();
     // Android Auto has the screen, or not (the main loop, at each turn): taking it ends what driverInput() said.
     void screenOwned(bool owned);
     // The music's cuts since the last call (EvoAudioOut::takeCuts): for the [Session] line.
     unsigned takeMusicCuts() { return media_.takeCuts(); }
+    // The times the phone was told to play on after a switch from Bluetooth, since the last call: the same line.
+    unsigned takeResumed() { return resumed_.exchange(0); }
     // A picture of the phone stamped ptsUs, read now: true with dueMs (monoMs()) when it should wait to come out with
     // its sound (the music placed on the phone's clock and played by the car). Every picture, so that the clock knows
     // the picture's floor and stamps before a video. The session thread, as the music.
@@ -168,15 +182,19 @@ private:
     void logSessionRefusal(const char* why);
     bool send(uint32_t nowMs, VmostPort& port);  // what the routes ask; false when vmostd took one not
     void sync(uint32_t nowMs);                   // the outputs follow the routes, the routes know the outputs
-    void report();                               // the phone told of a loss, a refusal said, the steps logged
-    void logDetails();                           // the routes' notes and the outputs' changes (maintenance profile)
+    void report(uint32_t nowMs);  // the phone told of a loss, or to play on; a refusal said, the steps logged
+    void logDetails();            // the routes' notes and the outputs' changes (maintenance profile)
 
     mutable pthread_mutex_t mu_;
     audio::AudioRoutes routes_;  // under mu_
+    audio::MusicResume resume_;  // under mu_
     EvoAudioOut media_;
     EvoAudioOut guidance_;  // the prompts': on carplay_alt, or tts while the prompt of the moment is on 0x319
     LossCallback loss_;
     void* lossUser_;
+    PlayCallback play_;
+    void* playUser_;
+    std::atomic<unsigned> resumed_;
     bool started_;
     uint32_t startMs_;
     const char* startRefusal_;

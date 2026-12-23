@@ -624,6 +624,13 @@ void ServiceApp::audioLoss(void* user) {
     static_cast<ServiceApp*>(user)->session.postAudioLoss();
 }
 
+// Not through knobEvent: nothing the driver did.
+void ServiceApp::playMusic(void* user) {
+    ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->session.postKeyEvent(aa::AAK_MEDIA_PLAY, true);
+    a->session.postKeyEvent(aa::AAK_MEDIA_PLAY, false);
+}
+
 void ServiceApp::mediaMetadata(const aa::MediaMetadata& m, void* user) {
     static_cast<ServiceApp*>(user)->carPlaySource.setTrack(m);  // shown while the music is on the route
 }

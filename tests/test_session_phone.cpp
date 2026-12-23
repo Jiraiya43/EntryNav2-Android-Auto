@@ -2635,6 +2635,69 @@ std::string trackJumpAfterKey() {
     return std::string();
 }
 
+// The phone's playback state (platform/music_resume.hpp): handed to the callback when it changes and only then, not
+// for a message without it; each session starts from none. And the key that plays the music on, as the phone gets it:
+// 126, pressed then released. Kept out of the golden. An empty verdict: passed.
+std::vector<uint32_t> g_states;
+void onState(uint32_t state, void*) {
+    pthread_mutex_lock(&g_tracksMutex);
+    g_states.push_back(state);
+    pthread_mutex_unlock(&g_tracksMutex);
+}
+std::string playbackStates() {
+    aa::AASession session;
+    watch(session, true);
+    session.setPlaybackStateCallback(onState, nullptr);
+    std::string keys;
+    for (int run = 0; run < 2; ++run) {
+        int pair[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0 || !session.start(pair[0])) {
+            return format("session %d start", run + 1);
+        }
+        std::vector<std::string> log;
+        Phone phone(pair[1], log);
+        phone.handshake();
+        phone.discover();
+        phone.send(7, kSealed, bytes({0x80, 0x02}));                            // the input bound
+        phone.send(12, kSealedCtl, bytes({0x00, 0x07, 0x08, 0x00, 0x10, 12}));  // the media status channel opened
+        phone.send(12, kSealed, playbackMessage(2, 94));
+        if (run == 0) {
+            phone.send(12, kSealed, playbackMessage(2, 95));  // the position only: nothing
+            phone.send(12, kSealed, playbackMessage(3, 95));
+            phone.send(12, kSealed, bytes({0x80, 0x01, 0x18, 0x05}));  // a position without a state: nothing
+            phone.send(12, kSealed, playbackMessage(1, 0));
+            phone.settle();
+            log.clear();
+            session.postKeyEvent(aa::AAK_MEDIA_PLAY, true);
+            session.postKeyEvent(aa::AAK_MEDIA_PLAY, false);
+        }
+        phone.settle();
+        for (size_t i = 0; run == 0 && i < log.size(); ++i) {
+            const size_t at = log[i].find("<time>");
+            if (log[i].compare(0, 7, "hu ch=7") == 0 && at != std::string::npos) {
+                keys += log[i].substr(at + 6) + " ";
+            }
+        }
+        phone.leave();
+        if (!waitEnded(session)) {
+            return format("session %d did not end", run + 1);
+        }
+        close(pair[1]);
+    }
+    session.stop();
+    if (keys != "220a0a08087e100118002000 220a0a08087e100018002000 ") {
+        return "the phone got the keys " + keys;
+    }
+    pthread_mutex_lock(&g_tracksMutex);
+    const std::vector<uint32_t> got = g_states;
+    pthread_mutex_unlock(&g_tracksMutex);
+    std::string seen;
+    for (size_t i = 0; i < got.size(); ++i) {
+        seen += format("%s%u", i ? ", " : "", got[i]);
+    }
+    return seen == "2, 3, 1, 2" ? std::string() : "the callback had " + seen;
+}
+
 std::string carGuidance() {
     const Bytes asks = bytes({0x00, 0x0d, 0x08, 0x02}), releases = bytes({0x00, 0x0d, 0x08, 0x01});
     aa::AASession session;
@@ -2983,6 +3046,8 @@ int main(int argc, char** argv) {
     takeEvents();
     const std::string jumps = writing ? std::string() : trackJumpAfterKey();
     takeEvents();
+    const std::string states = writing ? std::string() : playbackStates();
+    takeEvents();
     const std::string readings = writing ? std::string() : carReadings();
     takeEvents();
     const std::string compass = writing ? std::string() : carCompass();
@@ -3108,6 +3173,13 @@ int main(int argc, char** argv) {
     }
     puts(
         "PASS session, the track's details: handed over when they change, none from a bad message, again each session");
+    if (!states.empty()) {
+        printf("FAIL session, the phone's playback state: %s\n", states.c_str());
+        return 1;
+    }
+    puts(
+        "PASS session, the phone's playback state: to the callback when it changes, each session from none; the "
+        "\"play\" key pressed and released");
     if (!jumps.empty()) {
         printf("FAIL session, the music's jump after a key: %s\n", jumps.c_str());
         return 1;

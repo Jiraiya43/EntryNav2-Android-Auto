@@ -270,6 +270,19 @@ During a session the sound never ends or delays Android Auto:
   asked for again 2 s later, as when the car drops it, and that source is the one connected again at the end. The
   service does not see a favourite key, the steering wheel's source key or a spoken command: a source picked that
   way in those 30 s is taken back once, and stays the second time.
+- The music that the switch itself paused plays on. A phone that plays over the car's Bluetooth when it comes goes on
+  over Android Auto: the service asks for `0x315`, Bluetooth audio (`0x0C7`) loses its place, and the phone pauses its
+  music 0.05 to 0.4 s later, before the car even answered, until the driver plays it again. So on a G20 at 17 of 20
+  such starts, and on another G20 and a MINI F55; at none of 15 with the radio, or no source, before. The service then
+  sends the phone the "play" key once (Android's `KEYCODE_MEDIA_PLAY`, 126, never the toggle), 0.4 s after the car's
+  table lists `0x315` (`platform/music_resume.hpp`): the phone plays again about a second after it paused. Only when
+  the phone said it was playing at the request (`media status ch12: state 2`) and paused within 2 s of it (`state 3`),
+  at the start of a session (its first 30 s), and nothing else may be behind that pause: no touch, key or controller
+  since, in Android Auto or in iDrive, no call (nor in the last 10 s), no Assistant, the route not refused, taken or
+  lost. A phone that was not playing, or says nothing of it, is sent nothing. When iDrive brings its Bluetooth audio
+  back (above), the second switch may pause the phone too: once per switch then, twice a session at most. In the log,
+  the session's `key -> phone: key=126 down (sent)`, which nothing else sends, and with *Keep logs* `played on after
+  Bluetooth` on the next `[Session]` line. Not tried in a car yet.
 - The phone's music is acked as the car plays it, not as it arrives: a message is acked once what the car's output
   still has to take, up to the end of that message, is the music's base latency (below) less 100 ms or less: 700 ms over
   the unit's own Wi-Fi, 100 ms over USB (in bytes of the music's format). What the music clock's latency is above its
@@ -822,6 +835,7 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `held`, `longest` | Pictures held until 25 ms after the previous one, and the longest wait |
 | `music: N acked by force` | Only with the *Android Auto sound (experimental)* box: the phone's music messages acked a second after they came, before the car played them (its route not granted, its output closed). Several while the music plays: the car's output is not keeping up |
 | `N cut(s)` | Same box: the times the car's music output ran out of sound and more came less than 1.5 s later: the music was cut. With a `longest silence` above 500 ms on the same line, a stall of the link; without, a pause, a skip or the gap between two tracks |
+| `played on after Bluetooth` | Same box: the switch from the car's Bluetooth audio paused the phone's music, and the phone was told to play on (see [Android Auto sound](#android-auto-sound-experimental)) |
 | `clock +2 ms +70 ppm` | Same box, the music on the phone's clock: heard that late of its time (smoothed), and its playing rate against the car's |
 | `latency 800 ms (0 kept late)` | The time after the quickest way at which the music is heard: 800 ms over the unit's own Wi-Fi, 200 ms over USB, more for a while after sound came late and was kept (how many messages since the session started) |
 | `silence N ms (N)`, `dropped N ms (N)` | Silence put in where the phone's sound was missing (the start of the music, sound the phone lost), and sound dropped to stay on time (as a rule the start's silence, when the phone reads a burst at once) |

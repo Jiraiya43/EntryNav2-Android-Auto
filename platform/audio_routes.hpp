@@ -97,6 +97,8 @@ const uint32_t kOpGet = 0x1, kOpStartResultAck = 0x6, kOpErrorAck = 0x9, kOpProc
 const uint16_t kMediaConnection = 0x315;     // CarPlay's media, pcm.entertainment
 const uint16_t kGuidanceConnection = 0x31A;  // CarPlay's prompts, pcm.carplay_alt
 const uint16_t kSpeechConnection = 0x319;    // CarPlay's Siri, pcm.tts: the Assistant's voice
+// iDrive's Bluetooth audio: a phone may pause its music when 0x315 takes its place (music_resume.hpp).
+const uint16_t kBluetoothConnection = 0x0C7;
 // Our requests' handles: CARPLAY's are 0xC3nn (GetSenderHandle), iDrive's low numbers; answers are told apart by them.
 const uint16_t kHandleBase = 0xEA00;
 
@@ -157,6 +159,14 @@ struct RouteRequest {
     uint16_t len;
 };
 
+// The switch to the phone's music, for the music it pauses (music_resume.hpp).
+struct MusicSwitch {
+    unsigned asked;      // the times 0x315 was asked for, since the start
+    bool fromBluetooth;  // the last time, Bluetooth audio was connected
+    bool listed;         // it is the car's answer, and in its table without Bluetooth audio
+    bool wanted;         // the phone's music goes there: false once refused, taken, lost or the session over
+};
+
 class AudioRoutes {
 public:
     enum Check { kChecking, kUsable, kRefused };
@@ -178,6 +188,7 @@ public:
           inSession_(false),
           lost_(false),
           mediaWanted_(false),
+          mediaAsks_(0),
           haveBefore_(false),
           learnUntil_(0),
           learning_(false),
@@ -558,6 +569,15 @@ public:
     bool mediaHeld() const { return media_.phase == kHeld && mediaWanted_; }
     bool guidanceHeld() const { return promptRoute().phase == kHeld && (promptOn_ || releasing_); }
     bool promptOnSpeech() const { return promptSpeech_; }
+    MusicSwitch musicSwitch() const {
+        MusicSwitch s;
+        s.asked = mediaAsks_;
+        s.fromBluetooth = haveBefore_ && contains(before_, kBluetoothConnection);
+        s.listed = media_.phase == kHeld && media_.seen && contains(table_, kMediaConnection) &&
+                   !contains(table_, kBluetoothConnection);
+        s.wanted = mediaWanted_;
+        return s;
+    }
     // Why the speech route is no longer asked (the Assistant's voice on 0x31A); null while it may be.
     const char* speechRefusal() const { return speechRefusal_; }
     // Once: the music's route was taken by another source, or the sound given up, in this session; the phone is told.
@@ -818,6 +838,11 @@ private:
         r.allowMs = answerMs(r);
     }
 
+    void askMedia(uint32_t nowMs) {
+        ++mediaAsks_;
+        request(media_, kBuildFkt, kMediaConnection, nowMs);
+    }
+
     void giveBack(Route& r, uint16_t fkt, uint16_t target, uint32_t nowMs) {
         r.phase = kGivingBack;
         r.since = nowMs;
@@ -950,7 +975,7 @@ private:
                 markLost(media_);
             } else {
                 media_.phase = kAsking;
-                request(media_, kBuildFkt, kMediaConnection, nowMs);
+                askMedia(nowMs);
                 reasking_ = false;
             }
         }
@@ -1200,7 +1225,7 @@ private:
             haveBefore_ = false;  // asked without knowing what it will take the place of
             media_.phase = mediaWanted_ ? kAsking : kIdle;
             if (mediaWanted_) {
-                request(media_, kBuildFkt, kMediaConnection, nowMs);
+                askMedia(nowMs);
             }
         }
         if (learning_ && reached(learnUntil_, nowMs)) {
@@ -1293,7 +1318,8 @@ private:
     unsigned session_;  // counts the sessions that asked
     bool inSession_;    // the current one declared the sinks
     bool lost_;
-    bool mediaWanted_;  // the phone's music, since its first sound
+    bool mediaWanted_;    // the phone's music, since its first sound
+    unsigned mediaAsks_;  // the times 0x315 was asked for
     bool haveBefore_;
     uint32_t learnUntil_;
     bool learning_;      // after the grant: finding out what 0x315 took the place of

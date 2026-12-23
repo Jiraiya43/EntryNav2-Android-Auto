@@ -417,6 +417,8 @@ int main(int argc, char** argv) {
         app.carAudio.setUsb(usb);  // how far behind the phone the music plays
         app.session.setAudioPath(evo::CarAudio::pathQuery, evo::CarAudio::onAudio, &app.carAudio,
                                  evo::CarAudio::takenQuery, app.carAudio.ackLeadMs());
+        app.session.setPlaybackStateCallback(evo::CarAudio::onPlaybackState, &app.carAudio);
+        app.carAudio.setPlay(evo::ServiceApp::playMusic, &app);
         if (input == evo::INPUT_OFF) {
             app.carAudio.refuseStart("the iDrive controller's vMOST reader does not run (--input off)");
         }
@@ -635,8 +637,9 @@ int main(int argc, char** argv) {
             } else if (nowMs - paceMs >= 10000) {
                 const evo::FrameGapStats gaps = app.video.takeFrameGaps();
                 // With the sound box, the music's acks the car gave before playing it (core/played_acks.hpp), and the
-                // times its output ran dry while it played (evo_audio_out.hpp).
-                char music[400] = "";
+                // times its output ran dry while it played (evo_audio_out.hpp); and whether the phone was told to
+                // play on since the last line (music_resume.hpp).
+                char music[440] = "";
                 if (phoneAudio) {
                     // The music's clock (platform/music_clock.hpp): heard that late of its time, its speed, its latency
                     // and the late messages kept, the silence put in and the sound dropped by the output, its places
@@ -672,8 +675,9 @@ int main(int argc, char** argv) {
                         const size_t at = strlen(late);
                         snprintf(late + at, sizeof(late) - at, "; floors %d ms apart", c.floorsApartMs);
                     }
-                    snprintf(music, sizeof(music), "; music: %u acked by force, %u cut(s); %s; picture %u kB/s%s",
-                             app.session.takeForcedAcks(), app.carAudio.takeMusicCuts(), clock,
+                    snprintf(music, sizeof(music), "; music: %u acked by force, %u cut(s)%s; %s; picture %u kB/s%s",
+                             app.session.takeForcedAcks(), app.carAudio.takeMusicCuts(),
+                             app.carAudio.takeResumed() ? ", played on after Bluetooth" : "", clock,
                              picture.lastSecond() / 1000, late);
                 }
                 ELOG("Session",
