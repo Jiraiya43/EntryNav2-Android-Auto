@@ -70,6 +70,14 @@ int decodeTelephoneButton(const VmostMsgView& m);
 const uint16_t kMflSearchFkt = 0x511;
 int decodeSearchSwitch(const VmostMsgView& m);
 
+// Steering wheel thumbwheel, ControlElementsMFL 0x15.02: 0xC30 RotarySteps (0x7F = centre, < 0x7F = up / previous,
+// > 0x7F = down / next, 0xFF = invalid), 0xC31 RotaryPress (0 released, 1 pressed).
+const uint16_t kMflRotaryStepsFkt = 0xC30;
+const uint16_t kMflRotaryPressFkt = 0xC31;
+const unsigned kMaxMflRotarySteps = 8;
+int decodeMflRotarySteps(const VmostMsgView& m, unsigned* steps, uint8_t* direction);
+int decodeMflRotaryPress(const VmostMsgView& m);
+
 // The other inputs iDrive's skip service and its steering wheel controller read (HmiMain3D CEntSkipService::init,
 // CHmiControlElementsMFLController::init), read once with the track keys only, so that a car whose track buttons are
 // not 0x511 shows what they are: on the wheel 0x512 PTTButton1, 0x513 SpecialFunctionButton, 0xC30 RotarySteps and
@@ -350,6 +358,8 @@ private:
     std::atomic<bool> mapToIdrive_;
     const char* mapKey_;  // the slot name of iDrive's map key on this car's controller (setCoding)
     bool telDown_;
+    bool rotaryPressDown_;
+    uint32_t rotaryPressSince_;
     TrackKeysQuery trackQuery_;
     void* trackUser_;
     TrackRocker rocker_;  // knob thread only

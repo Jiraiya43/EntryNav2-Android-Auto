@@ -18,7 +18,8 @@ enum AndroidKey {
     AAK_DPAD_DOWN = 20,
     AAK_DPAD_LEFT = 21,
     AAK_DPAD_CENTER = 23,
-    // The phone's music: next and previous track.
+    // The phone's music: play/pause, next and previous track.
+    AAK_MEDIA_PLAY_PAUSE = 85,
     AAK_MEDIA_NEXT = 87,
     AAK_MEDIA_PREVIOUS = 88,
     // Above 65535: the rotary knob (sent as relative steps) and the keys that open an Android Auto app.
