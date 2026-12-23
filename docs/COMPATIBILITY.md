@@ -42,7 +42,7 @@ reports: they say what the owners saw, with the version they had then.
 | F34 325d GT, 2014 (unit fitted afterwards) | `202207190806` | not recorded | not given | 0.13.0-rc.13 | works with a Galaxy Note 20 Ultra; pressing the controller on Android Auto's notification icon also sends the music back a track ([#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298)) |
 | F36 430i, 2018 | `202207190806` | 1280x480 (8.8-inch touchscreen fitted afterwards) | wireless (unit replaced by a version with Wi-Fi) | 0.13.0-rc.17 | works with a Galaxy S22 Ultra, factory navigation, Bluetooth pairing kept; steering wheel voice button left to iDrive ([#307](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/307)) |
 | F40 118i, 2019 | `202207190806` | not recorded | USB, wireless | 0.12.1-rc.4 | works over the cable; very slow wireless with a Galaxy S25 Ultra ([#71](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/71)) |
-| F40 116i, 2021 | `202111011321` | 1280x480 | wireless, USB | 0.13.0-rc.23 | works, without factory navigation; no arrows on the two-dial cluster: it is on the Ethernet and announces its guidance service on port 32502, but refuses the first call of a route (code `0x21`): it has no guidance instance without BMW navigation; the versions after 1.2.0-rc.5 create one, not tried in the car yet ([below](#arrows-on-an-ethernet-cluster-without-bmw-navigation), [#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) |
+| F40 116i, 2021 | `202111011321` | 1280x480 | wireless, USB | 0.13.0-rc.23 | works, without factory navigation; no arrows on the two-dial cluster: it is on the Ethernet and announces its guidance service on port 32502, but refuses the first call of a route (code `0x21`): it has no guidance instance without BMW navigation; the versions after 1.2.0-rc.5 create one, not tried in the car yet; its owner created one with a script and coded the cluster, and 1.2.0-rc.5 then showed its arrows ([below](#arrows-on-an-ethernet-cluster-without-bmw-navigation), [#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) |
 | F44 | `202402191339` | not recorded | not given | 0.13.0-rc.19 | works, menu in Polish tried ([#176](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/176)); arrows on the two-dial cluster, with factory navigation, since 0.13.0-rc.19, which uses the port the cluster announces (32502 on this car) ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) |
 | F45 218i, 2017 | `201907031456` | 1280x480 | USB | 0.12.0 | works; no guidance on the cluster or the head-up display: on the F series, the cluster is not on the Ethernet ([#69](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/69), [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
 | F45 225xe | `202402191339` | 1280x480 | wireless, USB | 1.0.0 | works; wireless slow after a few minutes on the 0.13.0 candidates, smooth over the cable; touch swipes fixed in 0.13.0-rc.15; wireless drops gone once *Apps* was unticked for the phone in iDrive's list of mobile devices ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30)); 0.13.0-rc.10: `HUD_Terminal` cluster found, none of the six 6WA sizes answered, no arrows on the cluster yet ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
@@ -229,9 +229,11 @@ that navigation nobody creates one: the cluster of an F40 refuses every request 
 
 In the versions after 1.2.0-rc.5, when the first request of a route is refused with that code, the service asks the
 cluster for an instance (`ric_create`, method `0x0001`, with the names and the version BMW's navigation gives) and
-sends the route again with the handle it gets. **Tested on PC only**: nobody has captured that request, its bytes are
-deduced from the interface's description, from BMW's navigation and from the texts of the captured route. If they are
-wrong, the cluster should refuse the request, and the arrows stay off as before.
+sends the route again with the handle it gets. **Tested on PC only**: its bytes are deduced from the interface's
+description, from BMW's navigation and from the texts of the captured route. The owner of that F40 had a request of
+their own accepted, with the same names but another vendor and version (`BMW` and 3, 2, 16, where the service gives
+`EB NavCore` and 3, 3, 1): the service writes the names as that request does, and reads the cluster's answer (handle
+`0xC8`, 25 entries). If the cluster refuses the service's vendor or version, the arrows stay off as before.
 
 - Only on a car whose coding says it has no BMW navigation (`app.log`: `navigation coding: variant 0, no BMW factory
   navigation`). With the navigation, or when the coding was not read, nothing is created: the navigation may only be
@@ -242,6 +244,13 @@ wrong, the cluster should refuse the request, and the arrows stay off as before.
 - The instance is not removed when the service stops, as BMW's navigation leaves its own. Its handle is kept
   (`kombi-nav.shown`, [maintenance](MAINTENANCE.md#settings)) and used again at the next start; when the cluster
   restarted meanwhile, it refuses it and another one is asked for.
+- **Accepted doesn't mean shown.** With its factory coding, the F40's cluster accepted a whole arrow and showed nothing.
+  Its owner made the arrows visible by setting, in the cluster (`DKOMBI5`, CAFD `00004508`), `NAVI_ENABLE`, `CB_NAVI`,
+  `WIDGET_NAVI_ENABLE` and `CB_WIDGET_NAVI` (3000), and `PIA_KI_NAVI`, `PIA_KI_NAVI_PORTIERUNG`, `PIA_WIDGET_NAVI` and
+  `PIA_WIDGET_NAVI_PORTIERUNG` (3007) to `aktiv`; whether all eight are needed isn't known. Coding the whole `6U2`
+  option there instead cost the turn signal's sound and the speed limit signs. This is one car's report, done with
+  coding software, outside this project: keep a copy of the cluster's coding, and check its warnings and sounds after.
+- An instance is gone once the ignition was switched off and on (same report).
 - The cluster's answer also lists what the instance may hold, per kind of element. The service only counts these
   entries: were its own numbers outside them, the cluster would refuse the route, and the log would say at which
   request.

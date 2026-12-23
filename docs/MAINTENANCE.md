@@ -130,6 +130,9 @@ What came of it is at the end of the `[KombiNav] graph: … FAILED at request 1`
 
 At the next start, the `cluster/HUD arrows ON; KOMBI … handle 0x…` line adds `(created by an earlier run)`.
 
+When the whole route is sent and nothing shows, look at the cluster's coding
+([compatibility](COMPATIBILITY.md#arrows-on-an-ethernet-cluster-without-bmw-navigation)).
+
 To be checked in a car without BMW navigation, with *Keep logs* ticked: a Google Maps guidance, the arrow and the
 distance on the cluster; Android Auto stopped then started from the menu, and a guidance again; the same after the car
 slept. Both logs are needed.

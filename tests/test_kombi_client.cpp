@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -135,6 +136,40 @@ void instanceRead() {
     CHECK(!readInstance(&body[0], body.size(), made));
     body = kombitest::instanceBody(0xC8, 0);
     CHECK(readInstance(&body[0], body.size(), made) && made.handle == 0xC8 && made.configurations == 0);
+}
+
+// An F40's cluster (#305): the ric_create its owner sent, which it accepted, and its whole answer. The id and the name
+// are written as the service writes them; the vendor and the version are the owner's.
+void f40Instance() {
+    const Bytes sent = fromHex(
+        "B0060001000000767E0300010101000000000022FEFF0042004D0057002E0049"
+        "0043002E00470075006900640061006E0063006500000000002AFEFF00490043"
+        "002000470075006900640061006E0063006500200043006F006E00740072006F"
+        "006C00000000000AFEFF0042004D00570000000000030000000200000010");
+    const Bytes answer = fromHex(
+        "000000C8000002120000000C0000002424030000000A0300000000280000000A"
+        "0000002020070000000207000000000000120000002121010000000A01000000"
+        "00960024000100000000001200000026260B000000020B00000001CC00ED0001"
+        "00000000000A00000020200D000000050D0000000000000C00000003030E0000"
+        "00050E00000000010000000C0000000202010000000501000000010000000018"
+        "0000001313070000000507000000000001000000000000000000000000000010"
+        "0000000E0E1B000002001B0000000007000300010000000A0000000101030000"
+        "0005030000000000000A00000001010500000005050000000000000A00000001"
+        "013100000005310000000000000A00000001010A000000050A0000000000000A"
+        "00000001010D000000050D0000000000000C0000000404110000000111000000"
+        "01010000000A00000001011E000000021E0000000000000A0000001515210000"
+        "0001210000000000000C000000141420000000012000000005000000000A0000"
+        "0001012200000005220000000000001100000011110F000000050F0000000005"
+        "01000000000000000C00000012121D0000001E1D00000000040000000D000000"
+        "1B1B250000001925000000000100000000140000001E1E280000000528000000"
+        "000A000A000A00960096000000140000001E1E290000000529000000000A000A"
+        "000A009600240000000C0000002D2D3900000001390000000A0A");
+    const Bytes ours = createBody();
+    const size_t names = 4 + 0x22 + 4 + 0x2A;
+    CHECK(readBE32(&sent[4]) == sent.size() - 8 && sent.size() > kHeaderSize + names && ours.size() > names);
+    CHECK(std::equal(ours.begin(), ours.begin() + static_cast<long>(names), sent.begin() + kHeaderSize));
+    Instance made = Instance();
+    CHECK(readInstance(&answer[0], answer.size(), made) && made.handle == 0xC8 && made.configurations == 25);
 }
 
 // Refused for want of an instance, then one asked for: one request, on the same connection.
@@ -297,6 +332,7 @@ int main() {
     refusedNotRetried();
     createBytes();
     instanceRead();
+    f40Instance();
     createsAnInstance();
     createFails();
     cookies();

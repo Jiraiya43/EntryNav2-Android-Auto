@@ -58,8 +58,9 @@ bool acknowledges(const Header& reply, uint16_t method, uint16_t session);
 bool refusesHandle(const Header& reply, uint16_t method, uint16_t session);
 
 // The guidance instance. Every request carries the handle the cluster gives in its answer to ric_create, which BMW's
-// navigation sends once; without that navigation nobody does. Tested on PC only: no ric_create was ever captured, its
-// bytes are deduced from the interface's description and from the navigation's own calls.
+// navigation sends once; without that navigation nobody does. Tested on PC only: the navigation's own ric_create was
+// never captured, its bytes are deduced from the interface's description and from its other calls. An F40's cluster
+// took one sent by its owner (#305): the same id and name, another vendor and version.
 const uint16_t kCreateMethod = 0x0001;
 // Its body, what the navigation says of itself: the application's id, its name, its vendor, then the version 3, 3, 1.
 // A string is its length (u32, counting what follows), the byte-order mark, UTF-16BE characters and a 2-byte
