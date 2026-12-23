@@ -143,6 +143,100 @@ private:
 
 static void ignoreKey(const aa::CcsEvent&, void*) {}
 
+// Two peers at the stop: the first waits in its finish() (as the car's sound routes are given back), and the car asks
+// something of the second meanwhile (CarPlay's source): answered before the first is done, though no tick comes.
+class WaitingPeer : public evo::VmostPeer {
+public:
+    bool wants(const evo::VmostMsgView&) const override { return false; }
+    void onMessage(const evo::VmostMsgView&) override {}
+    int dueInMs(uint32_t) const override { return 20; }
+    void tick(uint32_t, evo::VmostPort&) override {}
+    void finish(evo::VmostPort& port) override {
+        static const uint8_t none[1] = {0};
+        evo::VmostMsgOut m;
+        evo::buildVmostGet(m, 0xA0, 0x01, 0xC10, none);  // the stand-in library answers this one with a status
+        port.send(m);
+        port.pump(200);
+        port.shadow(0x52, 0x00, false);  // done
+    }
+};
+class AskedPeer : public evo::VmostPeer {
+public:
+    AskedPeer() : owed_(false) {}
+    bool wants(const evo::VmostMsgView& m) const override { return m.fblock == 0xA0; }
+    void onMessage(const evo::VmostMsgView&) override { owed_ = true; }
+    int dueInMs(uint32_t) const override { return 20; }
+    void tick(uint32_t, evo::VmostPort&) override {}
+    void answer(uint32_t, evo::VmostPort& port) override {
+        if (owed_) {
+            owed_ = false;
+            static const uint8_t none[1] = {0};
+            evo::VmostMsgOut m;
+            evo::buildVmostGet(m, 0x24, 0x70, 0x103, none);
+            port.send(m);
+        }
+    }
+    void finish(evo::VmostPort&) override {}
+
+private:
+    bool owed_;
+};
+
+static void answeredAtTheStop(const char* lib) {
+    char dir[] = "/tmp/entry-knob-stop-XXXXXX";
+    CHECK(mkdtemp(dir));
+    const std::string sock = std::string(dir) + "/vmost_sockstream", log = std::string(dir) + "/vmost.log";
+    const int s = socket(AF_UNIX, SOCK_STREAM, 0);
+    CHECK(s >= 0);
+    sockaddr_un a;
+    memset(&a, 0, sizeof(a));
+    a.sun_family = AF_UNIX;
+    strncpy(a.sun_path, sock.c_str(), sizeof(a.sun_path) - 1);
+    CHECK(bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+    fflush(stdout);
+    fflush(stderr);
+    const pid_t pid = fork();
+    if (pid == 0) {
+        const int fd = open("/dev/null", O_WRONLY);
+        if (fd >= 0) {
+            dup2(fd, STDOUT_FILENO);
+            close(fd);
+        }
+        setenv("FAKE_VMOST_LOG", log.c_str(), 1);
+        evo::setVmostForTest(sock.c_str(), lib);
+        WaitingPeer waiting;
+        AskedPeer asked;
+        int code = 3;
+        {
+            evo::EvoKnob knob;
+            knob.addPeer(&waiting);
+            knob.addPeer(&asked);
+            if (knob.start(evo::INPUT_OBSERVE, &ignoreKey, nullptr)) {
+                for (int i = 0; i < 500 && readText(log).find("20.00.001") == std::string::npos; ++i) {
+                    usleep(10000);
+                }
+                knob.stop();
+                code = 0;
+            }
+        }
+        _exit(code);
+    }
+    int status = -1;
+    while (pid > 0 && waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    const std::string l = readText(log);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    const size_t ask = l.find("send addr=ffff a0.01.c10"), told = l.find("send addr=ffff 24.70.103"),
+                 done = l.find("deregister 52.00");
+    CHECK(ask != std::string::npos && told != std::string::npos && done != std::string::npos);
+    CHECK(ask < told && told < done);
+    close(s);
+    unlink(sock.c_str());
+    unlink(log.c_str());
+    rmdir(dir);
+    puts("PASS controller reader, at the stop: what the car asks while a peer waits is answered before it is done");
+}
+
 struct LinkCase {
     const char* name;
     const char* how;    // how vmostd leaves (FAKE_VMOST_GONE_HOW)
@@ -430,6 +524,7 @@ static void volumeLevelAtStart(const char* lib) {
 int main(int argc, char** argv) {
     if (argc > 1) {
         vmostLinkLost(argv[1]);
+        answeredAtTheStop(argv[1]);
         trackRockerRead(argv[1]);
         volumeLevelAtStart(argv[1]);
     }

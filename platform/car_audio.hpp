@@ -20,9 +20,10 @@
 // and its prompts are acked as they come.
 //
 // Bluetooth stays the fallback: a session's discovery declares the media and guidance sinks only once the start check
-// passed (a car with Wi-Fi, where BMW's CARPLAY runs; the car's libasound loads; the ConnectionMaster gave its table,
-// CarPlay's routes not in use), when the last table read does not show CarPlay's routes held, and when CARPLAY runs at
-// that moment: it answers the car for its AuxiliaryInput source behind both routes. A route refused or never answered,
+// passed (the car's libasound loads; the ConnectionMaster gave its table, CarPlay's routes not in use), when the last
+// table read does not show CarPlay's routes held, and when CARPLAY runs with its source 0x24/0x70 having answered, or
+// its source is ours (carplay_source.hpp), at that moment: it answers the car for its AuxiliaryInput source behind both
+// routes. A route refused or never answered,
 // an output that never opens, or the vMOST link lost refuses it for the next sessions; the session that runs goes on,
 // its sound dropped, and the phone is told it lost the sound so that it pauses (0x319 aside: its voice goes to 0x31A).
 // The reason is logged once per service run, and a reason that holds for one session only (CARPLAY not running,
@@ -89,12 +90,27 @@ class CarAudio : public VmostPeer {
 public:
     // The phone is to be told it lost the sound (it pauses its media): AASession::postAudioLoss.
     using LossCallback = void (*)(void* user);
+    using SourceReadyQuery = bool (*)(void* user);
 
     CarAudio();
     ~CarAudio();
 
-    // At the service's start, with the box ticked: a car with Wi-Fi (CARPLAY.service's condition), the car's libasound
-    // loaded, and the outputs' threads started. False otherwise, the reason kept for the session's question.
+    // Whether CarPlay's source is the service's own (CarPlaySource::ownSourceRegistered): then CARPLAY is not needed.
+    // Before the reader starts.
+    void setSourceReady(SourceReadyQuery q, void* user) {
+        sourceReady_ = q;
+        sourceReadyUser_ = user;
+    }
+    // Whether CarPlay's source 0x24/0x70 has answered (CarPlaySource::sourceAnswered): while CARPLAY runs without
+    // serving it, a session keeps Bluetooth until either it answers or the source is ours. Before the reader starts.
+    void setSourceAnswered(SourceReadyQuery q, void* user) {
+        sourceAnswered_ = q;
+        sourceAnsweredUser_ = user;
+    }
+
+    // At the service's start, with the box ticked: the car's libasound loaded, and the outputs' threads started. False
+    // otherwise, the reason kept for the session's question. A car without Wi-Fi too: BMW's CARPLAY does not run there
+    // (CARPLAY.service's condition), its source is then ours.
     bool start(LossCallback loss, void* user);
     // Sound through Android Auto cannot run in this service (no vMOST reader): why, kept as given.
     void refuseStart(const char* why);
@@ -110,8 +126,9 @@ public:
 
     // ---- the session (session thread) ----
     // AASession's AudioPathQuery: true once the start check passed, nothing refused it since, the last table read
-    // shows CarPlay's routes free and CARPLAY runs. Says why when it answers no (not while the car's first answer is
-    // awaited): once for the service run, once for a reason of this session only.
+    // shows CarPlay's routes free and either CARPLAY runs with its source having answered or its source is ours. Says
+    // why when it answers no (not while the car's first answer is awaited): once for the service run, once for a
+    // reason of this session only.
     static bool pathQuery(void* self);
     // AASession's AudioCallback.
     static void onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, const uint8_t* pcm, size_t len,
@@ -158,9 +175,8 @@ public:
     // The music's route leaving the car's table soon after is the driver's doing: it is not asked for again.
     void audioButton();
 
-    // Tests: where the processes are looked for (a folder like /proc) and CARPLAY.service's condition file; the
-    // outputs' played bytes.
-    static void setCarForTest(const char* procDir, const char* wlanFlag);
+    // Tests: where the processes are looked for (a folder like /proc); the outputs' played bytes.
+    static void setCarForTest(const char* procDir);
     unsigned long long playedForTest(bool media) { return media ? media_.played() : guidance_.played(); }
 
 private:
@@ -177,6 +193,10 @@ private:
     EvoAudioOut guidance_;  // the prompts': on carplay_alt, or tts while the prompt of the moment is on 0x319
     LossCallback loss_;
     void* lossUser_;
+    SourceReadyQuery sourceReady_;
+    void* sourceReadyUser_;
+    SourceReadyQuery sourceAnswered_;
+    void* sourceAnsweredUser_;
     bool started_;
     uint32_t startMs_;
     const char* startRefusal_;
