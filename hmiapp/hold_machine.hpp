@@ -325,8 +325,9 @@ private:
     // under our popup, or left on top with Android Auto aside.
     enum CallScreen { kCallNone, kCallCovered, kCallAsked, kCallKept };
     CallScreen callScreen_;
-    long callScreenAt_;  // when that step was taken
-    int callBacks_;      // times it was closed during this call
+    long callScreenAt_;     // when that step was taken
+    int callBacks_;         // times it was closed during this call
+    bool callScreenAgain_;  // 508 reported again while our popup was open or event 52 was asked under it
 
     // The service, as told about the car
     int servicePid_;

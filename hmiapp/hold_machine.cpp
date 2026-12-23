@@ -59,6 +59,7 @@ HoldMachine::HoldMachine(HoldIo& io)
       callScreen_(kCallNone),
       callScreenAt_(0),
       callBacks_(0),
+      callScreenAgain_(false),
       servicePid_(0) {
     memset(prevState_, 0, sizeof(prevState_));
     strcpy(prevState_, "idle");
@@ -159,6 +160,9 @@ void HoldMachine::driveModeChanged(long now) {
 // Auto was opened cannot pass for the one iDrive raises later.
 void HoldMachine::screenChanged(int screen) {
     screen_ = screen;
+    if (screen == kCallScreen && (callScreen_ == kCallCovered || callScreen_ == kCallAsked)) {
+        callScreenAgain_ = true;
+    }
 }
 
 // ---- events 52 and 51 -----------------------------------------------------------------------------------------------
@@ -379,6 +383,7 @@ bool HoldMachine::callCovers() const {
 // Our own popup over iDrive's call screen: iDrive closes that screen for it, and the knob has nothing left to hang up.
 // Not when the driver just asked for that screen (COM), nor past the limit for this call: Android Auto steps aside.
 void HoldMachine::openOverCallScreen(long now) {
+    callScreenAgain_ = false;
     if (hardKeyRecent("call screen", true) || callBacks_ >= kCallBacksMax) {
         keepCallScreen();
         return;
@@ -403,6 +408,7 @@ bool HoldMachine::closeCallScreen(bool overlay, long now) {
             closeOwnPopup();
         }
         callScreen_ = kCallNone;
+        callScreenAgain_ = false;
         return false;
     }
     if (callScreen_ == kCallNone && screen_ == kCallScreen && !popupOpen_) {
@@ -413,9 +419,15 @@ bool HoldMachine::closeCallScreen(bool overlay, long now) {
         askUnderOwnPopup(now);
     } else if (callScreen_ == kCallAsked && now - callScreenAt_ >= kSourceListS) {
         if (stillShows(kCallScreen)) {
-            keepCallScreen();
+            if (callScreenAgain_) {
+                callScreenAgain_ = false;
+                openOverCallScreen(now);
+            } else {
+                keepCallScreen();
+            }
         } else {
             callScreen_ = kCallNone;  // gone, another iDrive screen in its place: not fought during a call
+            callScreenAgain_ = false;
         }
     }
     return callScreen_ == kCallCovered || callScreen_ == kCallAsked;
@@ -442,6 +454,7 @@ void HoldMachine::aaFocus(bool focused, long now) {
         closeOwnPopup();
         sourceList_ = kListNone;
         callScreen_ = kCallNone;
+        callScreenAgain_ = false;
         screen_ = kScreenUnknown;
         // The blank state has the focus: it is shown, whatever visibility notification was or was not sent. The hold
         // worked, so its tries start over (a focus lost and given back without "visible" used them up for good, and

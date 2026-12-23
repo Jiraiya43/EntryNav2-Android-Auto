@@ -1214,6 +1214,20 @@ void callScreen() {
         c.poll();
         CHECK_OUT(c, "popup 0");
     }
+    {  // 508 reported again while our popup is open (e.g. call answered): closed again, Android Auto stays
+        Car c;
+        heldOnBlank(c);
+        c.callOverBlank();
+        c.screen(evo::app::kCallScreen);
+        c.polls(4);
+        CHECK_OUT(c, "own popup 1, event 52, own popup 0, own popup 1");
+        c.polls(2);
+        CHECK_OUT(c, "event 52, own popup 0");
+        c.blankFocus(true);
+        c.polls(5);
+        CHECK_OUT(c, "");
+        CHECK(c.hold.holding() && !c.hold.popupPeek());
+    }
     {  // raised over and over during one call, however far apart: bounded, then aside; the next call starts over
         Car c;
         heldOnBlank(c);
