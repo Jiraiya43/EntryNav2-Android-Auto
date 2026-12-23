@@ -13,6 +13,55 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.7] - 2026-12-23 · PC
+
+Release candidate. For a driver, with *Android Auto sound*: the music no longer stays paused when the car takes it over
+from Bluetooth, it follows a pause or a skip sooner, menus answer at once, and the steering wheel's thumbwheel changes
+the track; calls and iDrive's own lists no longer take the controller from Android Auto; the menu speaks Turkish. On
+cars without BMW's navigation whose cluster refused every arrow, a first try at making it accept them. Tested on PC;
+what its contributors tried in a car is said below. In the logs of a G20 whose cluster refuses the road list and the
+lanes, with a build its owner made from 1.2.0-rc.5, the arrows stayed for 17 sessions out of 17
+([#415](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/415)). 1.2.0-rc.6 was a car test build, not
+published. Installs from a USB stick on a car that runs 0.13.0-rc.10 or later.
+
+### Added
+
+- The steering wheel's thumbwheel changes the track, with *Android Auto sound* and the phone's music playing through the
+  car: one turn, one track, down for the next one as in iDrive. While a list of the cluster is open (phone, MODE and
+  voice buttons, a call), the wheel scrolls that list only. Its press stays iDrive's. Tested on PC only
+  ([#464](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/464)).
+- Turkish in the menu, in the languages' names and for the roundabout exit on the cluster. Contributed by oguzkarcan,
+  the menu tried in his F20 ([#444](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/444)).
+
+### Changed
+
+- With *Android Auto sound*, the music is heard 0.8 s after the phone sends it over the car's Wi-Fi and 0.2 s over USB,
+  instead of a second: a pause, a skip or a new track answers sooner. Late sound still makes the delay grow for a while,
+  so that the music is not cut twice. Contributed by oguzkarcan. Tested on PC only
+  ([#456](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/456)).
+- Pictures that come in pairs are spread over USB as over Wi-Fi, so that both are seen. Contributed by oguzkarcan, tried
+  in his F20 with a wireless dongle on the USB port, among other changes; a phone on a cable was not tried
+  ([#452](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/452)).
+
+### Fixed
+
+- With *Android Auto sound*, the music goes on when the car takes it over from Bluetooth audio: the phone paused at that
+  switch, and the driver had to press play. Seen on two G20 and a MINI F55. Play is sent once, only when the phone was
+  playing and nobody touched anything. Found and measured by xexu059, co-author. Tested on PC only
+  ([#466](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/466)).
+- Cluster arrows on a car without BMW's navigation whose Ethernet cluster refuses every request (an F40): the service
+  creates the guidance instance that only BMW's navigation used to create. Its exact bytes are deduced, not captured:
+  this version is a first try. Nothing changes on the clusters that already show the arrows. Diagnosed with arthurf40
+  ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)). Tested on PC only
+  ([#465](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/465)).
+- Menus and lists gone through while the car stands still, with *Android Auto sound*, answer at once: they were taken
+  for a video, whose pictures wait for their sound. Contributed by oguzkarcan, tried in his F20 in a first form
+  ([#451](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/451)).
+- iDrive's call screen, its source list and the list opened by MEDIA no longer take the controller from Android Auto
+  while its picture shows: a press of the controller could hang up a call. COM still opens iDrive's call page.
+  Contributed by oguzkarcan, tried in his F20 in a first form
+  ([#457](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/457)).
+
 ## [1.2.0-rc.5] - 2026-12-22 · PC
 
 Release candidate. For a driver: the cluster's arrows stay after a junction whose lanes the cluster refuses, the phone's
@@ -1300,7 +1349,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.5...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.7...HEAD
+[1.2.0-rc.7]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.7
 [1.2.0-rc.5]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.5
 [1.2.0-rc.4]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.4
 [1.2.0-rc.3]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.3
