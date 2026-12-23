@@ -65,15 +65,17 @@ const unsigned kCarRate = 44100;
 // late).
 const unsigned kMediaWaitMs = 2000, kGuidanceWaitMs = 4000;
 // The lead the music's acks give the phone (core/played_acks.hpp) at its most: the music clock's latency above its
-// second is added to it (takenQuery). The music's queue keeps room for it and for the phone's whole window.
+// base is added to it (takenQuery), so that it is the same whatever the base. The music's queue keeps room for it and
+// for the phone's whole window.
 const unsigned kMediaLeadMostMs =
-    aa::PlayedAcks::kLeadMs + static_cast<unsigned>((MusicClock::kLatencyMostUs - MusicClock::kLatencyUs) / 1000);
+    static_cast<unsigned>(MusicClock::kLatencyMostUs / 1000) - aa::PlayedAcks::kUnderLatencyMs;
 // The music of a phone that stamps it (all those seen) is placed on the phone's clock (platform/music_clock.hpp, as
-// CarPlay plays its sound): heard a second after the quickest way through the link, more for a while after sound came
-// late, silence where its sound is missing, its speed following the phone's clock; and while the phone's picture is a
-// video and the car stands still, the picture is shown on that clock too, with its sound (platform/picture_delay.hpp).
-// A pause, a skip or a new track is heard that much later. Music that is not stamped is gathered this long before it
-// starts playing, what covers a stall of the Wi-Fi link (evo_audio_out.hpp), and plays as it comes.
+// CarPlay plays its sound): heard 0.8 s after the quickest way through the unit's own Wi-Fi, 0.2 s over USB (setUsb),
+// more for a while after sound came late, silence where its sound is missing, its speed following the phone's clock;
+// and while the phone's picture is a video and the car stands still, the picture is shown on that clock too, with its
+// sound (platform/picture_delay.hpp). A pause, a skip or a new track is heard that much later. Music that is not
+// stamped is gathered this long before it starts playing, what covers a stall of the Wi-Fi link (evo_audio_out.hpp),
+// and plays as it comes.
 const unsigned kMediaGatherMs = 1000;
 // The video frames a phone on the Wi-Fi may send ahead of our acks (AASession::setVideoWindow; 10 otherwise). In a
 // car, while the phone's radio rate fell for a second or two, its music came 0.3 to 1.8 s late behind the frames
@@ -98,6 +100,11 @@ public:
     void refuseStart(const char* why);
     // The maintenance profile: the exchange with the car logged step by step. Before start().
     void keepLogs(bool on) { details_ = on; }
+    // The phone's link: USB (a cable or a wireless dongle), or the unit's own Wi-Fi (the default). The music clock's
+    // base latency, and the acks' lead, follow it. Before start() and any session.
+    void setUsb(bool usb) { clock_ = MusicClock(MusicClock::latencyFor(usb)); }
+    // The lead of the music's acks for that link: for AASession::setAudioPath, with takenQuery.
+    uint32_t ackLeadMs() const { return aa::PlayedAcks::leadMs(static_cast<uint32_t>(clock_.baseUs() / 1000)); }
     // After the vMOST reader stopped (its finish() gave the routes back): the outputs' threads end.
     void stop();
 

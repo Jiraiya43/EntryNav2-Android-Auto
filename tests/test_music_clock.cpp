@@ -28,7 +28,7 @@ namespace {
 const unsigned kFrames = 2048, kRate = 48000;  // a music message: 42.67 ms
 const int64_t kD = 42667;                      // about that, in us, for the times of the tests
 const int64_t kPhone = 71854024975LL;          // the phone's clock less the car's, in us (a phone up for 20 h)
-const int64_t kL = MusicClock::kLatencyUs;
+int64_t kL = MusicClock::kWifiLatencyUs;       // the base latency of the link tested: each in turn (main)
 
 // When message i was captured, from t0: exactly, in whole us.
 int64_t at(int64_t t0, int64_t i) {
@@ -63,7 +63,7 @@ int64_t lag(MusicClock& clock, int64_t captureUs, int64_t stampPhoneUs, int64_t 
 // A steady stream: stamps when captured, the link 30 to 60 ms. Each message heard the floor plus the latency after
 // its capture: the least way seen so far (30 ms once seen), never more, and the same for all once it is seen.
 void steady() {
-    MusicClock clock;
+    MusicClock clock(kL);
     int64_t least = 1000000000;
     for (int i = 0; i < 2000; ++i) {
         const int64_t capture = at(5000000, i), way = 30000 + jitter(30000);
@@ -80,7 +80,7 @@ void steady() {
 // capture: once the places run ahead of the stamps at the start, they move back with the floor (one nudge, nothing
 // heard changes, nothing put right); the burst is placed one after the other, no nudge.
 void readTogether() {
-    MusicClock clock;
+    MusicClock clock(kL);
     std::vector<int64_t> lags;
     const int64_t t0 = 3000000, way = 30000;
     for (int i = 0; i < 3; ++i) {
@@ -112,7 +112,7 @@ void readTogether() {
 // A phone that reads its messages two at a time, stamping both when it reads the second, and whose sound runs 100 ppm
 // slower than its clock: the places follow the stamps (nudged), never more than about kNudgeUs off.
 void inPairs() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 1000000, way = 30000;
     for (int i = 0; i < 20000; ++i) {  // 14 min
         const int64_t capture = at(t0, i) + static_cast<int64_t>(at(0, i) * 1e-4);
@@ -129,7 +129,7 @@ void inPairs() {
 // be put right exactly (silence in the output), and every message is heard where it was captured. 700 ms missing (or
 // a pause): at once.
 void lost() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 2000000, way = 25000;
     int i = 0;
     for (; i < 300; ++i) {
@@ -167,7 +167,7 @@ void lost() {
 // The phone's clock starts over (stamps 10 s back): everything starts over, the first message heard the latency after
 // it came. Stamps far ahead with no time passed here: the same.
 void startsOver() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 2000000, way = 40000;
     int i = 0;
     for (; i < 100; ++i) {
@@ -187,7 +187,7 @@ void startsOver() {
 // for 25 s) does not move the music: no silence put in, then dropped when it is quick again; the floor rises only as
 // two clocks drift, LeastOf::kRisePerSecondUs at most. Clocks that do drift (the car's 100 ppm fast) are followed.
 void floors() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 1000000;
     int i = 0;
     for (; i < 47; ++i) {
@@ -207,7 +207,7 @@ void floors() {
         CHECK(near(lag(clock, at(t0, i), at(t0, i) + kPhone, at(t0, i) + 30000), kL + 30000, 1500));
     }
     // The car's clock runs 100 ppm fast: what comes seems to take longer and longer; followed within a few ms.
-    MusicClock drifting;
+    MusicClock drifting(kL);
     for (int k = 0; k < 7000; ++k) {  // 5 min
         const int64_t capture = at(t0, k);
         const int64_t way = 30000 + static_cast<int64_t>(at(0, k) * 1e-4);
@@ -227,7 +227,7 @@ void floors() {
 // A long stream (28 min) stamped as it is captured: the places, counted in frames, never drift from the stamps, so
 // nothing moves them (counted in a message's duration rounded to the us, they would drift 15 ppm).
 void longSteady() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 1000000, way = 30000;
     for (int i = 0; i < 40000; ++i) {
         CHECK(near(lag(clock, at(t0, i), at(t0, i) + kPhone, at(t0, i) + way), kL + way, 2500));
@@ -238,7 +238,7 @@ void longSteady() {
 // The phone's sound runs 100 ppm slower than its clock: its places fall behind its stamps and are nudged forward,
 // never more than about kNudgeUs off, without a jump.
 void drift() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 1000000, way = 30000;
     for (int i = 0; i < 20000; ++i) {  // 14 min
         const int64_t capture = at(t0, i) + static_cast<int64_t>(at(0, i) * 1e-4);
@@ -250,7 +250,7 @@ void drift() {
 // Stamps of another unit are found unusable after kCheckMessages messages: the music then plays as it comes.
 void units() {
     {
-        MusicClock clock;  // nanoseconds where microseconds are meant: 1000 times too far apart
+        MusicClock clock(kL);  // nanoseconds where microseconds are meant: 1000 times too far apart
         bool placed = true;
         for (int i = 0; i < 100; ++i) {
             lag(clock, at(1000000, i), (at(1000000, i) + kPhone) * 1000, at(1000000, i) + 30000, &placed);
@@ -258,7 +258,7 @@ void units() {
         CHECK(!placed && clock.stats().unusable);
     }
     {
-        MusicClock clock;  // milliseconds where microseconds are meant: 1000 times too close
+        MusicClock clock(kL);  // milliseconds where microseconds are meant: 1000 times too close
         bool placed = true;
         for (int i = 0; i < 100; ++i) {
             lag(clock, at(1000000, i), (at(1000000, i) + kPhone) / 1000 + 1000, at(1000000, i) + 30000, &placed);
@@ -266,7 +266,7 @@ void units() {
         CHECK(!placed && clock.stats().unusable);
     }
     {
-        MusicClock clock;  // none: not placed, not found unusable
+        MusicClock clock(kL);  // none: not placed, not found unusable
         int64_t playAt = 0;
         CHECK(!clock.place(1000000, 0, kFrames, kRate, playAt) && !clock.stats().unusable && !clock.stats().stamped);
     }
@@ -276,7 +276,7 @@ void units() {
 // smoothed one. Closed loop: an output that plays each message as long as it lasts divided by the speed, on a car
 // whose clock runs 150 ppm slow, starting 20 ms late: within 5 ms in a minute, 2 ms in two, without swinging past.
 void speed() {
-    MusicClock clock;
+    MusicClock clock(kL);
     int64_t now = 0;
     for (int i = 0; i < 200; ++i) {
         now += kD;
@@ -295,7 +295,7 @@ void speed() {
     }
     CHECK(clock.speed() < 0.997 && clock.speed() >= 1.0 - MusicClock::kSpeedMostPpm * 1e-6 - 1e-9);
 
-    MusicClock loop;
+    MusicClock loop(kL);
     double error = 20;  // ms
     double least = error;
     for (int i = 0; i < 1406 * 2; ++i) {  // two minutes of messages
@@ -318,7 +318,7 @@ void speed() {
 // exactly (tolerance 0), then the tolerance is kHardMs again and the speed only the drift. One that comes and goes is
 // left to the speed.
 void exact() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 1000000, way = 30000;
     int i = 0;
     int64_t playAt = 0;
@@ -352,11 +352,11 @@ void exact() {
 // CarPlay's re-buffer. A stall of 1.6 s: the first message of what it held back came 570 ms later than the latency
 // allows: kept (the output told not to drop it), the latency grown by it, nothing else of the backlog kept, the music
 // then heard that much later, the pictures with it. 30 s later the latency comes back by 1 ms a second, the music
-// 1000 ppm faster meanwhile, down to kLatencyUs, never below. Past kLatencyMostUs what comes late is dropped. A burst
-// read together at a stream's start (the places move earlier: the floor drops) never grows it. A new stream starts at
-// kLatencyUs.
+// 1000 ppm faster meanwhile, down to the base latency, never below. Past kLatencyMostUs what comes late is dropped. A
+// burst read together at a stream's start (the places move earlier: the floor drops) never grows it. A new stream
+// starts at the base latency.
 void keptLate() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 1000000, way = 30000, pictureWay = 45000;
     int i = 0;
     for (; i < 300; ++i) {
@@ -373,16 +373,16 @@ void keptLate() {
         if (i == first) {
             CHECK(!clock.dropsLate());  // came 1.6 s after its capture: kept
             const int late = static_cast<int>((arrival - at(t0, i) - way - kL) / 1000);
-            CHECK(late > 500 && late < 600);
+            CHECK(late > 1500 - kL / 1000 && late < 1600 - kL / 1000);
             clock.heard(arrival, late, false);
-            CHECK(near(clock.stats().latencyMs, 1000 + late, 2) && clock.stats().kept == 1);
+            CHECK(near(clock.stats().latencyMs, kL / 1000 + late, 2) && clock.stats().kept == 1);
         } else {
             CHECK(clock.dropsLate());  // the rest of the backlog: in time for the grown latency
             clock.heard(arrival, 0, false);
         }
     }
     const int64_t grown = static_cast<int64_t>(clock.stats().latencyMs) * 1000;
-    CHECK(grown > kL + 500000 && grown < kL + 600000);
+    CHECK(grown > 1500000 && grown < 1600000);
     int64_t due = 0;
     bool held = false;
     for (int k = 0; k < 100; ++k, ++i) {
@@ -411,11 +411,11 @@ void keptLate() {
     }
     CHECK(near(static_cast<int64_t>(clock.stats().latencyMs) * 1000, grown - 100000, 3000));
     CHECK(clock.speed() > 1.0 + 900e-6 && clock.speed() < 1.0 + 1100e-6);
-    for (; at(t0, i) + way < keptAt + MusicClock::kLatencyHoldUs + 700000000; ++i) {  // long enough to be back
+    for (; at(t0, i) + way < keptAt + MusicClock::kLatencyHoldUs + 1400000000; ++i) {  // long enough to be back
         lag(clock, at(t0, i), at(t0, i) + kPhone, at(t0, i) + way);
         clock.heard(at(t0, i) + way, 0, false);
     }
-    CHECK(clock.stats().latencyMs == 1000 && clock.speed() < 1.0 + 200e-6);
+    CHECK(clock.stats().latencyMs * 1000 == kL && clock.speed() < 1.0 + 200e-6);
     CHECK(near(lag(clock, at(t0, i), at(t0, i) + kPhone, at(t0, i) + way), kL + way, 1500));
     ++i;
 
@@ -437,15 +437,15 @@ void keptLate() {
     CHECK(clock.tolerance() == MusicClock::kHardMs);  // the next ones as usual
 
     // A new stream while the output still holds the last one's sound: after it, up to the latency of the moment;
-    // at kLatencyUs when it holds less, or nothing.
+    // at the base latency when it holds less, or nothing.
     clock.newStream(1500000);
     CHECK(clock.latencyUs() == 1500000);  // 2 s before, 1.5 s still held: right after it
     clock.newStream(1800000);
     CHECK(clock.latencyUs() == 1500000);  // never more than the latency of the moment
-    clock.newStream(400000);
+    clock.newStream(kL / 2);
     CHECK(clock.latencyUs() == kL);
 
-    // A new stream: at kLatencyUs again. The burst read together at its start moves the floor down: never kept.
+    // A new stream: at the base latency again. The burst read together at its start moves the floor down: never kept.
     clock.newStream();
     CHECK(clock.stats().latencyMs * 1000 == kL);
     const int64_t s0 = at(t0, i + 1000);
@@ -464,7 +464,7 @@ void keptLate() {
 // another unit; a still screen (a picture every 300 ms) before a video does not keep the video from being held; a
 // stream of pictures that starts over (stamps 2 s back) starts its floor over.
 void pictures() {
-    MusicClock clock;
+    MusicClock clock(kL);
     const int64_t t0 = 1000000, way = 30000, pictureWay = 45000;
     int64_t due = 0;
     unsigned held = 0;
@@ -494,7 +494,7 @@ void pictures() {
                             static_cast<uint64_t>(capture + MusicClock::kActiveUs + kPhone), true, due));
     CHECK(clock.stats().pictures == 0);
     // Pictures on another base (from 0): on their own floor.
-    MusicClock own;
+    MusicClock own(kL);
     for (int i = 0; i < 600; ++i) {
         const int64_t c = at(t0, i);
         lag(own, c, c + kPhone, c + way);
@@ -516,7 +516,7 @@ void pictures() {
     }
     CHECK(again == 100);
     // Stamps of another unit (nanoseconds): never held, found unusable.
-    MusicClock ns;
+    MusicClock ns(kL);
     bool any = false;
     for (int i = 0; i < 300; ++i) {
         const int64_t c = at(t0, i);
@@ -525,7 +525,7 @@ void pictures() {
     }
     CHECK(!any && ns.stats().picturesUnusable);
     // Stamps unusable for 5 s (nanoseconds), then usable (microseconds): held again, the last comparisons decide.
-    MusicClock changing;
+    MusicClock changing(kL);
     unsigned heldLater = 0;
     for (int k = 0; k < 400; ++k) {  // 17 s
         const int64_t c = at(t0, k);
@@ -539,7 +539,7 @@ void pictures() {
     }
     CHECK(heldLater == 100);
     // A still screen first: a picture every 300 ms with the music for 9 s, then a video. Held from its first picture.
-    MusicClock still;
+    MusicClock still(kL);
     int i = 0;
     for (int64_t next = 0; i < 220; ++i) {
         const int64_t c = at(t0, i);
@@ -559,7 +559,7 @@ void pictures() {
     // A phone up for more than 49.7 days, or 99: the music's stamps (ms on 32 bits) have wrapped once or twice, the
     // picture's (us on 64) not: still one clock.
     for (int64_t turns = 1; turns <= 2; ++turns) {
-        MusicClock wrapped;
+        MusicClock wrapped(kL);
         const int64_t up = turns * (static_cast<int64_t>(1) << 32) * 1000 + 3600000000LL;
         for (int k = 0; k < 300; ++k) {
             const int64_t c = at(t0, k);
@@ -575,29 +575,38 @@ void pictures() {
 }  // namespace
 
 int main() {
-    steady();
-    readTogether();
-    inPairs();
-    lost();
-    startsOver();
-    floors();
-    longSteady();
-    drift();
-    units();
-    speed();
-    exact();
-    pictures();
-    keptLate();
+    CHECK(MusicClock::latencyFor(false) == 800000 && MusicClock::latencyFor(true) == 200000);
+    for (int usb = 0; usb < 2; ++usb) {
+        kL = MusicClock::latencyFor(usb != 0);
+        const int before = failures;
+        steady();
+        readTogether();
+        inPairs();
+        lost();
+        startsOver();
+        floors();
+        longSteady();
+        drift();
+        units();
+        speed();
+        exact();
+        pictures();
+        keptLate();
+        if (failures != before) {
+            fprintf(stderr, "test_music_clock: with the base latency of %s\n", usb ? "USB" : "the unit's Wi-Fi");
+        }
+    }
     if (failures) {
         fprintf(stderr, "test_music_clock: %d failure(s)\n", failures);
         return 1;
     }
     puts(
-        "PASS music clock: each message heard the latency after its capture through link delays, stamps read "
+        "PASS music clock, 0.8 s over the unit's Wi-Fi and 0.2 s over USB: each message heard the latency after its "
+        "capture through link delays, stamps read "
         "together or in pairs, sound lost (silence put in exactly, then on time), pauses, a clock that starts over, a "
         "slow start, a link that stays slow (no silence, no skip), clocks that drift; stamps of another unit unused; "
         "the speed follows the error and settles, an error that stays put right exactly; pictures with their sound on "
         "one clock or on their own, after a still screen too; late sound kept and the latency grown by it, as "
-        "CarPlay re-buffers, then back to a second, never for a stream's starting burst");
+        "CarPlay re-buffers, then back to the link's own, never for a stream's starting burst");
     return 0;
 }

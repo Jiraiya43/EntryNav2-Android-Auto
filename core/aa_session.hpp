@@ -98,9 +98,10 @@ public:
     // Sound through Android Auto. Without a query, or when it says no, the discovery keeps media and guidance on the
     // car's Bluetooth and the phone's audio streams only count; with its yes, the media and guidance sinks are
     // declared and their streams go to the callback. With `taken`, the music's messages are acked as the car plays
-    // them (core/played_acks.hpp) instead of as they come, and the phone is given a wider window for them.
+    // them (core/played_acks.hpp) instead of as they come, takenLeadMs ahead of what it took (PlayedAcks::leadMs), and
+    // the phone is given a wider window for them.
     void setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data = nullptr,
-                      AudioTakenQuery taken = nullptr);
+                      AudioTakenQuery taken = nullptr, uint32_t takenLeadMs = 0);
     void setTouchForwarding(bool on) { inbox_.setTouchForwarding(on); }  // on by default; keys go either way
     // The program's version, announced to the phone as the head unit's software version; kept as given. None by
     // default: "0.0.0".
@@ -265,6 +266,7 @@ private:
     Callback<CarGuidanceStop> carStop_;
     AudioPathQuery audioPath_;
     AudioTakenQuery audioTaken_;
+    uint32_t audioLeadMs_;  // the lead of the acks that go with it
     DisplayPlan display_;
 
     CarInbox inbox_;

@@ -98,6 +98,7 @@ CarAudio::CarAudio()
       mediaUnknown_(false),
       converter_(aa::kMediaRate, kCarRate, kMediaChannels),
       clipped_(0),
+      clock_(MusicClock::latencyFor(false)),
       clocked_(false) {
     pthread_mutex_init(&mu_, nullptr);
     pthread_mutex_init(&clockMu_, nullptr);
@@ -315,11 +316,13 @@ bool CarAudio::takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uin
     }
     CarAudio* a = static_cast<CarAudio*>(self);
     a->media_.counts(*given, *taken, *perSecond);
-    // The acks' lead follows the music clock's latency: what it is above its second counts as taken, so that a message
+    // The acks' lead follows the music clock's latency: what it is above its base counts as taken, so that a message
     // is still acked about a tenth of a second after it came while the music waits up to 2 s here, and the phone's
-    // window never fills (core/played_acks.hpp). The queue keeps room for it (kMediaLeadMostMs).
+    // window never fills (core/played_acks.hpp). The queue keeps room for it (kMediaLeadMostMs). Music that is
+    // not stamped waits kMediaGatherMs instead, whatever the link; music that is not played, not at all.
     pthread_mutex_lock(&a->clockMu_);
-    const int64_t aboveUs = a->clocked_ ? a->clock_.latencyUs() - MusicClock::kLatencyUs : 0;
+    const int64_t waitsUs = a->clocked_ ? a->clock_.latencyUs() : static_cast<int64_t>(kMediaGatherMs) * 1000;
+    const int64_t aboveUs = a->mediaUnknown_ ? 0 : waitsUs - a->clock_.baseUs();
     pthread_mutex_unlock(&a->clockMu_);
     if (aboveUs > 0) {
         *taken += static_cast<uint32_t>(static_cast<uint64_t>(*perSecond) * static_cast<uint64_t>(aboveUs) / 1000000);

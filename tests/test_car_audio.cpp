@@ -42,9 +42,22 @@ void (*refuseOpens)(const char*, int);
 void (*closeDelay)(int);
 void (*xrunOnce)();
 void (*realtime)(const char*);
+void (*buffer)(const char*, int);
 void (*stuck)(const char*, int);
 long long (*count)(const char*, int);
 const int kWritten = 0, kOpens = 1, kOpenNow = 2, kRate = 3, kChannels = 4, kUnderruns = 5, kWaits = 6;
+
+// The lead of the acks of music that plays as it comes, kMediaGatherMs after it came (CarAudio::takenQuery).
+const uint32_t kLeadMs = aa::PlayedAcks::leadMs(evo::kMediaGatherMs);
+// What the car's ALSA holds (its asound.conf: 2048 frames at 44.1 kHz).
+const int kCarBufferMs = 46;
+
+// What takenQuery counts as taken before the output took anything, for music that is not stamped: the second it waits
+// here, less the base latency the session's lead was made for.
+uint32_t unstampedTaken(bool usb, uint32_t perSecond) {
+    return static_cast<uint32_t>(static_cast<uint64_t>(perSecond) *
+                                 (evo::kMediaGatherMs - evo::MusicClock::latencyFor(usb) / 1000) / 1000);
+}
 
 // Polls `what` for up to ms milliseconds.
 template <typename F>
@@ -367,13 +380,13 @@ void checkPlayedCounts() {
         CHECK(!evo::CarAudio::takenQuery(aa::channel::kGuidanceAudio, &given, &taken, &perSecond, &car));  // at once
         evo::CarAudio::onAudio(aa::channel::kMediaAudio, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
         const std::vector<uint8_t> message = pcm(200, 48000, 2);
-        const unsigned whole = aa::PlayedAcks::kWindow + 1 + aa::PlayedAcks::kLeadMs / 200;
+        const unsigned whole = aa::PlayedAcks::kWindow + 1 + kLeadMs / 200;
         for (unsigned i = 0; i < whole; ++i) {
             evo::CarAudio::onAudio(aa::channel::kMediaAudio, aa::AudioEvent::kData, 0, message.data(), message.size(),
                                    &car);
         }
         CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
-        CHECK(given == whole * 8820 * 4 && taken == 0 && perSecond == 44100 * 4);
+        CHECK(perSecond == 44100 * 4 && given == whole * 8820 * 4 && taken == unstampedTaken(false, perSecond));
     }
     // A phone that sends a 10 ms message whenever its window allows, acked as AASession acks them, on an output that
     // plays on the clock, for 2 s; then the same music converted to 44.1 kHz before the output, as the service does,
@@ -383,7 +396,7 @@ void checkPlayedCounts() {
         const uint32_t second = converted ? 44100 * 4 : kSecond;
         realtime(name);
         evo::EvoAudioOut out(name, 1000);
-        out.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
+        out.roomFor(aa::PlayedAcks::kWindow + 1, kLeadMs);
         if (converted) {
             out.format(44100, 2);
         }
@@ -393,12 +406,12 @@ void checkPlayedCounts() {
         aa::RateConverter converter(48000, 44100, 2);
         const std::vector<uint8_t> message = pcm(10, 48000, 2);
         std::vector<uint8_t> piece;
-        const size_t ahead = aa::PlayedAcks::leadBytes(second) + aa::PlayedAcks::kWindow * message.size();
+        const size_t ahead = aa::PlayedAcks::leadBytes(second, kLeadMs) + aa::PlayedAcks::kWindow * message.size();
         size_t sent = 0, mostWaiting = 0;
         const uint32_t start = evo::monoMs();
         while (evo::monoMs() - start < 2000) {
             out.counts(given, taken, perSecond);
-            acks.due(taken, aa::PlayedAcks::leadBytes(perSecond), evo::monoMs());
+            acks.due(taken, aa::PlayedAcks::leadBytes(perSecond, kLeadMs), evo::monoMs());
             while (acks.size() < aa::PlayedAcks::kWindow) {
                 piece = message;
                 if (converted) {
@@ -408,7 +421,7 @@ void checkPlayedCounts() {
                 out.push(piece.data(), piece.size());
                 out.counts(given, taken, perSecond);
                 acks.add(given, evo::monoMs());
-                acks.due(taken, aa::PlayedAcks::leadBytes(perSecond), evo::monoMs());
+                acks.due(taken, aa::PlayedAcks::leadBytes(perSecond, kLeadMs), evo::monoMs());
                 sent += piece.size();
             }
             mostWaiting = std::max(mostWaiting, static_cast<size_t>(given - taken));
@@ -457,7 +470,7 @@ struct LivePhone {
                 ++sent;
             }
             out.counts(given, taken, perSecond);
-            acks.due(taken, aa::PlayedAcks::leadBytes(perSecond), evo::monoMs());
+            acks.due(taken, aa::PlayedAcks::leadBytes(perSecond, kLeadMs), evo::monoMs());
             usleep(2000);
         } while (evo::monoMs() - begin < ms);
     }
@@ -470,7 +483,7 @@ struct LivePhone {
 bool musicThroughStalls(const char* name) {
     realtime(name);
     evo::EvoAudioOut out(name, evo::kMediaWaitMs, false, evo::kMediaGatherMs);  // as the service builds its music's
-    out.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
+    out.roomFor(aa::PlayedAcks::kWindow + 1, kLeadMs);
     out.format(LivePhone::kRate, 2);
     CHECK(out.start());
     out.allow(true);
@@ -516,7 +529,8 @@ struct StampedPhone {
         clock_gettime(CLOCK_MONOTONIC, &t);
         return static_cast<int64_t>(t.tv_sec) * 1000000 + t.tv_nsec / 1000;
     }
-    explicit StampedPhone(evo::EvoAudioOut& o) : out(o), message(kFrames * 4, 0x11), startUs(nowUs()), next(0) {}
+    StampedPhone(evo::EvoAudioOut& o, bool usb)
+        : out(o), clock(evo::MusicClock::latencyFor(usb)), message(kFrames * 4, 0x11), startUs(nowUs()), next(0) {}
     int64_t captureUs(unsigned i) const { return startUs + static_cast<int64_t>(i) * kFrames * 1000000 / kRate; }
     void send(unsigned i) {
         const int64_t now = nowUs();
@@ -552,15 +566,17 @@ struct StampedPhone {
 // the caller tries again). A stall shorter than the latency is not heard. A longer one cuts the sound, which comes
 // back late, nothing of it dropped (CarPlay's re-buffer): the latency, and the lead, grown by what it was late. Sound
 // the phone lost becomes silence, the lead the same, not less. The phone's acks count its own sound only.
-bool musicOnTheClock(const char* name) {
+bool musicOnTheClock(const char* name, bool usb) {
     realtime(name);
+    buffer(name, usb ? kCarBufferMs : 0);  // 0.2 s leaves no room for the usual 200 ms of the fake
     evo::EvoAudioOut out(name, evo::kMediaWaitMs, false, 0);
-    out.roomFor(aa::PlayedAcks::kWindow + 1, aa::PlayedAcks::kLeadMs);
+    out.roomFor(aa::PlayedAcks::kWindow + 1, kLeadMs);
     out.format(StampedPhone::kRate, 2);
     CHECK(out.start());
     out.allow(true);
-    StampedPhone phone(out);
-    const int latency = static_cast<int>(evo::MusicClock::kLatencyUs / 1000);
+    out.realTime(true);
+    StampedPhone phone(out, usb);
+    const int latency = static_cast<int>(evo::MusicClock::latencyFor(usb) / 1000);
     unsigned silenceMs = 0, silences = 0, droppedMs = 0, drops = 0;
     char said[640] = "";
     size_t at = 0;
@@ -589,15 +605,16 @@ bool musicOnTheClock(const char* name) {
     phone.runFor(1600);
     // The start: its silence, then the opening's own delay put right exactly (a few ms dropped, of that silence).
     step("start", latency - 100, latency + 100, 0, 0, 1, 2, static_cast<unsigned>(latency) - 100, most, 1, 50);
-    // A stall of 600 ms: not heard.
-    phone.stall(600);
+    // A stall shorter than the latency: not heard.
+    phone.stall(static_cast<unsigned>(latency) * 6 / 10);
     phone.runFor(1000);
-    step("600 ms stall", latency - 100, latency + 100, 0, 0, 0, 0, 0, 0, 0, 0);
-    // A stall of 1.6 s: cut, then heard late, nothing dropped: the latency grows by what it was late (about 600 ms).
-    phone.stall(1600);
+    step("short stall", latency - 100, latency + 100, 0, 0, 0, 0, 0, 0, 0, 0);
+    // A stall 0.6 s longer than the latency: cut, then heard late, nothing dropped: the latency grows by what it was
+    // late (about 600 ms).
+    phone.stall(static_cast<unsigned>(latency) + 600);
     phone.runFor(1200);
     const evo::MusicClockStats grown =
-        step("1.6 s stall", latency + 450, latency + 750, 1, 1000, 0, 1000, 0, most, 0, 0);
+        step("long stall", latency + 450, latency + 750, 1, 1000, 0, 1000, 0, most, 0, 0);
     ok = ok && grown.kept >= 1 && grown.latencyMs > latency + 450 && grown.latencyMs < latency + 750;
     // 300 ms the phone lost: silence where it was missing, the lead the same. The silence is the loss less the
     // error of the moment (within kHardMs: this test does not convert, so no speed takes it up).
@@ -619,14 +636,18 @@ bool musicOnTheClock(const char* name) {
 }
 
 void checkMusicOnTheClock() {
-    const char* const names[] = {"test-clock-1", "test-clock-2", "test-clock-3"};
-    bool ok = false;
-    for (unsigned i = 0; i < 3 && !ok; ++i) {
-        ok = musicOnTheClock(names[i]);
+    const char* const names[2][3] = {{"test-clock-1", "test-clock-2", "test-clock-3"},
+                                     {"test-clock-usb-1", "test-clock-usb-2", "test-clock-usb-3"}};
+    for (int usb = 0; usb < 2; ++usb) {
+        bool ok = false;
+        for (unsigned i = 0; i < 3 && !ok; ++i) {
+            ok = musicOnTheClock(names[usb][i], usb != 0);
+        }
+        CHECK(ok);
     }
-    CHECK(ok);
     puts(
-        "PASS car audio, music clock: a phone's stamped music heard a fixed time after it was captured; a stall "
+        "PASS car audio, music clock: a phone's stamped music heard a fixed time after it was captured, 0.8 s over "
+        "the unit's Wi-Fi and 0.2 s over USB; a stall "
         "shorter than that not heard, a longer one heard late with nothing dropped and the latency grown by it, sound "
         "the phone lost made silence with the same lead; the phone's acks count its own sound only");
 }
@@ -882,14 +903,18 @@ void sessionReady(evo::CarAudio& car, FakePort& port) {
 // The service's own path (platform/music_clock.hpp). Music not stamped (configuration 0) plays as it comes and holds no
 // picture; stamped music is placed on the phone's clock, and a picture stamped on that clock is due about the latency
 // after it, less the decoder's time, once the car plays the music; the session's end forgets it.
-void checkStampedMusic() {
+void checkStampedMusic(bool usb) {
     realtime(evo::kMediaPcm);  // the car's output plays on its clock: what waits there is what the latency holds
+    buffer(evo::kMediaPcm, kCarBufferMs);
     evo::CarAudio car;
+    car.setUsb(usb);
+    CHECK(car.ackLeadMs() == (usb ? 100u : 700u));
     FakePort port(car);
     musicHeld(car, port);
     const std::vector<uint8_t> message(2048 * 4, 0x11);  // 2048 frames at 48 kHz: 42.67 ms
     const uint64_t messageUs = 2048 * 1000000ULL / 48000;
     const uint64_t phoneUs = 900000000000ULL;  // the phone's clock at the first message
+    const int latency = static_cast<int>(evo::MusicClock::latencyFor(usb) / 1000);
     const uint32_t start = evo::monoMs();
     unsigned sent = 0;
     uint32_t dueMs = 0;
@@ -919,15 +944,24 @@ void checkStampedMusic() {
         ahead = static_cast<int32_t>(dueMs - evo::monoMs());
     }
     const evo::MusicClockStats s = car.clockStats();
-    if (!(s.stamped && !s.unusable && s.pictures == 1 && held && ahead > 700 && ahead < 1100)) {
+    if (!(s.stamped && !s.unusable && s.pictures == 1 && held && ahead > latency - 300 && ahead < latency + 100)) {
         fprintf(stderr, "stamped music: stamped %d unusable %d pictures %d held %d, due in %d ms\n", s.stamped,
                 s.unusable, s.pictures, held, ahead);
     }
     CHECK(s.stamped && !s.unusable && s.pictures == 1);
-    CHECK(held && ahead > 700 && ahead < 1100);
-    // A stall of 1.6 s, then what the phone held back at once: the first message comes 0.6 s later than the latency
+    CHECK(held && ahead > latency - 300 && ahead < latency + 100);
+    uint32_t given = 0, taken = 0, perSecond = 0;
+    // The acks: what waits here right after a message came is a little more than the lead, so that it is acked about a
+    // tenth of a second later: not at once, as with a lead longer than the latency, nor near the forced second.
+    CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
+    const int waits = static_cast<int>(static_cast<int32_t>(given - taken) * 1000LL / perSecond);
+    if (waits <= latency - 100 || waits >= latency + 60) {
+        fprintf(stderr, "stamped music: %d ms wait for a latency of %d ms\n", waits, latency);
+    }
+    CHECK(waits > latency - 100 && waits < latency + 60);
+    // A stall of 1.6 s, then what the phone held back at once: the first message comes later than the latency
     // allows, is kept, and the latency grows by it. The acks' lead grows with it (takenQuery counts the latency above
-    // its second as taken): what the phone is not acked for stays about a second, not the 1.6 s that wait.
+    // its base as taken): what the phone is not acked for stays about the base latency, not the 1.6 s that wait.
     usleep(1600 * 1000);
     for (const uint32_t from = evo::monoMs(); evo::monoMs() - from < 1500; ++sent) {
         pace();
@@ -936,15 +970,15 @@ void checkStampedMusic() {
                                message.size(), &car);
     }
     const evo::MusicClockStats grown = car.clockStats();
-    uint32_t given = 0, taken = 0, perSecond = 0;
     CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
     const uint32_t pending = given - taken;
-    if (!(grown.kept >= 1 && grown.latencyMs > 1400 && grown.latencyMs < 1900 && pending < perSecond * 112 / 100)) {
+    const uint32_t most = static_cast<uint32_t>(static_cast<uint64_t>(perSecond) * (latency + 120) / 1000);
+    if (!(grown.kept >= 1 && grown.latencyMs > 1400 && grown.latencyMs < 1900 && pending < most)) {
         fprintf(stderr, "stamped music after a stall: kept %u, latency %d ms, %u of %u bytes a second not acked\n",
                 grown.kept, grown.latencyMs, pending, perSecond);
     }
     CHECK(grown.kept >= 1 && grown.latencyMs > 1400 && grown.latencyMs < 1900);
-    CHECK(pending < perSecond * 112 / 100);  // about 0.85 s; 1.4 s without the lead following the latency
+    CHECK(pending < most);  // about 1.4 s without the lead following the latency
     car.sessionEnded();
     CHECK(!car.clockStats().stamped);
     port.answerInPump();
@@ -975,7 +1009,7 @@ void checkMediaRate() {
             CHECK(port.requests(before, A::kBuildFkt, A::kMediaConnection) == 0);
             CHECK(count(evo::kMediaPcm, kOpens) == opens && count(evo::kMediaPcm, kWritten) == written);
         } else {
-            CHECK(given == 13230 * 4 && taken == 0 && perSecond == evo::kCarRate * 4);
+            CHECK(perSecond == evo::kCarRate * 4 && given == 13230 * 4 && taken == unstampedTaken(false, perSecond));
             tick(car, port);
             CHECK(port.lastIsGet());
             port.table({0x001});
@@ -994,14 +1028,14 @@ void checkMediaRate() {
     }
     {
         // 40 ms messages of the phone (7680 bytes at 48 kHz) are 7056 bytes at 44.1 kHz: the lead is 176.4 bytes a
-        // millisecond (400 ms: 70560 bytes, ten messages), and the queue keeps that lead at its most (the music
-        // clock's latency above its second added, kMediaLeadMostMs), the phone's window and the message one more ack
-        // lets in, and no more, while the route is not the car's yes.
+        // millisecond (700 ms over the unit's Wi-Fi: 123480 bytes), and the queue keeps that lead at its most (the
+        // music clock's latency above its base added, kMediaLeadMostMs), the phone's window and the message one more
+        // ack lets in, and no more, while the route is not the car's yes.
         evo::CarAudio car;
         evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
         const std::vector<uint8_t> message = pcm(40, 48000, 2);
         const uint32_t second = 44100 * 2 * 2, converted = 7056;
-        CHECK(message.size() == 7680 && aa::PlayedAcks::leadBytes(second) == aa::PlayedAcks::kLeadMs * 1764 / 10);
+        CHECK(message.size() == 7680 && aa::PlayedAcks::leadBytes(second, car.ackLeadMs()) == 123480);
         const uint32_t room = static_cast<uint32_t>(static_cast<uint64_t>(second) * evo::kMediaLeadMostMs / 1000);
         const unsigned whole = aa::PlayedAcks::kWindow + 1 + room / converted;
         for (unsigned i = 0; i < whole; ++i) {
@@ -1009,10 +1043,11 @@ void checkMediaRate() {
         }
         uint32_t given = 0, taken = 0, perSecond = 0;
         CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
-        CHECK(perSecond == second && given == whole * converted && taken == 0);
+        const uint32_t counted = unstampedTaken(false, second);
+        CHECK(perSecond == second && given == whole * converted && taken == counted);
         evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, message.data(), message.size(), &car);
         CHECK(evo::CarAudio::takenQuery(aa::channel::kMediaAudio, &given, &taken, &perSecond, &car));
-        CHECK(taken > 0 && taken <= converted);  // the oldest frames beyond that room, dropped
+        CHECK(taken > counted && taken <= counted + converted);  // the oldest frames beyond that room, dropped
     }
     puts(
         "PASS car audio, music rate: the phone's 48 kHz, the one configuration offered, played converted to the "
@@ -1638,8 +1673,9 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(&closeDelay) = dlsym(fake, "fake_play_close_delay");
     *reinterpret_cast<void**>(&count) = dlsym(fake, "fake_play_count");
     *reinterpret_cast<void**>(&realtime) = dlsym(fake, "fake_play_realtime");
+    *reinterpret_cast<void**>(&buffer) = dlsym(fake, "fake_play_buffer");
     *reinterpret_cast<void**>(&stuck) = dlsym(fake, "fake_play_stuck");
-    CHECK(refuseOpens && xrunOnce && count && closeDelay && realtime && stuck);
+    CHECK(refuseOpens && xrunOnce && count && closeDelay && realtime && buffer && stuck);
     checkOutput();
     checkWritingThread();
     checkPlayedCounts();
@@ -1655,7 +1691,8 @@ int main(int argc, char** argv) {
     checkCarAudio();
     checkMediaRate();
     checkVoice();
-    checkStampedMusic();
+    checkStampedMusic(false);
+    checkStampedMusic(true);
     fflush(stdout);
     dup2(console, 1);
     puts(
@@ -1668,7 +1705,8 @@ int main(int argc, char** argv) {
         "0x31A instead during a call or once 0x319 or tts failed");
     puts(
         "PASS car audio, music clock in the service: music not stamped played as it comes and no picture held; "
-        "stamped music placed on the phone's clock, its picture due about the latency after it; after a stall, the "
+        "stamped music placed on the phone's clock, its picture due about the latency after it, 0.8 s over the "
+        "unit's Wi-Fi and 0.2 s over USB, its acks a tenth of a second after it came; after a stall, the "
         "latency grown and the acks' lead with it; forgotten at the session's end");
     checkLines(logPath);
     unlink(logPath);

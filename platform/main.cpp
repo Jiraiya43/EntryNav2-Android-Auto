@@ -414,8 +414,9 @@ int main(int argc, char** argv) {
     app.session.setCarGuidanceStop(evo::ServiceApp::bmwGuidanceStop, &app);  // the phone's guidance stops the BMW's
     if (phoneAudio) {
         // Each session asks whether the car takes the phone's sound; without the box, never: Bluetooth, as always.
+        app.carAudio.setUsb(usb);  // how far behind the phone the music plays
         app.session.setAudioPath(evo::CarAudio::pathQuery, evo::CarAudio::onAudio, &app.carAudio,
-                                 evo::CarAudio::takenQuery);
+                                 evo::CarAudio::takenQuery, app.carAudio.ackLeadMs());
         if (input == evo::INPUT_OFF) {
             app.carAudio.refuseStart("the iDrive controller's vMOST reader does not run (--input off)");
         }
