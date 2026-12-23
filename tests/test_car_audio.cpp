@@ -1503,12 +1503,17 @@ void checkCarAudio() {
     }
 }
 
-// CarPlay's source ours, in a car where CARPLAY does not run (without Wi-Fi among them).
+// CarPlay's source ours or answered, in a car where CARPLAY does not run or runs idle.
 bool g_sourceOurs;
+bool g_sourceAnswered;
 void* g_sourceUser;
 bool sourceOurs(void* user) {
     CHECK(user == g_sourceUser);
     return g_sourceOurs;
+}
+bool sourceAnswered(void* user) {
+    CHECK(user == g_sourceUser);
+    return g_sourceAnswered;
 }
 void checkOwnSource() {
     const std::string noCarPlay = fakeProc("btmbt"), carPlay = fakeProc("CARPLAY");
@@ -1542,6 +1547,33 @@ void checkOwnSource() {
         tick(car, port);
         CHECK(evo::CarAudio::musicOnRoute(&car));
         CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    // CARPLAY runs without serving the source (a unit with Wi-Fi, CarPlay not activated) and 24.70 has not answered
+    // yet: Bluetooth for that session, nothing sent; once 24.70 answers or the source is ours, the next session has it.
+    {
+        evo::CarAudio::setCarForTest(carPlay.c_str());
+        g_sourceOurs = false;
+        g_sourceAnswered = false;
+        evo::CarAudio car;
+        FakePort port(car);
+        car.setSourceReady(sourceOurs, &user);
+        car.setSourceAnswered(sourceAnswered, &user);
+        CHECK(car.start(onLoss, nullptr));
+        tick(car, port);
+        port.table({0x001});
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        CHECK(port.sent.size() == 1);
+        g_sourceAnswered = true;
+        CHECK(evo::CarAudio::pathQuery(&car));
+        g_sourceAnswered = false;
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        g_sourceOurs = true;
+        tick(car, port);
+        port.table({0x001});
+        CHECK(evo::CarAudio::pathQuery(&car));
         port.answerInPump();
         car.finish(port);
         car.stop();

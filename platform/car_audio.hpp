@@ -21,8 +21,9 @@
 //
 // Bluetooth stays the fallback: a session's discovery declares the media and guidance sinks only once the start check
 // passed (the car's libasound loads; the ConnectionMaster gave its table, CarPlay's routes not in use), when the last
-// table read does not show CarPlay's routes held, and when CARPLAY runs, or its source is ours (carplay_source.hpp), at
-// that moment: it answers the car for its AuxiliaryInput source behind both routes. A route refused or never answered,
+// table read does not show CarPlay's routes held, and when CARPLAY runs with its source 0x24/0x70 having answered, or
+// its source is ours (carplay_source.hpp), at that moment: it answers the car for its AuxiliaryInput source behind both
+// routes. A route refused or never answered,
 // an output that never opens, or the vMOST link lost refuses it for the next sessions; the session that runs goes on,
 // its sound dropped, and the phone is told it lost the sound so that it pauses (0x319 aside: its voice goes to 0x31A).
 // The reason is logged once per service run, and a reason that holds for one session only (CARPLAY not running,
@@ -100,6 +101,12 @@ public:
         sourceReady_ = q;
         sourceReadyUser_ = user;
     }
+    // Whether CarPlay's source 0x24/0x70 has answered (CarPlaySource::sourceAnswered): while CARPLAY runs without
+    // serving it, a session keeps Bluetooth until either it answers or the source is ours. Before the reader starts.
+    void setSourceAnswered(SourceReadyQuery q, void* user) {
+        sourceAnswered_ = q;
+        sourceAnsweredUser_ = user;
+    }
 
     // At the service's start, with the box ticked: the car's libasound loaded, and the outputs' threads started. False
     // otherwise, the reason kept for the session's question. A car without Wi-Fi too: BMW's CARPLAY does not run there
@@ -119,8 +126,9 @@ public:
 
     // ---- the session (session thread) ----
     // AASession's AudioPathQuery: true once the start check passed, nothing refused it since, the last table read
-    // shows CarPlay's routes free and CARPLAY runs or its source is ours. Says why when it answers no (not while the
-    // car's first answer is awaited): once for the service run, once for a reason of this session only.
+    // shows CarPlay's routes free and either CARPLAY runs with its source having answered or its source is ours. Says
+    // why when it answers no (not while the car's first answer is awaited): once for the service run, once for a
+    // reason of this session only.
     static bool pathQuery(void* self);
     // AASession's AudioCallback.
     static void onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, const uint8_t* pcm, size_t len,
@@ -187,6 +195,8 @@ private:
     void* lossUser_;
     SourceReadyQuery sourceReady_;
     void* sourceReadyUser_;
+    SourceReadyQuery sourceAnswered_;
+    void* sourceAnsweredUser_;
     bool started_;
     uint32_t startMs_;
     const char* startRefusal_;

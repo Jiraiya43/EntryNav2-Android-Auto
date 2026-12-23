@@ -60,6 +60,7 @@ CarPlaySource::CarPlaySource()
       ownSource_(false),
       closing_(false),
       ownRegistered_(false),
+      blockAnswered_(false),
       readAtMs_(0),
       nowMs_(0),
       deviceLogged_(false),
@@ -128,6 +129,7 @@ void CarPlaySource::onMessage(const VmostMsgView& m) {
     }
     if (m.op > 0x8) {
         answered_ = true;  // a report: someone serves the source
+        blockAnswered_.store(true);
     }
     if (m.fkt == carplay::kDeviceInfoFkt) {
         logDevice(m);

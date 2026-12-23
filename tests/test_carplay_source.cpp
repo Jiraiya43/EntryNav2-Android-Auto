@@ -485,7 +485,8 @@ void whoseSource() {
             s.tick(20000, port);
             s.tick(30000, port);
             s.tick(59999, port);
-            CHECK(port.blocks.empty() && !evo::CarPlaySource::ownSourceRegistered(&s));
+            CHECK(port.blocks.empty() && !evo::CarPlaySource::ownSourceRegistered(&s) &&
+                  !evo::CarPlaySource::sourceAnswered(&s));
             s.tick(60000, port);
             s.tick(61000, port);
             s.finish(port);
@@ -523,7 +524,8 @@ void whoseSource() {
                 s.tick(at, port);
             }
         });
-        CHECK(port.blocks.empty() == (op != 0x6) && evo::CarPlaySource::ownSourceRegistered(&s) == (op == 0x6));
+        CHECK(port.blocks.empty() == (op != 0x6) && evo::CarPlaySource::ownSourceRegistered(&s) == (op == 0x6) &&
+              evo::CarPlaySource::sourceAnswered(&s) == (op != 0x6));
     }
     // The copy refused, so nothing read: silence says nothing.
     {

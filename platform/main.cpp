@@ -528,6 +528,7 @@ int main(int argc, char** argv) {
         if (phoneAudio && app.carAudio.start(evo::ServiceApp::audioLoss, &app)) {
             // Where nobody serves CarPlay's source, behind the sound's routes, it is served here.
             app.carAudio.setSourceReady(evo::CarPlaySource::ownSourceRegistered, &app.carPlaySource);
+            app.carAudio.setSourceAnswered(evo::CarPlaySource::sourceAnswered, &app.carPlaySource);
             knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
             knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays
             // What CARPLAY tells iDrive while the music is on its route: which way iDrive skips, and its answers.

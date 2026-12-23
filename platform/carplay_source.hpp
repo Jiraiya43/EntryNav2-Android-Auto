@@ -101,6 +101,10 @@ public:
     static bool ownSourceRegistered(void* self) {
         return self && static_cast<const CarPlaySource*>(self)->ownRegistered_.load();
     }
+    // Someone else answered on 0x24/0x70 in this run (CarAudio::setSourceAnswered); any thread.
+    static bool sourceAnswered(void* self) {
+        return self && static_cast<const CarPlaySource*>(self)->blockAnswered_.load();
+    }
 
     CarPlaySource();
     ~CarPlaySource();
@@ -182,6 +186,7 @@ private:
     bool ownSource_;  // registered as ours, with the copy of the stream manager's messages
     bool closing_;    // the channels go back: none taken any more
     std::atomic<bool> ownRegistered_;  // ownSource_, for the other threads
+    std::atomic<bool> blockAnswered_;  // answered_, for the other threads
     uint32_t readAtMs_, nowMs_;
     AuxChannel aux_[9];
     std::vector<PendingOut> pendingOut_;

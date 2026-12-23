@@ -78,6 +78,8 @@ CarAudio::CarAudio()
       lossUser_(nullptr),
       sourceReady_(nullptr),
       sourceReadyUser_(nullptr),
+      sourceAnswered_(nullptr),
+      sourceAnsweredUser_(nullptr),
       started_(false),
       startMs_(0),
       startRefusal_(nullptr),
@@ -201,8 +203,10 @@ bool CarAudio::pathQuery(void* self) {
         } else if (!a->routes_.begun() && now - a->startMs_ >= audio::kCheckMs) {
             sessionWhy = "the controller reader's vMOST connection has not started";  // the next session looks again
         } else if (check == audio::AudioRoutes::kUsable) {
-            if (!carPlay && !a->routes_.sourceIsOurs()) {
-                sessionWhy = "BMW's CarPlay program is not running";  // the next session looks again
+            const bool answered = !a->sourceAnswered_ || a->sourceAnswered_(a->sourceAnsweredUser_);
+            if (!a->routes_.sourceIsOurs() && (!carPlay || !answered)) {
+                sessionWhy = carPlay ? "CarPlay's source has not answered yet"
+                                     : "BMW's CarPlay program is not running";  // the next session looks again
             } else {
                 ok = a->routes_.sessionAsks(now, sessionWhy);
             }

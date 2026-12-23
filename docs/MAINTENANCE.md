@@ -192,12 +192,13 @@ through Android Auto itself is not refused for that.
 
 Bluetooth stays the fallback. The phone is offered its sound over Android Auto only when the car's sound library loads,
 the controller reader runs, the ConnectionMaster has given its table at the start of the service without CarPlay's
-routes in use (an iPhone on CarPlay), the last table read shows them still free, and BMW's `CARPLAY` program runs when
-the session starts, or its audio source is served by the service (below); otherwise the session is described as
-without the box. One line of the service log says why, once per start of the service:
-`[CarAudio] sound through Android Auto refused: <reason>; media and guidance over Bluetooth`. A reason that holds for
-one session only (`CARPLAY` not running yet, CarPlay's routes held, the controller reader not started 5 s after the
-service) is said once too, in the same line, without taking the place of the first. For each session, the `[SDR]` line says `dropped channel 9 (media over Bluetooth)` or
+routes in use (an iPhone on CarPlay), the last table read shows them still free, and BMW's `CARPLAY` program runs with
+its source `24.70` having answered when the session starts, or its audio source is served by the service (below);
+otherwise the session is described as without the box. One line of the service log says why, once per start of the
+service: `[CarAudio] sound through Android Auto refused: <reason>; media and guidance over Bluetooth`. A reason that
+holds for one session only (`CARPLAY` not running yet, `24.70` not having answered yet, CarPlay's routes held, the
+controller reader not started 5 s after the service) is said once too, in the same line, without taking the place of the
+first. For each session, the `[SDR]` line says `dropped channel 9 (media over Bluetooth)` or
 `kept channel 9 (media over Android Auto)`.
 
 In a car without CarPlay, nobody serves the source behind `0x315` (AuxiliaryInput `24.70`), and the car refuses the
