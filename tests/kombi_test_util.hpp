@@ -146,6 +146,28 @@ inline Bytes position(int64_t metres, const std::string& text, int unit) {
     return o;
 }
 
+inline void appendU32(Bytes& b, uint32_t v) {
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        b.push_back(static_cast<uint8_t>(v >> shift));
+    }
+}
+
+// The body of a cluster's answer to ric_create: the handle and `configurations` entries of 10 bytes each.
+inline Bytes instanceBody(uint32_t handle, int configurations) {
+    Bytes b;
+    appendU32(b, handle);
+    appendU32(b, static_cast<uint32_t>(configurations) * 18);
+    for (int i = 0; i < configurations; ++i) {
+        appendU32(b, 10);
+        appendU32(b, 1);
+        b.push_back(1);
+        b.push_back(static_cast<uint8_t>(0x20 + i));
+        appendU32(b, 200);
+        appendU32(b, 4001);
+    }
+    return b;
+}
+
 inline void put(evo::kombi::NavInbox& in, uint16_t id, const Bytes& body) {
     in.keep(id, body.empty() ? reinterpret_cast<const uint8_t*>("") : &body[0], body.size());
 }

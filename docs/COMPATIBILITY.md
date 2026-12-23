@@ -41,7 +41,7 @@ reports: they say what the owners saw, with the version they had then.
 | F34 325d GT, 2014 (unit fitted afterwards) | `202207190806` | not recorded | not given | 0.13.0-rc.13 | works with a Galaxy Note 20 Ultra; pressing the controller on Android Auto's notification icon also sends the music back a track ([#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298)) |
 | F36 430i, 2018 | `202207190806` | 1280x480 (8.8-inch touchscreen fitted afterwards) | wireless (unit replaced by a version with Wi-Fi) | 0.13.0-rc.17 | works with a Galaxy S22 Ultra, factory navigation, Bluetooth pairing kept; steering wheel voice button left to iDrive ([#307](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/307)) |
 | F40 118i, 2019 | `202207190806` | not recorded | USB, wireless | 0.12.1-rc.4 | works over the cable; very slow wireless with a Galaxy S25 Ultra ([#71](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/71)) |
-| F40 116i, 2021 | `202111011321` | 1280x480 | wireless, USB | 0.13.0-rc.23 | works, without factory navigation; no arrows on the two-dial cluster: it is on the Ethernet and announces its guidance service on port 32502, but refuses the first call of a route (code `0x21`), being studied ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) |
+| F40 116i, 2021 | `202111011321` | 1280x480 | wireless, USB | 0.13.0-rc.23 | works, without factory navigation; no arrows on the two-dial cluster: it is on the Ethernet and announces its guidance service on port 32502, but refuses the first call of a route (code `0x21`): it has no guidance instance without BMW navigation; the versions after 1.2.0-rc.5 create one, not tried in the car yet ([below](#arrows-on-an-ethernet-cluster-without-bmw-navigation), [#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) |
 | F44 | `202402191339` | not recorded | not given | 0.13.0-rc.19 | works, menu in Polish tried ([#176](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/176)); arrows on the two-dial cluster, with factory navigation, since 0.13.0-rc.19, which uses the port the cluster announces (32502 on this car) ([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)) |
 | F45 218i, 2017 | `201907031456` | 1280x480 | USB | 0.12.0 | works; no guidance on the cluster or the head-up display: on the F series, the cluster is not on the Ethernet ([#69](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/69), [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
 | F45 225xe | `202402191339` | 1280x480 | wireless, USB | 1.0.0 | works; wireless slow after a few minutes on the 0.13.0 candidates, smooth over the cable; touch swipes fixed in 0.13.0-rc.15; wireless drops gone once *Apps* was unticked for the phone in iDrive's list of mobile devices ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30)); 0.13.0-rc.10: `HUD_Terminal` cluster found, none of the six 6WA sizes answered, no arrows on the cluster yet ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) |
@@ -217,6 +217,34 @@ the closed graph (1.2.0-rc.2, in the car). It also refused the lane model (metho
 a malformed message) of the first maneuver with lanes, which turned the arrows off for the session. In the versions
 after 1.2.0-rc.4, a graph refused at its lane model costs the lanes only: it goes again without them, and none is
 sent until the next session. Tested on PC only.
+
+## Arrows on an Ethernet cluster without BMW navigation
+
+The cluster draws a route for a guidance instance. BMW's navigation creates it when the cluster's service appears, and
+the cluster answers with the instance's handle, `0xC8` on every car seen, which the service's requests carry. Without
+that navigation nobody creates one: the cluster of an F40 refuses every request with the code `0x21`, invalid handle
+([#305](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/305)).
+
+In the versions after 1.2.0-rc.5, when the first request of a route is refused with that code, the service asks the
+cluster for an instance (`ric_create`, method `0x0001`, with the names and the version BMW's navigation gives) and
+sends the route again with the handle it gets. **Tested on PC only**: nobody has captured that request, its bytes are
+deduced from the interface's description, from BMW's navigation and from the texts of the captured route. If they are
+wrong, the cluster should refuse the request, and the arrows stay off as before.
+
+- Only on a car whose coding says it has no BMW navigation (`app.log`: `navigation coding: variant 0, no BMW factory
+  navigation`). With the navigation, or when the coding was not read, nothing is created: the navigation may only be
+  late, and a second instance could cost BMW's own guidance.
+- Never once the cluster took `0xC8`: such a car sees no change, byte for byte.
+- One request per connection, three at most until the service stops. Refused or unanswered: the arrows are off until
+  the next Android Auto session.
+- The instance is not removed when the service stops, as BMW's navigation leaves its own. Its handle is kept
+  (`kombi-nav.shown`, [maintenance](MAINTENANCE.md#settings)) and used again at the next start; when the cluster
+  restarted meanwhile, it refuses it and another one is asked for.
+- The cluster's answer also lists what the instance may hold, per kind of element. The service only counts these
+  entries: were its own numbers outside them, the cluster would refuse the route, and the log would say at which
+  request.
+
+The lines to send are in the [maintenance guide](MAINTENANCE.md#a-guidance-instance-on-the-cluster).
 
 ## Arrows on the F-series cluster
 

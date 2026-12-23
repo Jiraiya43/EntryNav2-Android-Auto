@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Tests platform/kombi_client.cpp against a fake KOMBI on 127.0.0.1: sessions, reconnection, cookies, cancels.
+// Tests platform/kombi_client.cpp against a fake KOMBI on 127.0.0.1: sessions, reconnection, cookies, cancels, and the
+// guidance instance asked for.
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -73,6 +74,138 @@ void refusedNotRetried() {
     std::vector<Request> create(1);
     create[0].method = 0x0001;
     CHECK(link.send(create, &why) == kRefused && k.count() == 2);
+}
+
+// Hexadecimal digits, spaces between them allowed.
+Bytes fromHex(const char* text) {
+    Bytes out;
+    int high = -1;
+    for (; *text; ++text) {
+        if (*text == ' ') {
+            continue;
+        }
+        const int digit = *text <= '9' ? *text - '0' : *text - 'A' + 10;
+        if (high >= 0) {
+            out.push_back(static_cast<uint8_t>(high << 4 | digit));
+        }
+        high = high < 0 ? digit : -1;
+    }
+    return out;
+}
+
+// The create request, byte by byte, written by hand from the interface's description (never captured).
+void createBytes() {
+    const Bytes expected = fromHex(
+        "B0060001 00000084 7E010005 01010000"  // service, method, length 8 + 124; our client, session 5, REQUEST, E_OK
+        "00000022 FEFF"                        // 34 bytes: the mark, 15 characters, the terminator
+        "0042004D0057 002E 00490043 002E 00470075006900640061006E00630065 0000"                  // BMW.IC.Guidance
+        "0000002A FEFF"                                                                          // 42: 19 characters
+        "00490043 0020 00470075006900640061006E00630065 0020 0043006F006E00740072006F006C 0000"  // IC Guidance Control
+        "00000018 FEFF"                                                                          // 24: 10 characters
+        "00450042 0020 004E006100760043006F00720065 0000"                                        // EB NavCore
+        "00000003 00000003 00000001");                                                           // version 3, 3, 1
+    CHECK(encodeRequest(kCreateMethod, createBody(), 5) == expected);
+    // The same strings in the captured graph: a road name's length, mark and terminator.
+    const std::vector<Request> captured = someRequests(97);
+    bool found = false;
+    for (size_t i = 0; i < captured.size(); ++i) {
+        const Bytes& b = captured[i].body;
+        for (size_t k = 4; captured[i].method == 0x0003 && k + 1 < b.size(); ++k) {
+            if (b[k] == 0xFE && b[k + 1] == 0xFF) {
+                const size_t length = readBE32(&b[k - 4]);
+                CHECK(k + length <= b.size() && b[k + length - 2] == 0 && b[k + length - 1] == 0);
+                found = true;
+                break;
+            }
+        }
+    }
+    CHECK(found);
+}
+
+void instanceRead() {
+    Instance made = Instance();
+    Bytes body = kombitest::instanceBody(0x12C, 3);
+    CHECK(readInstance(&body[0], body.size(), made) && made.handle == 0x12C && made.configurations == 3);
+    CHECK(readInstance(&body[0], 4, made) && made.configurations == -1);  // the handle alone
+    CHECK(readInstance(&body[0], body.size() - 1, made) && made.handle == 0x12C && made.configurations == -1);
+    body[8] = 0xFF;  // an entry far longer than the answer
+    CHECK(readInstance(&body[0], body.size(), made) && made.configurations == -1);
+    CHECK(!readInstance(&body[0], 3, made));
+    body = kombitest::instanceBody(0, 1);
+    CHECK(!readInstance(&body[0], body.size(), made));
+    body = kombitest::instanceBody(0xC8, 0);
+    CHECK(readInstance(&body[0], body.size(), made) && made.handle == 0xC8 && made.configurations == 0);
+}
+
+// Refused for want of an instance, then one asked for: one request, on the same connection.
+void createsAnInstance() {
+    FakeKombi k;
+    k.loseInstance();
+    k.answerCreate(0, kombitest::instanceBody(0x12C, 2));
+    ClusterLink link("127.0.0.1", k.port());
+    uint32_t handle = 0;
+    std::string said;
+    CHECK(!link.createInstance(&handle, &said) && k.count() == 0);  // no connection: nothing was refused on it
+    CHECK(link.send(someRequests(2)) == kRefused && link.handleRefused() && k.count() == 1);
+    CHECK(link.createInstance(&handle, &said) && handle == 0x12C);
+    CHECK(said ==
+          "instance created: handle 0x12C, 2 configuration(s), answer of 44 byte(s): "
+          "0000012c000000240000000a000000010120000000c800000fa1"
+          "0000000a000000010121000000c800000fa1");
+    const std::vector<Seen> s = k.seen();
+    CHECK(s.size() == 2 && s[1].method == 0x0001 && s[1].connection == 1 && s[1].session == 2 &&
+          s[1].body == createBody());
+    // One per connection, whatever came of it.
+    CHECK(link.send(someRequests(1)) == kRefused && !link.createInstance(&handle, &said) && k.count() == 3);
+    // Three in all.
+    for (int i = 0; i < 4; ++i) {
+        link.disconnect();
+        CHECK(link.send(someRequests(1)) == kRefused);
+        CHECK(link.createInstance(&handle, &said) == (i < 2));
+    }
+    CHECK(k.count() == 3 + 4 + 2);
+    // Another refusal, or none, is not for want of an instance.
+    FakeKombi other;
+    ClusterLink there("127.0.0.1", other.port());
+    other.refuse(1, 0x26);
+    CHECK(there.send(someRequests(1)) == kRefused && !there.handleRefused());
+    other.refuse(2, 0x21);
+    CHECK(there.send(someRequests(1)) == kRefused && there.handleRefused());
+    CHECK(there.send(someRequests(1)) == kSent && !there.handleRefused());
+}
+
+// A create that gives no handle: refused, no answer in time, an answer cut short or with a length out of bounds.
+void createFails() {
+    const Bytes good = kombitest::instanceBody(0x12C, 1);
+    const Bytes cut(good.begin(), good.begin() + 3);
+    struct {
+        uint8_t code;
+        Bytes body;
+        uint32_t length;
+        const char* said;
+        bool stays;  // the connection is still good
+    } const cases[] = {
+        {0x22, Bytes(), 0,
+         "instance refused: method 0x0001: reply type 0x81 return code 0x22 (not a matching E_OK), answer of 0 byte(s)",
+         true},
+        {0, cut, 0, "instance created without a handle, answer of 3 byte(s): 000001", true},
+        {0, good, 400, "instance not created: no reply (", false},
+        {0, good, 0x7FFFFFFF, "instance not created: invalid SOME/IP length", false},
+        {0, good, 4, "instance not created: invalid SOME/IP length", false},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        FakeKombi k;
+        k.loseInstance();
+        k.answerCreate(cases[i].code, cases[i].body, cases[i].length);
+        ClusterLink link("127.0.0.1", k.port(), 300);
+        uint32_t handle = 77;
+        std::string said;
+        CHECK(link.send(someRequests(1)) == kRefused);
+        CHECK(!link.createInstance(&handle, &said) && handle == 77 && said.find(cases[i].said) == 0);
+        CHECK(k.count() == 2);
+        CHECK(link.send(someRequests(1)) == kRefused && link.handleRefused());
+        CHECK(k.seen()[2].connection == (cases[i].stays ? 1 : 2));
+    }
 }
 
 void cookies() {
@@ -162,9 +295,15 @@ int main() {
     sharedConnection();
     reconnectOnce();
     refusedNotRetried();
+    createBytes();
+    instanceRead();
+    createsAnInstance();
+    createFails();
     cookies();
     cancels();
     emergency();
-    puts("PASS kombi client: sessions, one reconnection, refusals, cookies, cancel and fallback, emergency cancel");
+    puts(
+        "PASS kombi client: sessions, one reconnection, refusals, the instance asked for once per connection and its "
+        "answers, cookies, cancel and fallback, emergency cancel");
     return 0;
 }

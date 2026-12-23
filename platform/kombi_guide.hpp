@@ -57,7 +57,8 @@ struct GuideSettings {
 class GuideOutput {
 public:
     virtual ~GuideOutput() {}
-    // why: a short reason when it fails; failedAt: the number of the request it failed at, from 1 (0: unknown).
+    // why: a short reason when it fails; failedAt: the number of the request it failed at, from 1 (0: unknown). Neither
+    // is null.
     virtual SendOutcome send(const std::vector<Request>& requests, std::string* why, size_t* failedAt) = 0;
     virtual bool cancel(std::string* why) = 0;  // the factory cancel; true: acknowledged
 };

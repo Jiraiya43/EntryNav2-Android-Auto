@@ -30,7 +30,9 @@ struct Request {
     Bytes body;
 };
 
-// The methods the arrows may send; never 0x0001 (create and dispose): the instance belongs to the factory navigation.
+// The methods a graph or a cancel may hold. Not ric_create (0x0001), which only ClusterLink::createInstance() sends,
+// nor ric_dispose (0x0007), never sent: BMW's instance is the navigation's, and the service's own is left for its next
+// run.
 bool isAllowedMethod(uint16_t method);
 
 // The request as sent: header (REQUEST, E_OK, our client id) then body.
@@ -50,6 +52,28 @@ Header decodeHeader(const uint8_t* header);
 bool isMagicCookie(const Header& h);
 // The cluster took the request: a RESPONSE to it with E_OK.
 bool acknowledges(const Header& reply, uint16_t method, uint16_t session);
+
+// The cluster knows no guidance instance of the request's handle (E_INVALID_HANDLE). An F40 without BMW's navigation
+// says it with an ERROR (0x81) message and no body.
+bool refusesHandle(const Header& reply, uint16_t method, uint16_t session);
+
+// The guidance instance. Every request carries the handle the cluster gives in its answer to ric_create, which BMW's
+// navigation sends once; without that navigation nobody does. Tested on PC only: no ric_create was ever captured, its
+// bytes are deduced from the interface's description and from the navigation's own calls.
+const uint16_t kCreateMethod = 0x0001;
+// Its body, what the navigation says of itself: the application's id, its name, its vendor, then the version 3, 3, 1.
+// A string is its length (u32, counting what follows), the byte-order mark, UTF-16BE characters and a 2-byte
+// terminator, as the road names of the captured graph; nothing is padded.
+Bytes createBody();
+
+// The answer's body: the handle, then a list of what the instance may hold per model type (a u32 length in bytes, then
+// entries of a u32 length, a u32 tag and that many bytes). Only the handle is used.
+struct Instance {
+    uint32_t handle;
+    int configurations;  // entries of the list; -1: its lengths don't add up
+};
+// False when there is no handle: fewer than four bytes, or 0.
+bool readInstance(const uint8_t* body, size_t size, Instance& out);
 
 // Big-endian fields.
 uint32_t readBE32(const uint8_t* p);

@@ -12,6 +12,7 @@
 
 #include "evo_log.hpp"
 #include "kombi_most.hpp"
+#include "nav_coding.hpp"
 #include "service_contract.hpp"
 
 namespace evo {
@@ -52,13 +53,25 @@ ArrowsConfig::ArrowsConfig()
       handle(0xC8),
       offFile(evo::contract::kKombiOff),
       markerFile(evo::contract::kKombiShown),
+      navigationFile(evo::contract::kNavigationFile),
       bmwStopCheckS(kBmwStopCheckS) {}
 
 SendOutcome Arrows::Output::send(const std::vector<Request>& requests, std::string* why, size_t* failedAt) {
-    return arrows_.link_.send(requests, why, failedAt);
+    Arrows& a = arrows_;
+    const SendOutcome outcome = a.link_.send(requests, why, failedAt);
+    a.nothingThere_ = a.newInstance_ = false;
+    if (outcome == kSent || *failedAt > 1) {
+        a.handleAccepted_ = true;
+    } else if (outcome == kRefused && a.link_.handleRefused()) {
+        a.instanceMissing(why);
+    }
+    return outcome;
 }
 
 bool Arrows::Output::cancel(std::string* why) {
+    if (arrows_.nothingThere_) {
+        return true;  // the cluster would refuse it, for a minute
+    }
     const double retryFor = quitting(&arrows_) ? 0.0 : kCancelRetryForS;
     return arrows_.link_.cancel(arrows_.graph_, retryFor, kCancelPauseS, &Arrows::quitting, &arrows_, why);
 }
@@ -82,6 +95,10 @@ Arrows::Arrows(const ArrowsConfig& config)
       retryAt_(0),
       linkFailures_(0),
       marked_(false),
+      ownInstance_(false),
+      handleAccepted_(false),
+      nothingThere_(false),
+      newInstance_(false),
       most_(nullptr),
       mostOwns_(false),
       offers_(nullptr),
@@ -262,22 +279,80 @@ void Arrows::onFatalSignal() {
 
 // The marker file and the fatal-signal flag follow whether an arrow may be up. They go only after an acknowledged
 // cancel, or with force (a yield: the factory graph owns the models), so the next start retries a cancel that failed.
+// The file stays when it holds an instance of ours.
 void Arrows::markArrow(bool up, bool force) {
     if (up == marked_) {
         return;
     }
     if (up) {
-        const int fd = open(config_.markerFile.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) {
-            close(fd);
-        }
+        writeMarker();
         g_arrowMayBeUp = 1;
         marked_ = true;
     } else if (force || guide_.lastCancelOk()) {
-        unlink(config_.markerFile.c_str());
+        if (!ownInstance_) {
+            unlink(config_.markerFile.c_str());
+        }
         g_arrowMayBeUp = 0;
         marked_ = false;
     }
+}
+
+void Arrows::writeMarker() const {
+    const int fd = open(config_.markerFile.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        return;
+    }
+    if (ownInstance_) {
+        dprintf(fd, "0x%X\n", graph_.handle());
+    }
+    close(fd);
+}
+
+// The instance an earlier run created, from the marker file; 0: none.
+uint32_t Arrows::markedInstance() const {
+    FILE* f = fopen(config_.markerFile.c_str(), "re");
+    if (!f) {
+        return 0;
+    }
+    unsigned handle = 0;
+    if (fscanf(f, "%10x", &handle) != 1) {
+        handle = 0;
+    }
+    fclose(f);
+    return handle;
+}
+
+// Known not to have BMW's navigation, whose instance ours could otherwise take the place of.
+bool Arrows::withoutNavigation() const {
+    const int variant = codedNavigationVariant(config_.navigationFile);
+    return variant >= 0 && !aa::factoryNavigation(variant);
+}
+
+void Arrows::useOwnInstance(uint32_t handle) {
+    ownInstance_ = true;
+    graph_.setHandle(handle);
+    link_.armEmergencyCancel(graph_);
+}
+
+// The cluster knows no instance of the graph's handle. Ours is gone with a restart of the cluster, or this car has no
+// BMW navigation to create one: the service does. why gets what came of it, for the line that says the send failed.
+void Arrows::instanceMissing(std::string* why) {
+    if (!ownInstance_ && handleAccepted_) {
+        return;  // BMW's, gone with a restart of the cluster: its navigation creates it again
+    }
+    if (!withoutNavigation()) {
+        *why += "; no instance created: the car's coding doesn't say it has no BMW navigation";
+        return;
+    }
+    nothingThere_ = true;
+    uint32_t handle = 0;
+    std::string said;
+    newInstance_ = link_.createInstance(&handle, &said);
+    if (newInstance_) {
+        useOwnInstance(handle);
+        writeMarker();
+    }
+    *why += "; " + said;
 }
 
 void* Arrows::workerMain(void* self) {
@@ -318,12 +393,16 @@ void Arrows::work() {
     // The guidance service's port before anything is sent, the cancel of a killed run's arrow included.
     const std::string portFrom = resolvePort();
     const GuideSettings& s = config_.guide;
+    const uint32_t ours = markedInstance();
+    if (ours && withoutNavigation()) {
+        useOwnInstance(ours);
+    }
     ELOG(kTag,
-         "cluster/HUD arrows %s; KOMBI %s:%u (%s) handle 0x%X, approach %g mi, bar %s, BMW-guidance yield %s, lanes "
+         "cluster/HUD arrows %s; KOMBI %s:%u (%s) handle 0x%X%s, approach %g mi, bar %s, BMW-guidance yield %s, lanes "
          "%s, in-place %d",
          settingOn() ? "ON" : "off (kombi-off)", config_.clusterAddress.c_str(), static_cast<unsigned>(port_),
-         portFrom.c_str(), config_.handle, s.approachMiles, s.hideBar ? "hidden" : "factory", probe_ ? "on" : "off",
-         s.lanes ? "on" : "off", s.inPlace);
+         portFrom.c_str(), graph_.handle(), ownInstance_ ? " (created by an earlier run)" : "", s.approachMiles,
+         s.hideBar ? "hidden" : "factory", probe_ ? "on" : "off", s.lanes ? "on" : "off", s.inPlace);
     // An arrow left up by a killed service (SIGKILL after Force Stop, or the head unit alone losing power): one cancel.
     if (access(config_.markerFile.c_str(), F_OK) == 0) {
         std::string why;
@@ -331,7 +410,10 @@ void Arrows::work() {
         ELOG(kTag, "arrow possibly left by the previous run: cancel %s%s%s", ok ? "OK" : "FAILED", ok ? "" : ": ",
              ok ? "" : why.c_str());
         if (ok) {
-            unlink(config_.markerFile.c_str());
+            handleAccepted_ = true;
+            if (!ownInstance_) {
+                unlink(config_.markerFile.c_str());
+            }
         } else {
             g_arrowMayBeUp = 1;  // the file stays: the crash handler and the next start try again
         }
@@ -435,16 +517,18 @@ void Arrows::tick(double now) {
     }
     if (guide_.stopped() == Guide::kStoppedRefused) {
         // At the lane row: the same graph without it, sent at the next tick. Past the next maneuver's part, which the
-        // cluster took: that part alone, likewise. Any other refusal, the part's own included, turns the arrows off.
+        // cluster took: that part alone, likewise. For want of an instance, now created: the whole graph on it. Any
+        // other refusal, the part's own included, turns the arrows off.
         const bool lanes = guide_.refusedLaneRow();
         const bool part = !lanes && guide_.refusedPastNextManeuver();
         ELOG(kTag, "the KOMBI rejected a frame: %s",
-             lanes  ? "no lanes until the next Android Auto session"
-             : part ? "the next maneuver's graph alone until the next Android Auto session"
-                    : "arrows off until the next Android Auto session (another instance handle on this car?)");
+             newInstance_ ? "the whole graph again on the instance just created"
+             : lanes      ? "no lanes until the next Android Auto session"
+             : part       ? "the next maneuver's graph alone until the next Android Auto session"
+                          : "arrows off until the next Android Auto session (another instance handle on this car?)");
         if (part) {
             guide_.useExtent(RouteGraph::kNextManeuver);
-        } else if (!lanes) {
+        } else if (!lanes && !newInstance_) {
             offUntilNextSession_ = true;
         }
         guide_.resumeAfterStop();

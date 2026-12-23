@@ -64,21 +64,6 @@ uint16_t get16(const uint8_t* p) {
     return static_cast<uint16_t>((p[0] << 8) | p[1]);
 }
 
-// The navigation variant the iDrive app wrote (nav_coding.hpp); -1 without the file or with another line in it.
-int codedNavigationVariant(const std::string& path) {
-    FILE* f = fopen(path.c_str(), "re");
-    if (!f) {
-        return -1;
-    }
-    char line[8] = {0};
-    int variant = -1;
-    if (!fgets(line, sizeof(line), f) || !aa::parseNavigationVariant(line, variant)) {
-        variant = -1;
-    }
-    fclose(f);
-    return variant;
-}
-
 HudCall fieldCall(uint16_t fkt, uint16_t field) {
     HudCall c;
     c.fkt = fkt;
@@ -288,6 +273,21 @@ double clampTo(double v, double hi) {
 }
 
 }  // namespace
+
+// The navigation variant the iDrive app wrote (nav_coding.hpp); -1 without the file or with another line in it.
+int codedNavigationVariant(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "re");
+    if (!f) {
+        return -1;
+    }
+    char line[8] = {0};
+    int variant = -1;
+    if (!fgets(line, sizeof(line), f) || !aa::parseNavigationVariant(line, variant)) {
+        variant = -1;
+    }
+    fclose(f);
+    return variant;
+}
 
 bool layoutFits(const FieldSize sizes[kHudFields], std::string* why) {
     const FieldSize &frame = sizes[0], &street = sizes[1], &distance = sizes[2], &unit = sizes[3];

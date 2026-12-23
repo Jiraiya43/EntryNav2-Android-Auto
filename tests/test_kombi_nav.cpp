@@ -64,27 +64,42 @@ bool exists(const std::string& path) {
     return access(path.c_str(), F_OK) == 0;
 }
 
-void touch(const std::string& path) {
+void write(const std::string& path, const char* text) {
     FILE* f = fopen(path.c_str(), "w");
-    CHECK(f);
+    CHECK(f && fputs(text, f) >= 0);
     fclose(f);
+}
+
+void touch(const std::string& path) {
+    write(path, "");
+}
+
+std::string contents(const std::string& path) {
+    char text[32] = "";
+    FILE* f = fopen(path.c_str(), "r");
+    CHECK(f);
+    const size_t n = fread(text, 1, sizeof(text), f);
+    fclose(f);
+    return std::string(text, n);
 }
 
 // A temporary folder for the setting and marker files, and the arrows' settings for the fake KOMBI.
 struct Place {
     char dir[64];
-    std::string off, marker, mostMarker, mostLayout;
+    std::string off, marker, navigation, mostMarker, mostLayout;
     Place() {
         snprintf(dir, sizeof(dir), "/tmp/kombi-navXXXXXX");
         CHECK(mkdtemp(dir));
         off = std::string(dir) + "/kombi-off";
         marker = std::string(dir) + "/kombi-nav.shown";
+        navigation = std::string(dir) + "/navigation";
         mostMarker = std::string(dir) + "/kombi-most.shown";
         mostLayout = std::string(dir) + "/kombi-most-layout";
     }
     ~Place() {
         unlink(off.c_str());
         unlink(marker.c_str());
+        unlink(navigation.c_str());
         unlink(mostMarker.c_str());
         unlink(mostLayout.c_str());
         unlink((mostLayout + ".new").c_str());
@@ -96,6 +111,7 @@ struct Place {
         c.clusterPort = port;
         c.offFile = off;
         c.markerFile = marker;
+        c.navigationFile = navigation;
         c.guide.approachMiles = 0;
         return c;
     }
@@ -497,6 +513,225 @@ void noLanesAfterARefusedLaneModel() {
     CHECK(occurrences(text, "arrows off until the next Android Auto session") == 0);
 }
 
+// Requests `from` to `to` (excluded) carry this handle, and none asks for an instance.
+bool allWithHandle(const std::vector<kombitest::Seen>& seen, size_t from, size_t to, uint32_t handle) {
+    for (size_t i = from; i < to; ++i) {
+        if (seen[i].method == 0x0001 || seen[i].body.size() < 4 || readBE32(&seen[i].body[0]) != handle) {
+            return false;
+        }
+    }
+    return true;
+}
+
+size_t creates(FakeKombi& k) {
+    const std::vector<kombitest::Seen> seen = k.seen();
+    size_t n = 0;
+    for (size_t i = 0; i < seen.size(); ++i) {
+        n += seen[i].method == 0x0001;
+    }
+    return n;
+}
+
+const char* const kArrowsOff = "the KOMBI rejected a frame: arrows off until the next Android Auto session";
+
+// #305, an F40 without BMW's navigation: the first request refused with 0x21, one instance asked for, then the whole
+// graph, the updates and the cancel with its handle, in the next sessions too. The next run goes on with that instance.
+void instanceCreated() {
+    FakeKombi k;
+    Place p;
+    k.loseInstance();
+    k.answerCreate(0, kombitest::instanceBody(0x12C, 2));
+    write(p.navigation, "0\n");
+    size_t n = 2 + 97;
+    {
+        Arrows arrows(p.config(k.port()));
+        LogCapture log;
+        arrows.start();
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        CHECK(k.waitFor(n));
+        usleep(600000);
+        CHECK(k.count() == n && contents(p.marker) == "0x12C\n");
+        tell(arrows, Step(7, "TEST ST"), 700, "0.4", kUnitMilesTenths);
+        CHECK(k.waitFor(n + 1));
+        arrows.onSessionEnded();
+        CHECK(k.waitFor(n + 1 + 6));
+        usleep(400000);
+        CHECK(contents(p.marker) == "0x12C\n");  // no arrow, but the instance is there
+        tell(arrows, Step(8, "MAIN ST"), 300, "0.2", kUnitMilesTenths);
+        n += 1 + 6 + 97;
+        CHECK(k.waitFor(n));
+        arrows.stop();
+        n += 6;
+        CHECK(k.count() == n && contents(p.marker) == "0x12C\n");
+        const std::vector<kombitest::Seen> seen = k.seen();
+        CHECK(allWithHandle(seen, 0, 1, 0xC8) && seen[1].method == 0x0001 && allWithHandle(seen, 2, n, 0x12C));
+        // The same graph as with BMW's instance, its handle aside.
+        std::vector<Request> graph;
+        const RouteGraph same(0x12C);
+        CHECK(same.routeStart(ClusterManeuver(kLeft, "TEST ST", "0.5", kClusterMiles), graph) && graph.size() == 97);
+        for (size_t i = 0; i < graph.size(); ++i) {
+            CHECK(seen[2 + i].method == graph[i].method && seen[2 + i].body == graph[i].body);
+        }
+        const std::string text = log.stop();
+        CHECK(text.find("(configured) handle 0xC8, approach") != std::string::npos);
+        CHECK(occurrences(text,
+                          "graph: 97 request(s) FAILED at request 1: method 0x0009: reply type 0x81 return code 0x21 "
+                          "(not a matching E_OK); instance created: handle 0x12C, 2 configuration(s), answer of 44 "
+                          "byte(s): 0000012c00000024") == 1);
+        CHECK(occurrences(text, "the whole graph again on the instance just created") == 1);
+        CHECK(occurrences(text, "graph: 97 request(s) sent") == 2 && occurrences(text, kArrowsOff) == 0);
+    }
+    {
+        Arrows arrows(p.config(k.port()));
+        LogCapture log;
+        arrows.start();
+        CHECK(k.waitFor(n + 6));  // as after a killed run
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        CHECK(k.waitFor(n + 6 + 97));
+        arrows.stop();
+        CHECK(k.count() == n + 6 + 97 + 6 && allWithHandle(k.seen(), n, n + 6 + 97 + 6, 0x12C));
+        n = k.count();
+        const std::string text = log.stop();
+        CHECK(text.find("handle 0x12C (created by an earlier run), approach") != std::string::npos);
+    }
+    // The navigation coded since then: the cluster's instance is BMW's, whatever the file says.
+    write(p.navigation, "4\n");
+    {
+        Arrows arrows(p.config(k.port()));
+        LogCapture log;
+        arrows.start();
+        CHECK(k.waitFor(n + 2) && log.waitFor("arrow possibly left by the previous run: cancel FAILED"));
+        arrows.stop();
+        CHECK(allWithHandle(k.seen(), n, k.count(), 0xC8));
+        log.stop();
+    }
+}
+
+// An instance refused, or not answered: off until the next session, with no cancel for an instance that isn't there.
+// The next session asks again on another connection only, three times in all.
+void instanceNotCreated() {
+    {
+        FakeKombi k;
+        Place p;
+        k.loseInstance();
+        k.answerCreate(0x22, Bytes());
+        write(p.navigation, "0\n");
+        Arrows arrows(p.config(k.port()));
+        LogCapture log;
+        arrows.start();
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        CHECK(k.waitFor(2));
+        usleep(800000);
+        CHECK(k.count() == 2 && creates(k) == 1);
+        arrows.onSessionEnded();
+        usleep(400000);
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        CHECK(k.waitFor(3));
+        usleep(400000);
+        CHECK(k.count() == 3 && creates(k) == 1);  // the same connection
+        arrows.stop();
+        CHECK(k.count() == 3 && !exists(p.marker));
+        const std::string text = log.stop();
+        CHECK(occurrences(text,
+                          "; instance refused: method 0x0001: reply type 0x81 return code 0x22 (not a matching E_OK), "
+                          "answer of 0 byte(s)") == 1);
+        CHECK(occurrences(text, "; no other instance asked for") == 1 && occurrences(text, kArrowsOff) == 2);
+    }
+    {
+        FakeKombi k;
+        Place p;
+        k.loseInstance();
+        for (size_t n = 2; n <= 8; n += 2) {
+            k.hangUpAt(n);
+        }
+        write(p.navigation, "0\n");
+        Arrows arrows(p.config(k.port()));
+        arrows.start();
+        for (size_t session = 1; session <= 4; ++session) {
+            const size_t n = session < 4 ? 2 * session : 7;
+            tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+            CHECK(k.waitFor(n));
+            usleep(400000);
+            CHECK(k.count() == n && creates(k) == (session < 4 ? session : 3));
+            arrows.onSessionEnded();
+            usleep(400000);
+        }
+        arrows.stop();
+        CHECK(k.count() == 7);
+    }
+}
+
+// The cluster restarts under our instance: its next request finds none, one more is created, and the whole graph goes
+// to it, whether that request was a distance or a new maneuver in place.
+void instanceReplaced() {
+    for (int newManeuver = 0; newManeuver < 2; ++newManeuver) {
+        FakeKombi k;
+        Place p;
+        k.loseInstance();
+        k.answerCreate(0, kombitest::instanceBody(0x12C, 1));
+        write(p.navigation, "0\n");
+        Arrows arrows(p.config(k.port()));
+        arrows.start();
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        CHECK(k.waitFor(2 + 97));
+        usleep(700000);
+        k.loseInstance();
+        k.answerCreate(0, kombitest::instanceBody(0x12D, 1));
+        k.hangUpAll();
+        usleep(100000);
+        tell(arrows, newManeuver ? Step(8, "MAIN ST") : Step(7, "TEST ST"), 700, "0.4", kUnitMilesTenths);
+        const size_t base = 2 + 97;
+        CHECK(k.waitFor(base + 2 + 97));
+        usleep(400000);
+        CHECK(k.count() == base + 2 + 97 && creates(k) == 2 && contents(p.marker) == "0x12D\n");
+        const std::vector<kombitest::Seen> seen = k.seen();
+        CHECK(allWithHandle(seen, base, base + 1, 0x12C) && seen[base + 1].method == 0x0001);
+        CHECK(allWithHandle(seen, base + 2, base + 2 + 97, 0x12D));
+        arrows.stop();
+        CHECK(k.count() == base + 2 + 97 + 6 && allWithHandle(k.seen(), base + 2 + 97, k.count(), 0x12D));
+    }
+}
+
+// No instance is asked for: BMW's navigation coded, a coding that isn't known, another code at the first request, 0x21
+// at a later one, 0x21 once the cluster took the handle. As before, the arrow is cancelled and stays off.
+void noInstanceAskedFor() {
+    for (int kind = 0; kind < 5; ++kind) {
+        FakeKombi k;
+        Place p;
+        k.answerCreate(0, kombitest::instanceBody(0x12C, 1));
+        if (kind != 1) {
+            write(p.navigation, kind == 0 ? "4\n" : "0\n");
+        }
+        size_t refusedAt = 1;
+        if (kind < 2) {
+            k.loseInstance();
+        } else if (kind < 4) {
+            refusedAt = kind == 2 ? 1 : 2;
+            k.refuse(refusedAt, kind == 2 ? 0x26 : 0x21);
+        }
+        Arrows arrows(p.config(k.port()));
+        LogCapture log;
+        arrows.start();
+        tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+        if (kind == 4) {
+            CHECK(k.waitFor(97));
+            usleep(700000);
+            refusedAt = 98;
+            k.loseInstance();
+            tell(arrows, Step(7, "TEST ST"), 700, "0.4", kUnitMilesTenths);
+        }
+        // The cancel: whole where the handle is known, else its first request and its fallback's.
+        CHECK(k.waitFor(refusedAt + (kind == 2 || kind == 3 ? 6 : 2)));
+        usleep(400000);
+        arrows.stop();
+        CHECK(k.count() == refusedAt + (kind == 2 || kind == 3 ? 6 : 2));
+        CHECK(allWithHandle(k.seen(), 0, k.count(), 0xC8));
+        const std::string text = log.stop();
+        CHECK(occurrences(text, kArrowsOff) == 1);
+        CHECK(occurrences(text, "; no instance created: the car's coding doesn't say") == (kind < 2 ? 1u : 0u));
+    }
+}
+
 // The MOST cluster's side of the arrows: what reaches vmostd.
 class CountingPort : public evo::VmostPort {
 public:
@@ -720,6 +955,10 @@ int main() {
     offUntilNextSession();
     nextManeuverAfterALateRefusal();
     noLanesAfterARefusedLaneModel();
+    instanceCreated();
+    instanceNotCreated();
+    instanceReplaced();
+    noInstanceAskedFor();
     mostAloneWithEthernet();
     ethernetLeftToMost();
     announcedPort();
@@ -728,8 +967,9 @@ int main() {
     puts(
         "PASS kombi nav: whole route, menu setting, session end, exit, marker of a killed run, BMW navigation, "
         "its guidance stopped for the phone's (once, one more at most, never without it), refusal, the next maneuver's "
-        "part after a refusal past it, no lanes after a refused lane model, MOST "
-        "cluster left alone by an Ethernet KOMBI, Ethernet KOMBI left once the MOST fields answered, port announced by "
+        "part after a refusal past it, no lanes after a refused lane model, a guidance instance created without BMW's "
+        "navigation and only then, kept for the next run, replaced after a cluster restart, MOST cluster left alone by "
+        "an Ethernet KOMBI, Ethernet KOMBI left once the MOST fields answered, port announced by "
         "the cluster, followed, configured without announcement");
     return 0;
 }

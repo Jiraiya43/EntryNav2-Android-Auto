@@ -13,6 +13,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `usb` | Present: Android Auto over a USB cable instead of wireless (the menu's *USB cable instead of wireless* box). Empty, or the name of the only socket to watch: see [USB](USB.md) |
 | `autostart` | Present: Android Auto starts with iDrive (the menu's *Start automatically* box) |
 | `kombi-off` | Present: nothing is sent to the cluster or the head-up display (Ethernet on the G series or MOST on the F series) |
+| `kombi-nav.shown` | Written by the service: an arrow may still be on the Ethernet cluster, which the next start clears. Not empty on a car without BMW navigation: the handle of the guidance instance the service created there, used again at the next start ([below](#a-guidance-instance-on-the-cluster)). Deleted, a new instance is asked for |
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's MOST address. A field layout an older version may have written there is still tried first; nothing is learned from a BMW route ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is written again once the cluster is found; damaged, it is ignored then written again |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `larger-text` | Present: Android Auto draws its text and icons larger, the density told to the phone being 160 instead of 140 (the menu's *Larger text and icons* box) |
@@ -110,6 +111,28 @@ To be checked in a car, with *Keep logs* ticked:
 5. A Google Maps guidance, then a BMW route started in iDrive: the `told to the phone unrequested` line within a few
    seconds; nothing stopped. Does Maps end its guidance and its voice prompts, or carry on?
 6. No BMW route during the whole drive: only `PROJECTED` answers, no stop line, the map key as before.
+
+## A guidance instance on the cluster
+
+**Tested on PC only.** On a car with an Ethernet cluster and without BMW navigation, the cluster has no guidance
+instance to draw the arrows on, and the service asks it for one ([compatibility](COMPATIBILITY.md#arrows-on-an-ethernet-cluster-without-bmw-navigation)).
+What came of it is at the end of the `[KombiNav] graph: … FAILED at request 1` line, after the refusal
+(`method 0x0009: reply type 0x81 return code 0x21`):
+
+| End of the line | Meaning |
+|---|---|
+| `; instance created: handle 0x…, … configuration(s), answer of … byte(s): 0000…` | Created. The answer's first 256 bytes follow in hexadecimal; nothing in them is personal. The next line says `the whole graph again on the instance just created`, then `graph: 97 request(s) sent` means the cluster took the whole route |
+| `; instance refused: method 0x0001: reply type 0x81 return code 0x…, …` | Refused, with the cluster's code: `0x22` for the names or the version, `0x09` for a message it cannot read |
+| `; instance not created: no reply (…)`, `connection closed by the KOMBI` | No usable answer |
+| `; instance created without a handle, answer of …` | An answer too short to hold a handle |
+| `; no other instance asked for` | One was already asked for on this connection, or three since the service started |
+| `; no instance created: the car's coding doesn't say it has no BMW navigation` | Nothing was asked: see `navigation coding:` in `app.log` |
+
+At the next start, the `cluster/HUD arrows ON; KOMBI … handle 0x…` line adds `(created by an earlier run)`.
+
+To be checked in a car without BMW navigation, with *Keep logs* ticked: a Google Maps guidance, the arrow and the
+distance on the cluster; Android Auto stopped then started from the menu, and a guidance again; the same after the car
+slept. Both logs are needed.
 
 ## The roundabout exit on the cluster
 

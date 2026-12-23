@@ -3,6 +3,8 @@
 // SOME/IP headers of the guidance service: the requests the arrows send, the answers they check.
 #include "kombi_someip.hpp"
 
+#include <string.h>
+
 namespace evo {
 namespace kombi {
 
@@ -11,7 +13,9 @@ const uint8_t kProtocolVersion = 1;
 const uint8_t kInterfaceVersion = 1;
 const uint8_t kTypeRequest = 0x00;
 const uint8_t kTypeResponse = 0x80;
+const uint8_t kTypeError = 0x81;
 const uint8_t kCodeOk = 0x00;
+const uint8_t kCodeInvalidHandle = 0x21;
 const uint16_t kCookieService = 0xFFFF;
 const uint16_t kCookieMethod = 0x8000;
 
@@ -22,6 +26,22 @@ uint16_t readBE16(const uint8_t* p) {
 void appendBE16(Bytes& b, uint16_t value) {
     b.push_back(static_cast<uint8_t>(value >> 8));
     b.push_back(static_cast<uint8_t>(value));
+}
+
+// An ASCII string as the service's strings travel.
+void appendString(Bytes& b, const char* ascii) {
+    const size_t chars = strlen(ascii);
+    appendBE32(b, static_cast<uint32_t>(2 + 2 * chars + 2));
+    appendBE16(b, 0xFEFF);
+    for (size_t i = 0; i < chars; ++i) {
+        appendBE16(b, static_cast<uint8_t>(ascii[i]));
+    }
+    appendBE16(b, 0);
+}
+
+bool answers(const Header& reply, uint16_t method, uint16_t session) {
+    return reply.service == kGuidanceService && reply.method == method && reply.client == kOurClient &&
+           reply.session == session;
 }
 }  // namespace
 
@@ -68,8 +88,44 @@ bool isMagicCookie(const Header& h) {
 }
 
 bool acknowledges(const Header& reply, uint16_t method, uint16_t session) {
-    return reply.service == kGuidanceService && reply.method == method && reply.client == kOurClient &&
-           reply.session == session && reply.type == kTypeResponse && reply.code == kCodeOk;
+    return answers(reply, method, session) && reply.type == kTypeResponse && reply.code == kCodeOk;
+}
+
+bool refusesHandle(const Header& reply, uint16_t method, uint16_t session) {
+    return answers(reply, method, session) && (reply.type == kTypeError || reply.type == kTypeResponse) &&
+           reply.code == kCodeInvalidHandle;
+}
+
+Bytes createBody() {
+    Bytes b;
+    appendString(b, "BMW.IC.Guidance");
+    appendString(b, "IC Guidance Control");
+    appendString(b, "EB NavCore");
+    appendBE32(b, 3);
+    appendBE32(b, 3);
+    appendBE32(b, 1);
+    return b;
+}
+
+bool readInstance(const uint8_t* body, size_t size, Instance& out) {
+    if (size < 4 || readBE32(body) == 0) {
+        return false;
+    }
+    out.handle = readBE32(body);
+    out.configurations = -1;
+    if (size < 8 || readBE32(body + 4) != size - 8) {
+        return true;
+    }
+    int entries = 0;
+    for (size_t at = 8; at < size; ++entries) {
+        const size_t left = size - at;
+        if (left < 8 || readBE32(body + at) > left - 8) {
+            return true;
+        }
+        at += 8 + readBE32(body + at);
+    }
+    out.configurations = entries;
+    return true;
 }
 
 uint32_t readBE32(const uint8_t* p) {

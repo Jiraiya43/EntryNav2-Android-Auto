@@ -81,6 +81,9 @@
 namespace evo {
 namespace kombi {
 
+// The car's navigation variant as the iDrive app wrote it (nav_coding.hpp); -1 when it isn't known.
+int codedNavigationVariant(const std::string& path);
+
 const uint8_t kHudFblock = 0x82, kHudInstance = 0x00;
 const uint8_t kRegistryFblock = 0x02, kRegistryInstance = 0x00;
 const uint16_t kRegistryAddress = 0x0100;  // the NetworkMaster

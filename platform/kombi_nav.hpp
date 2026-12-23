@@ -5,6 +5,14 @@
 // The phone's navigation messages (channel 10, from the session's nav-status callback) drive the guide
 // (kombi_guide.hpp), whose requests go from the head unit straight to the cluster (kombi_client.hpp), on the address,
 // service and instance handle seen on the car. A worker thread ticks every 0.25 s.
+//   - The instance is the one BMW's navigation creates on the cluster, handle 0xC8 on every car seen. Without that
+//     navigation nobody creates one, and the cluster refuses the first request with 0x21, invalid handle (an F40,
+//     #305): the service then creates one (ClusterLink::createInstance) and sends the whole graph again on it. Only
+//     when the car's coding says it has no BMW navigation: with one, or when the coding isn't known, the navigation may
+//     only be late, and an instance taken before it could cost the driver BMW's own guidance. Not after the cluster
+//     took 0xC8 in this run either. Our instance is never disposed of, as the navigation leaves its own: the marker
+//     file holds its handle, and the next run goes on with it instead of creating a second one. Refused in turn (the
+//     cluster restarted), it is replaced. Tested on PC only.
 //   - The port is the one the cluster announces for its guidance service (kombi_offer.hpp): waited for up to 10 s
 //     when the worker starts, then followed while it runs. Without an announcement, the configured port (30502, the
 //     G20's), as before.
@@ -23,7 +31,8 @@
 //     writing without a cancel, and come back when it ends.
 //   - Except over the phone's own guidance: when the phone starts guiding, the watch stops the BMW guidance (the stop
 //     given to start(), bmw_guidance_stop.hpp), as iDrive stops it for CarPlay.
-//   - The marker file says an arrow may be up; it survives a SIGKILL, and the next start sends the cancel again.
+//   - The marker file says an arrow may be up, or an instance of ours is on the cluster; it survives a SIGKILL, and the
+//     next start sends the cancel again.
 //   - The F-series cluster over MOST (kombi_most.hpp), once attached, is told when the Ethernet KOMBI took an arrow
 //     (it then stays alone) and whether the BMW navigation guides. Once its guidance fields answered, with nothing
 //     sent to the Ethernet KOMBI, the KOMBI is not tried again until the service exits: an F-series car has none,
@@ -52,9 +61,10 @@ struct ArrowsConfig {
     std::string clusterAddress;  // the KOMBI on the car's network
     uint16_t clusterPort;        // its route-guidance service when the cluster announces no port
     double offerWaitS;           // how long the worker waits for the announced port when it starts
-    uint32_t handle;             // the guidance instance, 0xC8 on every boot seen
+    uint32_t handle;             // the guidance instance of BMW's navigation, 0xC8 on every boot seen
     std::string offFile;         // present: the arrows are off
-    std::string markerFile;      // present: an arrow may be up
+    std::string markerFile;      // present: an arrow may be up; it holds the handle of our instance, if there is one
+    std::string navigationFile;  // the car's navigation variant
     double bmwStopCheckS;        // after a stop, how long the BMW navigation may still guide before the next one
     GuideSettings guide;
     ArrowsConfig();
@@ -122,6 +132,11 @@ private:
     void sendBmwStop();
     void tick(double now);
     void markArrow(bool up, bool force = false);
+    bool withoutNavigation() const;
+    void instanceMissing(std::string* why);
+    void useOwnInstance(uint32_t handle);
+    void writeMarker() const;
+    uint32_t markedInstance() const;
     std::string resolvePort();
     void usePort(uint16_t port);
 
@@ -152,6 +167,10 @@ private:
     double retryAt_;
     int linkFailures_;
     bool marked_;
+    bool ownInstance_;     // the graph's handle is an instance the service created
+    bool handleAccepted_;  // the cluster took a request with the graph's handle in this run
+    bool nothingThere_;    // the last send found no instance of ours: there is nothing to cancel on the cluster
+    bool newInstance_;     // and one was created: the whole graph goes to it at the next tick
     MostHud* most_;
     bool mostOwns_;  // the MOST cluster's fields answered: the Ethernet KOMBI is not tried again this run
     OfferSource* offers_;
