@@ -39,6 +39,7 @@ enum IdriveLanguage {
     kLanguageSpanishUs = 16,
     kLanguagePortuguese = 17,
     kLanguagePolish = 18,
+    kLanguageTurkish = 20,
 };
 const int kHighestLanguage = 255;  // one byte on MOST; 0 names none
 
@@ -72,6 +73,8 @@ inline const char* languageName(int language) {
             return "pt";
         case kLanguagePolish:
             return "pl";
+        case kLanguageTurkish:
+            return "tr";
         default:
             return validLanguage(language) ? "other" : "none";
     }

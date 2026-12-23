@@ -230,6 +230,8 @@ const char* exitWord(int language) {
                    "da";
         case aa::kLanguagePolish:
             return "Zjazd";
+        case aa::kLanguageTurkish:
+            return "\xc3\x87\xc4\xb1k\xc4\xb1\xc5\x9f";
         default:
             return "Exit";
     }
