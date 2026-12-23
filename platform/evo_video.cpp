@@ -160,7 +160,7 @@ bool EvoVideo::start() {
     waitingHead_ = waitingCount_ = 0;
     submitting_ = refusedLater_ = false;
     aborted_ = abortReported_ = awaitIdr_ = false;
-    subRunning_ = cfg_.holdCloseFrames;  // over USB nothing is held: every frame goes on the session thread
+    subRunning_ = cfg_.holdCloseFrames;  // without holding, every frame goes on the session thread
     pthread_mutex_unlock(&mu_);
     if (pthread_create(&evThread_, nullptr, eventStub, this) == 0) {
         evStarted_ = true;
@@ -420,7 +420,7 @@ FrameFate EvoVideo::postVideoFrame(const uint8_t* data, size_t len, uint64_t pts
     ++framesIn_;
     awaitIdr_ = false;
     if (cfg_.holdCloseFrames) {
-        // Over Wi-Fi every frame goes through the submit thread, held or not, so that only one thread ever talks to
+        // With holding every frame goes through the submit thread, held or not, so that only one thread ever talks to
         // the decoder there: at dueMs, and never before the frames queued before it (at once when neither applies).
         if (!subRunning_) {
             b.inFlight = false;  // stop() has begun: no thread hands it to the decoder any more
@@ -446,7 +446,7 @@ FrameFate EvoVideo::postVideoFrame(const uint8_t* data, size_t len, uint64_t pts
     }
     pthread_mutex_unlock(&mu_);
 
-    // Over USB: to the decoder from here, before the call returns.
+    // Without holding: to the decoder from here, before the call returns.
     int rc = xsv_decode_video_frame(h_, fd, static_cast<uint32_t>(need));
     if (rc < 0) {
         pthread_mutex_lock(&mu_);
@@ -473,10 +473,10 @@ void* EvoVideo::submitStub(void* self) {
     return nullptr;
 }
 
-// Over Wi-Fi: hands every frame to the decoder, in their order, each at its time; no other thread calls the decoder
-// then (the session thread does over USB, where this thread does not run). A refusal is handled as on the session
-// thread over USB (buffer free, SPS/PPS again in front of the next IDR), and told by the next postVideoFrame: nothing
-// here calls back into the session.
+// With holding: hands every frame to the decoder, in their order, each at its time; no other thread calls the decoder
+// then (the session thread does without holding, where this thread does not run). A refusal is handled as on the
+// session thread without holding (buffer free, SPS/PPS again in front of the next IDR), and told by the next
+// postVideoFrame: nothing here calls back into the session.
 void EvoVideo::submitLoop() {
     pthread_mutex_lock(&mu_);
     while (subRunning_) {

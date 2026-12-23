@@ -115,7 +115,7 @@ To be checked in a car, with *Keep logs* ticked:
 
 **Tested on PC only.** At a roundabout, the road line of the cluster and the head-up display starts with the exit to
 take: `Sortie 2 - Rue A`. Its word follows iDrive's language, as the app's menu does: *Ausfahrt* in German, *Exit* in
-English, *Salida* in Spanish, *Uscita* in Italian, *Sortie* in French, *Saída* in Portuguese, *Zjazd* in Polish.
+English, *Salida* in Spanish, *Uscita* in Italian, *Sortie* in French, *Saída* in Portuguese, *Zjazd* in Polish, *Çıkış* in Turkish.
 In iDrive's other languages it is in English, Russian included (the app's menu is in English there too), and so it is
 until the app has read the language. The words are short and come first: the road name after them is what the field
 cuts (30 characters on the F series' MOST cluster).
@@ -131,7 +131,7 @@ language changed in iDrive's settings shows at the next drawing of the arrow, on
 | `[Main] iDrive language not read from /tmp/entry-aad-language: …` | The service starts without it (the app has not read the language): English until the app gives it |
 
 iDrive numbers its languages: 1 German, 2 English (UK), 3 English (US), 4 Spanish, 5 Italian, 6 French, 14 Russian,
-15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish; `other` in the lines for the rest.
+15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish, 20 Turkish; `other` in the lines for the rest.
 
 To be checked in a car, with *Keep logs* ticked: the `CDS vehicle.language` line in `app.log` with iDrive's language;
 a roundabout during a Google Maps guidance, its exit in that language on the cluster; iDrive's language changed during
@@ -278,6 +278,8 @@ During a session the sound never ends or delays Android Auto:
   one clock (measured on a G20: 22 to 24 ms apart, steady), so a video's lips and sound come out together. Touches on
   the picture then act 0.8 s later over the Wi-Fi, 0.2 s over USB. A map in motion weighs as much as a video: in
   drive, pictures are never held.
+  Lists and menus gone through weigh as much too: nothing is a video while the driver turns, presses or touches
+  something in Android Auto, nor in the 2 s after, so that its screens follow at once.
   `[Session]` says `a video: N frame(s) held, N ms at most, on the music's clock`, or `a video (the car not standing
   still)`.
 - A route refused or not answered (15 s for the music, 4 s for a prompt or the Assistant's voice, whose `0x319` only
@@ -786,7 +788,7 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `longest silence` | Longest time without receiving anything from the phone. Several seconds: the link got stuck |
 | `frames` | Pictures received from the phone |
 | `within 25 ms of the previous one` | Pictures that arrived less than 25 ms after the previous one: pictures in pairs, of which the screen only draws the second |
-| `held`, `longest` | Wireless only: pictures held until 25 ms after the previous one, and the longest wait. Always 0 over USB |
+| `held`, `longest` | Pictures held until 25 ms after the previous one, and the longest wait |
 | `music: N acked by force` | Only with the *Android Auto sound (experimental)* box: the phone's music messages acked a second after they came, before the car played them (its route not granted, its output closed). Several while the music plays: the car's output is not keeping up |
 | `N cut(s)` | Same box: the times the car's music output ran out of sound and more came less than 1.5 s later: the music was cut. With a `longest silence` above 500 ms on the same line, a stall of the link; without, a pause, a skip or the gap between two tracks |
 | `clock +2 ms +70 ppm` | Same box, the music on the phone's clock: heard that late of its time (smoothed), and its playing rate against the car's |

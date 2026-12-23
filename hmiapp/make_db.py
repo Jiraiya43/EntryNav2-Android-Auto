@@ -7,8 +7,8 @@ EntryAad_ALL_Texts.zip holds <lang>.txt ("id=text" lines, same format as BMW's P
 EntryAad_ALL_Images.zip holds <imageId>.png, from hmiapp/res. The texts are UTF-8 with their accents, as BMW's own apps
 store theirs in the same format (<app>_common_Texts.zip, <app>_mini_Texts.zip: fr-FR.txt "Démarrage du navigateur
 Internet échoué"); the letters are limited to Latin-1 and Latin Extended-A (French, German, Spanish, Italian,
-Portuguese, Polish), which the iDrive's own languages use. Both are reproducible: same input, same bytes. The Help
-page's title carries the project's version (VERSION), so a photo of it tells which version a car runs.
+Portuguese, Polish, Turkish), which the iDrive's own languages use. Both are reproducible: same input, same bytes.
+The Help page's title carries the project's version (VERSION), so a photo of it tells which version a car runs.
 
 Usage: make_db.py <res dir> <output dir>
 """
@@ -31,6 +31,7 @@ LANGS = {
     "pt": "Português",
     "ru": "Russian",
     "pl": "Polski",
+    "tr": "Türkçe",
 }
 TEXTS = {
     1: "Android Auto",
@@ -188,6 +189,51 @@ LANG_TEXTS = {  # printable ASCII and accented Latin letters (allowed())
         23: "MENU: iDrive - BACK: indietro",
         24: "Telefono abbinato, audio Bluetooth",
         26: "Gratuito: github.com/Jiraiya43",
+    },
+    "tr": {
+        2: "Android Auto: Bağlanıyor...",
+        10: "Android Auto'yu başlat",
+        11: "Android Auto'yu durdur",
+        13: "Telefona bağlanılıyor...",
+        14: "Android Auto'yu aç",
+        15: "Otomatik başlat",
+        16: "Yardım",
+        17: "Kablosuz yerine USB kablosu",
+        18: "Günlükleri kaydet",
+        19: "Telefonun GPS'ini kullan",
+        28: "Android Auto sesi (deneysel)",
+        29: "Daha büyük metin ve simgeler",
+        40: "Günlükleri USB belleğe kopyala",
+        41: "Günlükler kopyalanıyor...",
+        42: "Günlükler USB belleğe kopyalandı",
+        43: "USB bellek bulunamadı",
+        44: "Günlük yok: Kaydet'i işaretleyin",
+        45: "Kopyalama başarısız",
+        46: "USB bellekten güncelle",
+        47: "USB bellek okunuyor...",
+        48: "Güncellemeyi yükle",
+        49: "Eski sürümü yükle",
+        50: "Bu sürümü yeniden yükle",
+        51: "Güncellemeyi tamamla",
+        52: "Zaten güncel",
+        53: "USB bellekte güncelleme yok",
+        54: "Güncelleme geçersiz",
+        55: "Güncelleme bu araç için değil",
+        56: "Android Auto durduruluyor...",
+        57: "Yükleniyor: kontağı açık tutun",
+        58: "Yüklendi: iDrive yeniden başlıyor",
+        59: "Yüklendi: iDrive'ı yeniden başlatın",
+        60: "Güncelleme başarısız: değişiklik yok",
+        61: "Eksik: yeniden yükleyin",
+        62: "Meşgul: birazdan tekrar deneyin",
+        63: "Kurulum tanınmadı",
+        64: "Arama veya geri viteste olmaz",
+        20: "NAV, MAP: Android Auto navigasyon",
+        21: "MEDIA: Android Auto medyası",
+        22: "COM: Android Auto telefonu",
+        23: "MENU: iDrive - BACK: geri",
+        24: "Telefon eşleşmiş, ses Bluetooth ile",
+        26: "Ücretsiz: github.com/Jiraiya43",
     },
     "pl": {
         2: "Android Auto: łączenie...",
