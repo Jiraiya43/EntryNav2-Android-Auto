@@ -161,6 +161,12 @@ public:
     // the session thread replaces it at its next frame, or ends the session (replaceDecoder).
     PictureDelay pictureDelay;
     std::atomic<bool> pictureWaits;
+    // The driver's inputs sent to the phone, counted: its screens then move, and are no video (PictureLoad::input).
+    std::atomic<unsigned> phoneInputs;
+    void phoneInput() {
+        ++phoneInputs;
+        pictureWaits = false;  // at once, the main loop's turn comes up to 100 ms later
+    }
     std::atomic<bool> decoderStalled;
     bool decoderReplaced;        // in this session, last at decoderReplacedMs; the session thread's
     uint32_t decoderReplacedMs;  // (both set while no session runs otherwise)

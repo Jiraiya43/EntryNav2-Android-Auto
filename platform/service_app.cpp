@@ -45,6 +45,7 @@ ServiceApp::ServiceApp(uint16_t p, bool v, std::atomic<int>* quit)
       videoFrames(0),
       videoBytes(0),
       pictureWaits(false),
+      phoneInputs(0),
       decoderStalled(false),
       decoderReplaced(false),
       decoderReplacedMs(0),
@@ -307,7 +308,9 @@ void ServiceApp::codec(const uint8_t* data, size_t len, void* user) {
 }
 
 void ServiceApp::touchEvent(const aa::TouchEventOut& ev, void* user) {
-    static_cast<ServiceApp*>(user)->session.postTouchEvent(ev);
+    ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->phoneInput();
+    a->session.postTouchEvent(ev);
 }
 
 // Volume key (knob or steering wheel; vMOST thread). With the pill working, the level message that follows shows it;
@@ -418,6 +421,7 @@ void ServiceApp::hardKey(const char* name, void* user) {
 
 void ServiceApp::knobEvent(const aa::CcsEvent& ev, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->phoneInput();
     if (ev.kind == 1) {
         a->session.postKeyEvent(ev.keycode, ev.down != 0);
     } else if (ev.kind == 2) {
