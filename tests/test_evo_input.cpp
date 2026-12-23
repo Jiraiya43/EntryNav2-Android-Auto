@@ -257,6 +257,40 @@ static void vmostLinkLost(const char* lib) {
     rmdir(dir);
 }
 
+// The packetizer's flush (VmostClient::packetizerFlush, for a MINI's cluster) reaches the library with the BMW
+// navigation's arguments, and says so without a connection.
+static void packetizerFlush(const char* lib) {
+    char dir[] = "/tmp/entry-flush-test-XXXXXX";
+    CHECK(mkdtemp(dir));
+    const std::string daemon = std::string(dir) + "/vmost_sockstream", log = std::string(dir) + "/vmost.log";
+    const int s = socket(AF_UNIX, SOCK_STREAM, 0);  // vmostd's socket, looked for only
+    CHECK(s >= 0);
+    sockaddr_un a;
+    memset(&a, 0, sizeof(a));
+    a.sun_family = AF_UNIX;
+    strncpy(a.sun_path, daemon.c_str(), sizeof(a.sun_path) - 1);
+    CHECK(bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+    setenv("FAKE_VMOST_LOG", log.c_str(), 1);
+    evo::setVmostForTest(daemon.c_str(), lib);
+    {
+        evo::VmostClient client;
+        CHECK(!client.canFlush() && client.packetizerFlush(0x0101, 0x82, 0x00, 0x300) == evo::VmostClient::kNoFunction);
+        CHECK(client.load() == evo::VmostClient::kLoaded && client.canFlush());
+        CHECK(client.packetizerFlush(0x0101, 0x82, 0x00, 0x300) == evo::VmostClient::kNotConnected);
+        CHECK(client.connect([](void*, void*) {}, nullptr, 0) == 0);
+        CHECK(client.packetizerFlush(0x0101, 0x82, 0x00, 0x300) == 0);
+        client.disconnect();
+        client.unload();
+        CHECK(!client.canFlush());
+    }
+    CHECK(countOf(readText(log), "flush addr=0101 82.00.300 op=0\n") == 2);
+    unsetenv("FAKE_VMOST_LOG");
+    close(s);
+    unlink(daemon.c_str());
+    unlink(log.c_str());
+    rmdir(dir);
+}
+
 // The track rocker's filter: its Get (15.02.511) goes with the phone button's only when the knob has track keys
 // (sound through Android Auto); without them, the reads of before, nothing more.
 static bool g_musicPlays;
@@ -430,6 +464,7 @@ static void volumeLevelAtStart(const char* lib) {
 int main(int argc, char** argv) {
     if (argc > 1) {
         vmostLinkLost(argv[1]);
+        packetizerFlush(argv[1]);
         trackRockerRead(argv[1]);
         volumeLevelAtStart(argv[1]);
     }

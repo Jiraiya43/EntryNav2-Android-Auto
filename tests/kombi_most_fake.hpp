@@ -24,7 +24,7 @@ struct Message {
 
 class FakePort : public evo::VmostPort {
 public:
-    FakePort() : refuseSends(false), now(0), ackTarget(nullptr), ackSent(0) {}
+    FakePort() : refuseSends(false), flushable(false), now(0), ackTarget(nullptr), ackSent(0), flushes(0) {}
     int send(evo::VmostMsgOut& m) override {
         if (refuseSends) {
             return -1;
@@ -34,6 +34,15 @@ public:
         copy.data.assign(m.data, m.data + m.len);
         sent.push_back(copy);
         at.push_back(now);
+        return 0;
+    }
+    bool canFlush() override { return flushable; }
+    // As the BMW navigation's: the cluster's guidance fields, function 0x300. Each flush takes what was sent before it.
+    int flush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) override {
+        if (!flushable || refuseSends || addr != 0x0101 || fblock != 0x82 || inst != 0 || fkt != 0x300) {
+            return -1;
+        }
+        ++flushes;
         return 0;
     }
     int shadow(uint8_t fblock, uint8_t inst, bool on) override {
@@ -61,9 +70,11 @@ public:
     std::vector<uint32_t> at;  // when each was sent
     std::vector<int> shadows;
     bool refuseSends;
+    bool flushable;  // the car's library has the packetizer's flush
     uint32_t now;
     evo::kombi::MostHud* ackTarget;
     size_t ackSent;
+    size_t flushes;
 };
 
 inline evo::VmostMsgView answer(uint8_t fblock, uint16_t fkt, uint32_t op, const Bytes& data, uint16_t addr = 0x0101) {
@@ -97,6 +108,8 @@ struct Car {
     bool drawSilent;         // the drawing calls are never answered
     bool onlyListed;         // another cluster: only the fields in `listed` answer a size read
     bool refuseSizes;        // and the others refuse it
+    uint8_t refusal;         // with this error
+    bool packetsOnly;        // a MINI's cluster: every single message refused with 0x41, those in packets answered
     std::vector<std::pair<uint16_t, evo::kombi::FieldSize>> listed;
     std::vector<Later> later;
     Car()
@@ -110,7 +123,9 @@ struct Car {
           answerDelayMs(0),
           drawSilent(false),
           onlyListed(false),
-          refuseSizes(false) {}
+          refuseSizes(false),
+          refusal(0x01),
+          packetsOnly(false) {}
     // The F15's fields as another project saw them: the picture buffers answer no size read.
     static Car f15() {
         Car c;
@@ -152,6 +167,9 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
                 const uint8_t entries[] = {0x01, 0x00, 0x02, 0x00, 0x01, 0x01, 0x82, 0x00};
                 keep.assign(entries, entries + (car.hud ? 8 : 4));
                 hud.onMessage(answer(kRegistryFblock, kRegistryFkt, kMostOpStatus, keep, 0x0100));
+            } else if (car.packetsOnly && m.out.channel != kMostPacketChannel) {
+                keep = Bytes({m.data[0], m.data[1], 0x41});  // as in the log of #431: 00 01 41
+                hud.onMessage(answer(kHudFblock, m.out.fkt, kMostOpErrorAck, keep));
             } else if (m.out.fkt == car.refuseFkt) {
                 keep = Bytes({0x41, 0x02});
                 hud.onMessage(answer(kHudFblock, m.out.fkt, kMostOpErrorAck, keep));
@@ -166,7 +184,7 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
                     }
                 }
                 if (!found && car.refuseSizes) {
-                    keep = Bytes({0x02, 0x00, 0x01});
+                    keep = Bytes({m.data[0], m.data[1], car.refusal});
                     hud.onMessage(answer(kHudFblock, kHudSize, kMostOpErrorAck, keep));
                 }
             } else if (m.out.fkt == kHudSize) {

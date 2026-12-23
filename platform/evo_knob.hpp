@@ -302,6 +302,8 @@ private:
     int shadow(uint8_t fblock, uint8_t inst, bool on) override;
     void pump(int ms) override;
     bool linked() override { return vmost_.linked(); }
+    bool canFlush() override { return vmost_.canFlush(); }
+    int flush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) override;
 
     static void* threadMain(void* self);
     void run();

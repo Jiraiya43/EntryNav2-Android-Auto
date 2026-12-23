@@ -92,6 +92,7 @@ VmostClient::VmostClient()
       disconnect_(nullptr),
       send_(nullptr),
       ownAddress_(nullptr),
+      flush_(nullptr),
       libraryConnected_(nullptr),
       open_(false),
       skipNoted_(false),
@@ -122,6 +123,7 @@ VmostClient::Load VmostClient::load() {
     // A data symbol: the library's own state, read only. Without it, linked() follows our calls alone.
     libraryConnected_ = static_cast<const volatile int*>(dlsym(lib_, kVmostConnectedSymbol));
     resolve(lib_, kVmostOwnAddressFunction, ownAddress_);  // optional
+    resolve(lib_, kVmostFlushFunction, flush_);            // optional
     open_ = false;
     skipNoted_ = false;
     return kLoaded;
@@ -140,6 +142,7 @@ void VmostClient::unload() {
     disconnect_ = nullptr;
     send_ = nullptr;
     ownAddress_ = nullptr;
+    flush_ = nullptr;
     libraryConnected_ = nullptr;
     open_ = false;
 }
@@ -206,6 +209,10 @@ int VmostClient::processMessages() {
 
 int VmostClient::send(void* msg) {
     return send_(msg);
+}
+
+int VmostClient::packetizerFlush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) {
+    return flush_ ? flush_(addr, fblock, inst, fkt, kMostOpSet) : static_cast<int>(kNoFunction);
 }
 
 int VmostClient::disconnect() {

@@ -69,10 +69,10 @@ reports: they say what the owners saw, with the version they had then.
 | MINI Cooper S F56, 2019 (right-hand drive) | `202111011321` | 1280x480 | wireless | 1.0.0 | works: touch, controller, steering wheel keys, Bluetooth audio; no arrows in the head-up display; on some days, back to the Media menu as soon as the car left P, with *Android Auto sound (experimental)* or without: probably iDrive's own driving lock for apps ([troubleshooting](INSTALLATION.md#troubleshooting)) ([#387](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/387)) |
 | MINI Cooper F56, 2019 | `201903261659` | not recorded | wireless (factory CarPlay) | 1.1.0 | works with a Galaxy S24 ([discussion #459](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/459)) |
 | MINI F56 JCW, 2022 | not given | not recorded | not given | 0.13.0-rc.3 | works, touch and picture correct; no volume overlay during a call, fixed in 0.13.0-rc.4 ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)) |
-| MINI Cooper SE F56, 2022 | `202402191339` | 1280x480 | wireless | 1.1.0 | works: picture, touch, controller, once the phone was paired again and the unit restarted; no arrows on the cluster nor the head-up display, the cluster refusing the size reads ([#431](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/431)) |
+| MINI Cooper SE F56, 2022 | `202402191339` | 1280x480 | wireless | 1.1.0 | works: picture, touch, controller, once the phone was paired again and the unit restarted; no arrows on the cluster nor the head-up display, the cluster refusing the size reads; the versions after 1.2.0-rc.7 ask them another way, not tried in the car yet ([below](#arrows-on-the-f-series-cluster), [#431](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/431)) |
 | MINI Cooper S, 2023 | `202306092158` | 1280x480 | wireless | 1.0.0 | works: music, steering wheel volume; with *Android Auto sound (experimental)*, the steering wheel's track buttons do not change the track, as on a Clubman F54 ([#391](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/391)) |
 | MINI F57, 2018 | `201910092124` | 800x480 | wireless | 0.12.1-rc.4 | works; no more volume overlay on touch in 0.12.1-rc.4; the round screen hides the sides ([#56](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/56)) |
-| MINI Countryman F60 SE, 2022 | `202306092158` | 1280x480 | wireless | 0.13.0-rc.23 | works with a Galaxy S25, factory navigation and head-up display; no arrows on the cluster or the head-up display yet: the cluster refused the 6WA field size reads over MOST ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316)) |
+| MINI Countryman F60 SE, 2022 | `202306092158` | 1280x480 | wireless | 0.13.0-rc.23 | works with a Galaxy S25, factory navigation and head-up display; no arrows on the cluster or the head-up display yet: the cluster refused the 6WA field size reads over MOST; the versions after 1.2.0-rc.7 ask them another way, not tried in the car yet ([below](#arrows-on-the-f-series-cluster), [#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316)) |
 
 A wireless Android Auto adapter plugged into the USB socket, in [USB mode](USB.md), also gives wireless: tried
 on the i3 and on another car with a Galaxy S24 ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)).
@@ -265,8 +265,9 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
 - Nothing is created on the cluster. If its fields do not exist or do not have the 6WA cluster's sizes, nothing is
   drawn and the log gives the sizes read.
 - Not every car answers the six size reads: a MINI F56
-  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)) and a MINI F60
-  ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316)) refused them (error `0x41`), an F45
+  ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)), a MINI F60
+  ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316)) and a MINI Cooper SE
+  ([#431](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/431)) refused them (error `0x41`), an F45
   ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) and an F31
   ([#319](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/319)) refused them too, and an F20 without
   navigation left them unanswered ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). Then no
@@ -275,6 +276,13 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
   calls to the cluster in batches (function `0x300`) through the head unit's MOST service, and the service only ever
   sees the cluster's answers to its own requests, never another program's calls (#316, #370). A field layout an older
   version may have written into the `kombi-most-layout` file ([maintenance](MAINTENANCE.md)) is still tried first.
+- **MINI clusters** (error `0x41`), in the versions after 1.2.0-rc.7: when the six reads are refused with that error,
+  the service asks them again at once the way the BMW navigation talks to the cluster, in packets (channel 2 of the
+  head unit's MOST service, then a flush), and sends everything that way if the cluster answers. **Tested on PC only.**
+  Owners of the same MINI clusters with the older NBT Evo head unit got past that refusal with the navigation's own
+  way of sending, and saw arrows and distances on the cluster and the head-up display (reported by the owner of the
+  Cooper SE, #431). Not on a car whose coding has no BMW navigation, which is what opens the packet connection. A
+  cluster that answers single calls sees no change.
 - The BMW navigation keeps priority: when it guides, or another program draws on these fields, Android Auto
   leaves them to it without clearing them.
 - For a few minutes after a cold start of iDrive, the cluster answers every call, but 1 to 7.5 s

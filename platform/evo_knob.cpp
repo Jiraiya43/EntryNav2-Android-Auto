@@ -758,6 +758,10 @@ int EvoKnob::send(VmostMsgOut& m) {
     return vmost_.send(&m);
 }
 
+int EvoKnob::flush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) {
+    return vmost_.packetizerFlush(addr, fblock, inst, fkt);
+}
+
 int EvoKnob::shadow(uint8_t fblock, uint8_t inst, bool on) {
     return on ? vmost_.shadowRegister(fblock, inst) : vmost_.shadowDeregister(fblock, inst);
 }

@@ -1244,7 +1244,7 @@ void learnedWithoutTheirSizes() {
         CHECK(countFkt(port, kHudPolygon) == 0 && countFkt(port, kHudText) == 0 && !shadowOn(port, kHudFblock));
         const std::string text = log.stop();
         // The refusals said once, with their first bytes; the counts in the judgement.
-        CHECK(occurrences(text, "a size read refused: function 0xc04, operation 0xf, from 0x0101, 3 bytes: 02 00 01") ==
+        CHECK(occurrences(text, "a size read refused: function 0xc04, operation 0xf, from 0x0101, 3 bytes: 00 01 01") ==
               1);
         CHECK(text.find("(0 of 6 read, 0 late, 6 refused)") != std::string::npos);
         CHECK(text.find("no picture size") != std::string::npos && text.find("size not seen") != std::string::npos);
@@ -1354,6 +1354,136 @@ void unusableFields() {
     }
 }
 
+size_t inPackets(const FakePort& port) {
+    size_t n = 0;
+    for (size_t i = 0; i < port.sent.size(); ++i) {
+        n += port.sent[i].out.channel == kMostPacketChannel ? 1 : 0;
+        CHECK(port.sent[i].out.channel == 0 || port.sent[i].out.channel == kMostPacketChannel);
+    }
+    return n;
+}
+
+// A MINI's cluster (#431, #316): the six reads refused with 0x41 as single messages go out again at once through the
+// packetizer, then every call does, each flushed, the clearing at the stop included; with its 120x72 picture.
+void packetsAfterRefusal() {
+    Place place;
+    place.write(place.navigation, "1\n");
+    MostHud hud(place.config());
+    FakePort port;
+    port.flushable = true;
+    Car car;
+    car.packetsOnly = true;
+    car.pictureW = 120;
+    car.pictureH = 72;
+    uint32_t now = 0;
+    Capture log(std::string(place.dir) + "/log");
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, port, car, now, 2000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && place.marked());
+    CHECK(countFkt(port, kHudSize) == 12 && port.sent[1].out.channel == 0 && port.sent[6].out.channel == 0 &&
+          port.sent[7].out.channel == kMostPacketChannel);
+    CHECK(countFkt(port, kHudPolygon) > 0 && inPackets(port) == port.sent.size() - 7);
+    CHECK(port.flushes == inPackets(port));
+    // The next session, then the stop: still in packets.
+    const size_t before = port.sent.size();
+    hud.onSessionEnded();
+    tell(hud, 6, "Rue B", 200, "200", kUnitMetres);
+    run(hud, port, car, now, 2000);
+    port.ackTarget = &hud;
+    port.ackSent = port.sent.size();
+    hud.finish(port);
+    CHECK(port.sent.size() > before + 6 && inPackets(port) == port.sent.size() - 7 && port.flushes == inPackets(port) &&
+          !place.marked());
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "asked again now, sent as the BMW navigation sends its calls (packets)") == 1);
+    CHECK(text.find("pictures 120x72 and 120x72 (6 of 6 read, 0 late, 0 refused)") != std::string::npos);
+}
+
+// Asked in packets only when that can help: not where one read was refused otherwise or answered, not without the
+// BMW navigation (nobody opened the packet connection), nor without the library's flush. Refused there too: three
+// tries, each as single calls then in packets, then nothing more this run, and the log says so.
+void packetsOnlyWhereTheyMayHelp() {
+    struct Case {
+        const char* coding;
+        bool flushable;
+        uint8_t error;     // of the refused reads
+        bool oneAnswers;   // the street's size is given
+        size_t inPackets;  // reads sent so
+        const char* why;
+    };
+    const Case cases[] = {
+        {"0\n", true, 0x41, false, 0, "(the cluster refused the size reads, 3 tries)"},
+        {"1\n", false, 0x41, false, 0, "(the cluster refused the size reads, 3 tries)"},
+        {"1\n", true, 0x05, false, 0, "(the cluster refused the size reads, 3 tries)"},
+        // One size given: the five others refused as single calls in the second and third tries, asked in packets then.
+        {"1\n", true, 0x41, true, 10, "(a size was not given, asked in packets, 3 tries)"},
+        {"1\n", true, 0x41, false, 18, "(the cluster refused the size reads, asked in packets, 3 tries)"},
+        {nullptr, true, 0x41, false, 18, "(the cluster refused the size reads, asked in packets, 3 tries)"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        const Case& c = cases[i];
+        Place place;
+        if (c.coding) {
+            place.write(place.navigation, c.coding);
+        }
+        MostHud hud(place.config());
+        FakePort port;
+        port.flushable = c.flushable;
+        Car car = Car::f15();
+        car.refuseSizes = true;
+        car.refusal = c.error;
+        if (c.oneAnswers) {
+            car.listed.push_back(std::make_pair(static_cast<uint16_t>(2), FieldSize{272, 33}));
+        }
+        uint32_t now = 0;
+        Capture log(std::string(place.dir) + "/log");
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 150000);
+        CHECK(hud.phase() == MostHud::kAbsent && inPackets(port) == c.inPackets && port.flushes == c.inPackets);
+        CHECK(occurrences(log.stop(), c.why) == 1);
+    }
+    {  // Refused with 0x41 for a while only, and deaf to packets: drawn on at the next try, in single calls as before.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        port.flushable = true;
+        Car car = Car::f15();
+        car.refuseSizes = true;
+        car.refusal = 0x41;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 1000);
+        CHECK(countFkt(port, kHudSize) == 12 && inPackets(port) == 6 && hud.phase() == MostHud::kSizes);
+        car = Car();
+        car.sizeDelayMs = 500;  // the first try's refusals don't count in the second one
+        run(hud, port, car, now, 45000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing() && inPackets(port) == 6 && port.flushes == 6);
+    }
+    // While the BMW navigation guides, nothing goes out: neither the second asking nor a flush of its own calls.
+    Place place;
+    MostHud hud(place.config());
+    FakePort port;
+    port.flushable = true;
+    Car car;
+    car.packetsOnly = true;
+    uint32_t now = 0;
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    car.hudSilent = true;  // the refusals come once it started guiding
+    run(hud, port, car, now, 1000);
+    hud.setBmwGuiding(true);
+    run(hud, port, car, now, 1000);
+    car.hudSilent = false;
+    for (uint8_t field = 1; field <= 6; ++field) {
+        const Bytes refusal({0x00, field, 0x41});
+        hud.onMessage(answer(kHudFblock, kHudSize, kMostOpErrorAck, refusal));
+    }
+    run(hud, port, car, now, 60000);
+    CHECK(port.sent.size() == 7 && port.flushes == 0);
+    hud.setBmwGuiding(false);
+    run(hud, port, car, now, 2000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing());
+}
+
 }  // namespace
 
 int main() {
@@ -1383,10 +1513,13 @@ int main() {
     learnedWithoutTheirSizes();
     sixWaStaysSixWa();
     unusableFields();
+    packetsAfterRefusal();
+    packetsOnlyWhereTheyMayHelp();
     printf(
         "PASS kombi most: registry, sizes, calls, pictures, views, presenter, neighbours, drawing and clearing, "
         "pacing, Ethernet and BMW navigation first, cold cluster, late answers, silent cluster, head-up display, "
         "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields deduced from "
-        "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation\n");
+        "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation, "
+        "packets after a refusal as a single message, and only then\n");
     return 0;
 }

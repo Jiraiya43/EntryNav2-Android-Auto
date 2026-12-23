@@ -7,6 +7,7 @@
 //   vmostFblockShadowRegister(fb, inst)  / Deregister; vmostFileDescriptorGet(&fd); vmostDisconnect()
 //   vmostMostMsgSend(msg)                a message laid out as VmostMsgOut
 //   vmostOwnAddrGet(&addr)               this unit's address on the ring, when the library has it (optional)
+//   vmostMostPacketizerFlush(addr, fb, inst, fkt, op)  the messages sent on channel 2, out as one packet (optional)
 //   cb(msg, user); msg: +0 u16 address, +2 u8 FBlock, +3 u8 instance, +4 u16 function, +8 u32 OpType,
 //                       +12 u16 length, +16 data pointer (the library sets it to msg+0x18).
 // vmostConnect retries forever when the daemon's socket is missing: load() never opens the library without one.
@@ -22,7 +23,7 @@
 //     seen 12 times in car logs of 0.13.0-rc.10, when vmostd stopped before the service as the car switched off;
 //   - vmostFblockShadowRegister and vmostFblockShadowDeregister do not look either: once disconnected, they write on
 //     the closed socket, fail, and so disconnect a second time;
-//   - vmostMostMsgSend and vmostProcessMessages do look: 26 without a connection, nothing done;
+//   - vmostMostMsgSend, vmostProcessMessages and the packetizer's flush do look: 26 without a connection, nothing done;
 //   - it exports its state as a data symbol, 'connected' (4 bytes): 1 from vmostConnect, 0 once disconnected.
 // So VmostClient reads 'connected' too, when the library has it, and calls disconnect, register and deregister only
 // while the library still holds its connection, once for disconnect; it says once when it skips one. Its users see a
@@ -61,8 +62,11 @@ struct VmostMsgOut {
     uint32_t op;  // 1 = Get
     uint16_t len, reserved2;
     const uint8_t* data;
-    uint32_t channel;  // 0, as vmostctl
+    uint32_t channel;  // 0, as vmostctl; kMostPacketChannel
 };
+// The messages of this channel wait in vmostd's packetizer until a flush sends them as one packet: how the BMW
+// navigation talks to an F-series cluster (kombi_most.hpp).
+const uint32_t kMostPacketChannel = 2;
 // Read-only request (Get, OpType 1). data/len: its parameters (none for a plain property).
 void buildVmostGet(VmostMsgOut& m, uint8_t fblock, uint8_t inst, uint16_t fkt, const uint8_t* data, uint16_t len = 0);
 
@@ -95,6 +99,8 @@ const char kVmostConnectedSymbol[] = "connected";
 // VMOSTDispatcher::connect): vmostOwnAddrGet(&address), an exchange with vmostd like a registration, 0 when answered.
 // Optional, so not in kVmostFunctions: without it, the volume level comes as before (evo_knob.hpp).
 const char kVmostOwnAddressFunction[] = "vmostOwnAddrGet";
+// Optional too: without it, the cluster is only sent single messages.
+const char kVmostFlushFunction[] = "vmostMostPacketizerFlush";
 
 // libvmostclient with its functions resolved. The library keeps static state and GLib objects: only a short session
 // unloads it (evo_wlan); the controller reader keeps it until the process exits. Nothing is unloaded on destruction.
@@ -124,6 +130,10 @@ public:
     int fileDescriptorGet(int* fd);
     int processMessages();
     int send(void* msg);
+    // kVmostFlushFunction: the messages waiting for that device's block, out as one packet of this function, a Set
+    // (OpType 0). 0 when vmostd took it; kNoFunction when the library lacks it.
+    bool canFlush() const { return flush_ != nullptr; }
+    int packetizerFlush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt);
     // Once after a connect, and only while the library still holds its connection: 0 without calling it otherwise.
     int disconnect();
     // From a successful connect until disconnect, or until the library dropped the connection itself (its 'connected'
@@ -140,10 +150,11 @@ private:
     int (*processMessages_)();
     int (*disconnect_)();
     int (*send_)(void*);
-    int (*ownAddress_)(uint16_t*);          // optional, or null
-    const volatile int* libraryConnected_;  // the library's 'connected', or null
-    bool open_;                             // between a successful connect() and disconnect()
-    bool skipNoted_;                        // once per connection
+    int (*ownAddress_)(uint16_t*);                                  // optional, or null
+    int (*flush_)(uint16_t, uint8_t, uint8_t, uint16_t, uint32_t);  // optional, or null
+    const volatile int* libraryConnected_;                          // the library's 'connected', or null
+    bool open_;                                                     // between a successful connect() and disconnect()
+    bool skipNoted_;                                                // once per connection
     void* lib_;
     std::string error_;
 };
@@ -162,6 +173,15 @@ public:
     virtual int shadow(uint8_t fblock, uint8_t inst, bool on) = 0;
     virtual void pump(int ms) = 0;          // reads what arrives for that long; only when the reader is closing
     virtual bool linked() { return true; }  // the connection still holds (a refused send may be tried again)
+    // vmostd's packetizer (VmostClient::packetizerFlush); without it, nothing may be sent on kMostPacketChannel.
+    virtual bool canFlush() { return false; }
+    virtual int flush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) {
+        (void)addr;
+        (void)fblock;
+        (void)inst;
+        (void)fkt;
+        return VmostClient::kNoFunction;
+    }
 };
 
 // That other user. All calls on the controller reader's thread.
