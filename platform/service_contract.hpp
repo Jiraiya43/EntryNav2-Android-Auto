@@ -32,6 +32,9 @@ constexpr char kPhoneAudio[] = "/var/local/data/AA/android-auto-sound";
 constexpr char kKombiMostShown[] = "/var/local/data/AA/kombi-most.shown";
 // That cluster's address, and a field layout an older version may have kept, still tried first (kombi_most_layout.hpp).
 constexpr char kKombiMostLayout[] = "/var/local/data/AA/kombi-most-layout";
+// Present: on an F-series car without BMW navigation, the service may create that cluster's guidance fields itself (the
+// menu's box, experimental, kombi_most.hpp).
+constexpr char kKombiMostCreate[] = "/var/local/data/AA/kombi-most-create";
 // Present: Android Auto over a USB cable instead of wireless. Empty, or the one USB port to use ("1-1").
 constexpr char kUsb[] = "/var/local/data/AA/usb";
 // The id the phone files this car under, drawn by the service at its first start and kept (vehicle_id.hpp).

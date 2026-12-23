@@ -136,6 +136,22 @@ it plays CarPlay's, instead of over Bluetooth. The sound then travels uncompress
 (about 1.5 Mbit/s): leave it unticked if the wireless picture already lags. It has not been tried in a car yet: see
 [maintenance](MAINTENANCE.md#android-auto-sound-experimental) before ticking it.
 
+The *Arrows without navigation (exp.)* box, off by default, is for an F series coded without BMW's factory navigation,
+whose MOST cluster has no guidance fields: ticked, the service creates them on the cluster once Android Auto guides, as
+the navigation would. It is experimental: during the trials on an F20 the head unit restarted by itself four times, and
+the cause was not found. In detail, it checks the MOST registry again for any `0x52` right before registering `0x52/00`
+(kept registered while the session runs: the cluster shows nothing on the fields without it; the head unit's own
+services poll it meanwhile, unanswered), opens a packet connection from the head unit to the cluster, creates six
+objects there (a frame, three texts, two pictures), adds them to the frame and keeps their handles in
+`kombi-most-layout`. After the Android Auto session ends (45 s grace period), when the service stops, if a step fails,
+or when the box is unticked, the objects are released, the connection closed and `0x52/00` given back. The F20's cluster
+keeps the objects even so: if the handles match those kept in `kombi-most-layout`, the next session finds them and uses
+them again rather than creating more. Tried on an F20 with the 6WA cluster, with three stop and start rounds
+([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370),
+[#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)). After a cold iDrive start the first arrow can
+take up to about 35 s (the cluster's offer, then its answers, come late). The `kombi-off` file turns it off with the
+rest of the cluster guidance ([maintenance](MAINTENANCE.md)).
+
 ## Updating
 
 ### From a USB stick, without a PC

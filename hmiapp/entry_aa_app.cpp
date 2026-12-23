@@ -245,11 +245,13 @@ void showSettings(bmw::PluginApp* app) {
     app->updateModel(kPhoneGpsModel, phoneGpsOn());
     app->updateModel(kPhoneAudioModel, phoneAudioOn());
     app->updateModel(kLargerTextModel, largerTextOn());
+    app->updateModel(kKombiBoxModel, kombiCreateOn());
     app->updateModel(kKeepLogsModel, keepLogsOn());
     g_settingsShown = true;
 }
-PendingRestart
-    g_restart;  // a checkbox the service reads at its start (USB cable, GPS, sound, text) changed while it ran
+// A checkbox the service reads at its start (USB cable, GPS, sound, text) changed while it ran; the arrows' one too,
+// so that a tick takes effect at once.
+PendingRestart g_restart;
 // "Update from USB stick" (hmiapp/update_flow.hpp): a press checks the stick; a second one installs.
 UpdateFlow g_update;
 
@@ -458,6 +460,26 @@ bool onLargerTextToggle(void*, const bmw::Parcel&) {
         throw;  // a thread being cancelled
     } catch (...) {
         alog("exception in onLargerTextToggle");
+    }
+    return true;
+}
+
+// The cluster's guidance fields created by the service on an F series without BMW navigation (#381, experimental). The
+// service reads the box every second; Android Auto restarts so that a tick takes effect at once.
+bool onKombiCreateToggle(void*, const bmw::Parcel&) {
+    try {
+        if (!g_runApp) {
+            return true;
+        }
+        if (!guardedByOverlay("arrows without navigation")) {
+            toggleKombiCreate();
+            restartForSetting("arrows without navigation");
+        }
+        showSettings(g_runApp);
+    } catch (abi::__forced_unwind&) {
+        throw;  // a thread being cancelled
+    } catch (...) {
+        alog("exception in onKombiCreateToggle");
     }
     return true;
 }
@@ -784,6 +806,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addAction(self, kActPhoneGps, &onPhoneGpsToggle);
         addAction(self, kActPhoneAudio, &onPhoneAudioToggle);
         addAction(self, kActLargerText, &onLargerTextToggle);
+        addAction(self, kActKombiBox, &onKombiCreateToggle);
         addAction(self, kActKeepLogs, &onKeepLogsToggle);
         addAction(self, kActCopyLogs, &onCopyLogs);
         addAction(self, kActUpdate, &onUpdate);
@@ -800,9 +823,10 @@ bool appOnInit(bmw::PluginApp* self) {
         armVoiceKeyHook(&onVoiceKey);
         alog(
             "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
-            "Android Auto sound %s, larger text %s",
+            "Android Auto sound %s, larger text %s, arrows without navigation %s",
             static_cast<int>(ok), autostartOn() ? "on" : "off", usbCableOn() ? "on" : "off",
-            phoneGpsOn() ? "on" : "off", phoneAudioOn() ? "on" : "off", largerTextOn() ? "on" : "off");
+            phoneGpsOn() ? "on" : "off", phoneAudioOn() ? "on" : "off", largerTextOn() ? "on" : "off",
+            kombiCreateOn() ? "on" : "off");
         g_runApp = self;
         makeRunnable(g_subRunnable, &subscribeRun);
         postRunnable(self, g_subRunnable, 1500);

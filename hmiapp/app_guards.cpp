@@ -235,6 +235,16 @@ void toggleLargerText() {
     logToggle("larger text and icons", on, largerTextOn());
 }
 
+bool kombiCreateOn() {
+    return fileExists(contract::kKombiMostCreate);
+}
+
+void toggleKombiCreate() {
+    const bool on = kombiCreateOn();
+    setSwitch("arrows without navigation", contract::kKombiMostCreate, !on, "");  // empty, as `touch` leaves it
+    logToggle("arrows without navigation", on, kombiCreateOn());
+}
+
 bool keepLogsOn() {
     return fileExists(contract::kMaintenance);
 }
