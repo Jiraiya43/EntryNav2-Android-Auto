@@ -125,7 +125,9 @@ the most.
 - A BMW or MINI with an **EntryNav2** head unit (called *EntryEVO* inside its system), with a **1280×480**, **800×480**
   or **1440×540** screen ([screens](docs/COMPATIBILITY.md#other-screen-sizes)). Wireless needs the unit's
   **CarPlay Wi-Fi**; without it, a [USB cable](docs/USB.md) works too.
-  NBT Evo, ID7 and MGU units run other systems: this project cannot run on them.
+  NBT Evo, ID7 and MGU units run other systems: this project cannot run on them. The first-generation EntryNav, on
+  older cars, is not supported either: [check which one you have](docs/COMPATIBILITY.md#entrynav-or-entrynav2) before
+  buying anything.
 - For the first installation, a PC with an SSH client (Windows 10/11, Linux or macOS) and an **ENET cable** (OBD to
   Ethernet). Later updates install from a USB stick.
 - The head unit's **root password**. It is not provided with this project.
@@ -156,9 +158,10 @@ folders.
 ## FAQ
 
 <details>
-<summary><b>Does it work on NBT Evo, ID7 or MGU (iDrive 7)?</b></summary>
+<summary><b>Does it work on the first EntryNav, NBT Evo, ID7 or MGU (iDrive 7)?</b></summary>
 
-No. Those head units run other systems, and this project only runs on the EntryNav2 (EntryEVO). For NBT Evo, see
+No. Those are other head units, and this project only runs on the EntryNav2 (EntryEVO); the name of the car's map
+[tells an EntryNav from an EntryNav2](docs/COMPATIBILITY.md#entrynav-or-entrynav2). For NBT Evo, see
 [Supra-iDrive6-Android-Auto](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto), the project this one started from.
 
 </details>

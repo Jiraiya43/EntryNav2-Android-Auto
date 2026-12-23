@@ -9,6 +9,23 @@ A BMW or a MINI with an **EntryNav2 head unit** (called EntryEVO inside its syst
 NBT Evo, ID7 and MGU units run other systems: this program cannot run on them. Installation also needs an SSH
 connection to the unit, with its root password.
 
+### EntryNav or EntryNav2
+
+The **first-generation EntryNav** (from 2014, still fitted until about 2017) is another head unit: this program relies
+on the EntryNav2's own software and won't run on it as it is, and no version is planned for it.
+
+On a car with the factory navigation, the name of the installed map tells the two apart, without SSH and before buying
+anything. iDrive shows it with the map's version, in its navigation or software information:
+
+| Map name | Head unit | This project |
+|---|---|---|
+| *Road Map … **Route*** | EntryNav, first generation | not supported |
+| *Road Map … **Way*** | **EntryNav2** (EntryEVO) | supported |
+| *Road Map … **Next***, ***Evo*** or ***Live*** | NBT, NBT Evo, MGU | not supported |
+
+The car's year and its screen don't settle it: a 6.5-inch 800x480 screen exists with both. Reported on an F10 of 2015
+([discussion #469](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/469)).
+
 ## Cars tried
 
 The **reference car** is the one the project is developed and tried on. The other rows come from their owners'
