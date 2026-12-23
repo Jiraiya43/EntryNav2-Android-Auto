@@ -139,8 +139,8 @@ the guidance, the next arrow in the new one.
 
 ## Android Auto sound (experimental)
 
-Off by default, **tested on PC only**: never tried in a car yet. Ticked, the phone sends its music and its guidance
-prompts over the Android Auto link instead of Bluetooth audio, and the service plays them through the car the way BMW's
+Off by default, experimental, tried in several cars since 0.13.0-rc.22. Ticked, the phone sends its music and its
+guidance prompts over the Android Auto link instead of Bluetooth audio, and the service plays them through the car the way BMW's
 CarPlay plays its own: it asks the car's ConnectionMaster (MOST block `0x03`) for CarPlay's routes, `0x315` for the
 music, `0x31A` for each prompt and `0x319` for the Assistant's voice, then writes the sound to the ALSA outputs CarPlay
 writes to (`entertainment`, `carplay_alt` and `tts`, `/etc/asound.conf`). Calls stay on Bluetooth. The service reads
@@ -637,8 +637,8 @@ To be checked in a car first, in this order:
 
 ## The volume level
 
-**Tested on PC only**: never tried in a car yet. The volume pill over Android Auto shows what iDrive's own volume bar
-shows: the AudioMaster's `VisibleVolumeIndicator` (block `0x20` instance `0`, function `0xC08`), the front screen's
+Tried in cars: on an F45 and the reference G20, the level came within a fraction of a second of the request below. The
+volume pill over Android Auto shows what iDrive's own volume bar shows: the AudioMaster's `VisibleVolumeIndicator` (block `0x20` instance `0`, function `0xC08`), the front screen's
 record. The car refuses to have it read: a `Get` is answered with error `0x03` (*function not available*), three times,
 at each start of every car whose log we have
 ([#288](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/288)). iDrive never reads it either: it subscribes
