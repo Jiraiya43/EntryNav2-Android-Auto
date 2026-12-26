@@ -314,14 +314,13 @@ static void played(void* plays) {
 }
 static void musicPlaysOn() {
     enum { kNothing, kTouch, kKnob, kIdrive, kCases };
-    char wlan[] = "/tmp/entry-lifecycle-wlan-XXXXXX", proc[] = "/tmp/entry-lifecycle-proc-XXXXXX";
-    const int fd = mkstemp(wlan);
-    assert(fd >= 0 && close(fd) == 0 && mkdtemp(proc));
+    char proc[] = "/tmp/entry-lifecycle-proc-XXXXXX";
+    assert(mkdtemp(proc));
     const std::string process = std::string(proc) + "/1", comm = process + "/comm";
     assert(mkdir(process.c_str(), 0700) == 0);
     FILE* f = fopen(comm.c_str(), "w");
     assert(f && fputs("CARPLAY\n", f) >= 0 && fclose(f) == 0);
-    evo::CarAudio::setCarForTest(proc, wlan);
+    evo::CarAudio::setCarForTest(proc);
     for (int c = kNothing; c < kCases; ++c) {
         std::atomic<int> quit(0);
         evo::ServiceApp app(50001, false, &quit);
@@ -361,11 +360,10 @@ static void musicPlaysOn() {
         assert(app.phoneInputs == inputs);  // the service's own key is nothing the driver did
         app.carAudio.stop();
     }
-    evo::CarAudio::setCarForTest(0, 0);
+    evo::CarAudio::setCarForTest(0);
     unlink(comm.c_str());
     rmdir(process.c_str());
     rmdir(proc);
-    unlink(wlan);
     puts("PASS service, music paused by the switch from Bluetooth: played on once, not after the driver's input");
 }
 // One main-loop turn of the peeks, Android Auto on screen or not (no video in this test).

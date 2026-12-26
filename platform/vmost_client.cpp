@@ -93,6 +93,8 @@ VmostClient::VmostClient()
       send_(nullptr),
       ownAddress_(nullptr),
       flush_(nullptr),
+      register_(nullptr),
+      deregister_(nullptr),
       libraryConnected_(nullptr),
       open_(false),
       skipNoted_(false),
@@ -124,6 +126,8 @@ VmostClient::Load VmostClient::load() {
     libraryConnected_ = static_cast<const volatile int*>(dlsym(lib_, kVmostConnectedSymbol));
     resolve(lib_, kVmostOwnAddressFunction, ownAddress_);  // optional
     resolve(lib_, kVmostFlushFunction, flush_);            // optional
+    resolve(lib_, "vmostFblockRegister", register_);
+    resolve(lib_, "vmostFblockDeregister", deregister_);
     open_ = false;
     skipNoted_ = false;
     return kLoaded;
@@ -143,6 +147,8 @@ void VmostClient::unload() {
     send_ = nullptr;
     ownAddress_ = nullptr;
     flush_ = nullptr;
+    register_ = nullptr;
+    deregister_ = nullptr;
     libraryConnected_ = nullptr;
     open_ = false;
 }
@@ -182,6 +188,20 @@ int VmostClient::shadowRegister(uint8_t fblock, uint8_t inst) {
 
 int VmostClient::shadowDeregister(uint8_t fblock, uint8_t inst) {
     return usable("vmostFblockShadowDeregister") ? shadowDeregister_(fblock, inst) : static_cast<int>(kNotConnected);
+}
+
+int VmostClient::fblockRegister(uint8_t fblock, uint8_t inst) {
+    if (!register_) {
+        return -1;
+    }
+    return usable("vmostFblockRegister") ? register_(fblock, inst) : static_cast<int>(kNotConnected);
+}
+
+int VmostClient::fblockDeregister(uint8_t fblock, uint8_t inst) {
+    if (!deregister_) {
+        return -1;
+    }
+    return usable("vmostFblockDeregister") ? deregister_(fblock, inst) : static_cast<int>(kNotConnected);
 }
 
 int VmostClient::ownAddress(uint16_t* addr) {
