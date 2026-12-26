@@ -360,7 +360,7 @@ int main(int argc, char** argv) {
     evo::ServiceApp app(kAaPort, video, &quit);
     app.videoConfig.setDisplay(display.canvasWidth, display.canvasHeight, display.width, display.height,
                                display.shownWidth, display.shownHeight);
-    app.videoConfig.holdCloseFrames = !usb;  // pairs come from the Wi-Fi's bursts, not the cable
+    app.videoConfig.holdCloseFrames = true;  // pairs come over USB too: 12 to 40 % of the pictures on an F20
     app.session.setDisplay(display);
     app.session.setCarMake(aa::brandName(brand));
     app.session.setCodedDriverSide(readCodedDriverSide());
@@ -414,8 +414,11 @@ int main(int argc, char** argv) {
     app.session.setCarGuidanceStop(evo::ServiceApp::bmwGuidanceStop, &app);  // the phone's guidance stops the BMW's
     if (phoneAudio) {
         // Each session asks whether the car takes the phone's sound; without the box, never: Bluetooth, as always.
+        app.carAudio.setUsb(usb);  // how far behind the phone the music plays
         app.session.setAudioPath(evo::CarAudio::pathQuery, evo::CarAudio::onAudio, &app.carAudio,
-                                 evo::CarAudio::takenQuery);
+                                 evo::CarAudio::takenQuery, app.carAudio.ackLeadMs());
+        app.session.setPlaybackStateCallback(evo::CarAudio::onPlaybackState, &app.carAudio);
+        app.carAudio.setPlay(evo::ServiceApp::playMusic, &app);
         if (input == evo::INPUT_OFF) {
             app.carAudio.refuseStart("the iDrive controller's vMOST reader does not run (--input off)");
         }
@@ -557,6 +560,7 @@ int main(int argc, char** argv) {
     bool paceRunning = false;  // logs kept: the phone's longest silence and the frame gaps, every 10 s of a session
     evo::PictureLoad picture;  // a video on the phone's picture, whose frames wait for their sound at a standstill
     bool stillSeen = false;    // the car standing still, as the last turn saw it
+    unsigned inputsSeen = 0;   // ServiceApp::phoneInputs at the last turn
     uint32_t paceMs = 0;
     evo::AdvertisementSchedule advertisement(service ? 60000 : 0);
     while (!quit) {
@@ -608,6 +612,11 @@ int main(int argc, char** argv) {
                     stillSeen = still;
                     picture.restart(nowMs);
                 }
+                const unsigned inputs = app.phoneInputs.load();
+                if (inputs != inputsSeen) {
+                    inputsSeen = inputs;
+                    picture.input(nowMs);
+                }
                 picture.add(nowMs, app.videoBytes.load());
                 app.pictureWaits = picture.video() && still;
             }
@@ -628,8 +637,9 @@ int main(int argc, char** argv) {
             } else if (nowMs - paceMs >= 10000) {
                 const evo::FrameGapStats gaps = app.video.takeFrameGaps();
                 // With the sound box, the music's acks the car gave before playing it (core/played_acks.hpp), and the
-                // times its output ran dry while it played (evo_audio_out.hpp).
-                char music[400] = "";
+                // times its output ran dry while it played (evo_audio_out.hpp); and whether the phone was told to
+                // play on since the last line (music_resume.hpp).
+                char music[440] = "";
                 if (phoneAudio) {
                     // The music's clock (platform/music_clock.hpp): heard that late of its time, its speed, its latency
                     // and the late messages kept, the silence put in and the sound dropped by the output, its places
@@ -665,8 +675,9 @@ int main(int argc, char** argv) {
                         const size_t at = strlen(late);
                         snprintf(late + at, sizeof(late) - at, "; floors %d ms apart", c.floorsApartMs);
                     }
-                    snprintf(music, sizeof(music), "; music: %u acked by force, %u cut(s); %s; picture %u kB/s%s",
-                             app.session.takeForcedAcks(), app.carAudio.takeMusicCuts(), clock,
+                    snprintf(music, sizeof(music), "; music: %u acked by force, %u cut(s)%s; %s; picture %u kB/s%s",
+                             app.session.takeForcedAcks(), app.carAudio.takeMusicCuts(),
+                             app.carAudio.takeResumed() ? ", played on after Bluetooth" : "", clock,
                              picture.lastSecond() / 1000, late);
                 }
                 ELOG("Session",

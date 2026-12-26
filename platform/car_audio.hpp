@@ -44,6 +44,7 @@
 #include "audio_routes.hpp"
 #include "evo_audio_out.hpp"
 #include "music_clock.hpp"
+#include "music_resume.hpp"
 #include "played_acks.hpp"
 #include "rate_converter.hpp"
 #include "vmost_client.hpp"
@@ -65,15 +66,17 @@ const unsigned kCarRate = 44100;
 // late).
 const unsigned kMediaWaitMs = 2000, kGuidanceWaitMs = 4000;
 // The lead the music's acks give the phone (core/played_acks.hpp) at its most: the music clock's latency above its
-// second is added to it (takenQuery). The music's queue keeps room for it and for the phone's whole window.
+// base is added to it (takenQuery), so that it is the same whatever the base. The music's queue keeps room for it and
+// for the phone's whole window.
 const unsigned kMediaLeadMostMs =
-    aa::PlayedAcks::kLeadMs + static_cast<unsigned>((MusicClock::kLatencyMostUs - MusicClock::kLatencyUs) / 1000);
+    static_cast<unsigned>(MusicClock::kLatencyMostUs / 1000) - aa::PlayedAcks::kUnderLatencyMs;
 // The music of a phone that stamps it (all those seen) is placed on the phone's clock (platform/music_clock.hpp, as
-// CarPlay plays its sound): heard a second after the quickest way through the link, more for a while after sound came
-// late, silence where its sound is missing, its speed following the phone's clock; and while the phone's picture is a
-// video and the car stands still, the picture is shown on that clock too, with its sound (platform/picture_delay.hpp).
-// A pause, a skip or a new track is heard that much later. Music that is not stamped is gathered this long before it
-// starts playing, what covers a stall of the Wi-Fi link (evo_audio_out.hpp), and plays as it comes.
+// CarPlay plays its sound): heard 0.8 s after the quickest way through the unit's own Wi-Fi, 0.2 s over USB (setUsb),
+// more for a while after sound came late, silence where its sound is missing, its speed following the phone's clock;
+// and while the phone's picture is a video and the car stands still, the picture is shown on that clock too, with its
+// sound (platform/picture_delay.hpp). A pause, a skip or a new track is heard that much later. Music that is not
+// stamped is gathered this long before it starts playing, what covers a stall of the Wi-Fi link (evo_audio_out.hpp),
+// and plays as it comes.
 const unsigned kMediaGatherMs = 1000;
 // The video frames a phone on the Wi-Fi may send ahead of our acks (AASession::setVideoWindow; 10 otherwise). In a
 // car, while the phone's radio rate fell for a second or two, its music came 0.3 to 1.8 s late behind the frames
@@ -87,6 +90,8 @@ class CarAudio : public VmostPeer {
 public:
     // The phone is to be told it lost the sound (it pauses its media): AASession::postAudioLoss.
     using LossCallback = void (*)(void* user);
+    // The phone is to be told to play its music on (the "play" key, never the toggle).
+    using PlayCallback = void (*)(void* user);
 
     CarAudio();
     ~CarAudio();
@@ -94,10 +99,20 @@ public:
     // At the service's start, with the box ticked: a car with Wi-Fi (CARPLAY.service's condition), the car's libasound
     // loaded, and the outputs' threads started. False otherwise, the reason kept for the session's question.
     bool start(LossCallback loss, void* user);
+    // The music paused by the switch from the car's Bluetooth audio plays on (music_resume.hpp). Before start().
+    void setPlay(PlayCallback play, void* user) {
+        play_ = play;
+        playUser_ = user;
+    }
     // Sound through Android Auto cannot run in this service (no vMOST reader): why, kept as given.
     void refuseStart(const char* why);
     // The maintenance profile: the exchange with the car logged step by step. Before start().
     void keepLogs(bool on) { details_ = on; }
+    // The phone's link: USB (a cable or a wireless dongle), or the unit's own Wi-Fi (the default). The music clock's
+    // base latency, and the acks' lead, follow it. Before start() and any session.
+    void setUsb(bool usb) { clock_ = MusicClock(MusicClock::latencyFor(usb)); }
+    // The lead of the music's acks for that link: for AASession::setAudioPath, with takenQuery.
+    uint32_t ackLeadMs() const { return aa::PlayedAcks::leadMs(static_cast<uint32_t>(clock_.baseUs() / 1000)); }
     // After the vMOST reader stopped (its finish() gave the routes back): the outputs' threads end.
     void stop();
 
@@ -111,6 +126,8 @@ public:
                         void* self);
     // AASession's AudioTakenQuery: the media output's counts and format; false for the prompts, acked as they come.
     static bool takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uint32_t* perSecond, void* self);
+    // AASession's PlaybackStateCallback: the phone's music plays, is paused or stopped.
+    static void onPlaybackState(uint32_t state, void* self);
     void sessionEnded();
     // The phone's microphone opened or closed (the Assistant): the voice that follows is for the speech route.
     void microphone(bool open);
@@ -122,10 +139,14 @@ public:
     // source that takes the music's place right after the phone came is then theirs, not iDrive's last one brought
     // back.
     void driverInput();
+    // The driver did something the phone gets: a touch, a key, the controller. Its music is theirs from here.
+    void phoneInput();
     // Android Auto has the screen, or not (the main loop, at each turn): taking it ends what driverInput() said.
     void screenOwned(bool owned);
     // The music's cuts since the last call (EvoAudioOut::takeCuts): for the [Session] line.
     unsigned takeMusicCuts() { return media_.takeCuts(); }
+    // The times the phone was told to play on after a switch from Bluetooth, since the last call: the same line.
+    unsigned takeResumed() { return resumed_.exchange(0); }
     // A picture of the phone stamped ptsUs, read now: true with dueMs (monoMs()) when it should wait to come out with
     // its sound (the music placed on the phone's clock and played by the car). Every picture, so that the clock knows
     // the picture's floor and stamps before a video. The session thread, as the music.
@@ -161,15 +182,19 @@ private:
     void logSessionRefusal(const char* why);
     bool send(uint32_t nowMs, VmostPort& port);  // what the routes ask; false when vmostd took one not
     void sync(uint32_t nowMs);                   // the outputs follow the routes, the routes know the outputs
-    void report();                               // the phone told of a loss, a refusal said, the steps logged
-    void logDetails();                           // the routes' notes and the outputs' changes (maintenance profile)
+    void report(uint32_t nowMs);  // the phone told of a loss, or to play on; a refusal said, the steps logged
+    void logDetails();            // the routes' notes and the outputs' changes (maintenance profile)
 
     mutable pthread_mutex_t mu_;
     audio::AudioRoutes routes_;  // under mu_
+    audio::MusicResume resume_;  // under mu_
     EvoAudioOut media_;
     EvoAudioOut guidance_;  // the prompts': on carplay_alt, or tts while the prompt of the moment is on 0x319
     LossCallback loss_;
     void* lossUser_;
+    PlayCallback play_;
+    void* playUser_;
+    std::atomic<unsigned> resumed_;
     bool started_;
     uint32_t startMs_;
     const char* startRefusal_;

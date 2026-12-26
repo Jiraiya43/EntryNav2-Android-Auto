@@ -30,9 +30,15 @@ struct UsbLoopSetup {
     UsbDevice* (*open)(unsigned bus, unsigned address);  // openUsbDevice; the tests have their own
     unsigned turnMs;                                     // between two looks at the bus
     unsigned afterResetMs;                               // a reset phone leaves the bus and comes back: not looked at
-    unsigned returnMs;  // how long a phone asked to switch is watched closely for its return as an accessory
+    unsigned returnMs;    // how long a phone asked to switch is watched closely for its return as an accessory
+    unsigned heldRestMs;  // a phone another program keeps through its resets is left to it this long
     UsbLoopSetup()
-        : sysfs("/sys/bus/usb/devices"), open(openUsbDevice), turnMs(500), afterResetMs(2000), returnMs(5000) {}
+        : sysfs("/sys/bus/usb/devices"),
+          open(openUsbDevice),
+          turnMs(500),
+          afterResetMs(2000),
+          returnMs(5000),
+          heldRestMs(30000) {}
 };
 
 // Runs until a stop is requested.
@@ -41,10 +47,11 @@ struct UsbLoopSetup {
 // its interface 0 is claimed at once, before the car's own USB service looks at it. An interface another program
 // holds is never taken from it. An accessory this loop cannot use (left by an earlier session, made by the car for
 // itself, or held by another program) is no use to the phone either: the phone alone is reset, which is what
-// unplugging it does, and it is
-// asked again. A phone that says nothing may be showing a question to its owner: it is tried again as it is, without
-// a reset. After 3 resets with no session that held, the phone is left alone until it is plugged in again; so is a
-// phone that took the switch request 5 times without ever coming back as an accessory.
+// unplugging it does, and it is asked again. A phone that says nothing may be showing a question to its owner: it is
+// tried again as it is, without a reset. After 3 resets with no session that held, the phone is left alone until it is
+// plugged in again, but one that another program held each time is tried again after 30 s, 4 times: after a drop, the
+// car's own USB service can keep it for a minute. A phone that took the switch request 5 times without ever coming
+// back as an accessory is left alone too.
 void runUsbLoop(const UsbLoopSetup& setup, UsbHost& host);
 
 }  // namespace evo

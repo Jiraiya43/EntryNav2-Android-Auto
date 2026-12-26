@@ -230,6 +230,8 @@ const char* exitWord(int language) {
                    "da";
         case aa::kLanguagePolish:
             return "Zjazd";
+        case aa::kLanguageTurkish:
+            return "\xc3\x87\xc4\xb1k\xc4\xb1\xc5\x9f";
         default:
             return "Exit";
     }
@@ -318,6 +320,29 @@ bool metresToManeuver(const Maneuver& m, double& metres) {
     }
     metres = value * perUnit;
     return usableMetres(metres);  // strtod also reads "inf", "nan", "-5" and "1e300"
+}
+
+bool BareZero::holds(const Maneuver& m, double now, double waitS) {
+    const double kNearM = 300.0;  // no car covers more between two of the phone's distances
+    if (m.hasMetres || m.distanceText != "0") {
+        waiting_ = false;
+        double metres;
+        if (metresToManeuver(m, metres)) {
+            known_ = true;
+            last_ = m;
+            metres_ = metres;
+        }
+        return false;
+    }
+    if (known_ && metres_ <= kNearM && m.sameTurn(last_)) {
+        return false;
+    }
+    if (!waiting_ || (now - since_ >= waitS && !m.sameTurn(waited_))) {
+        waiting_ = true;
+        waited_ = m;
+        since_ = now;
+    }
+    return now - since_ < waitS;
 }
 
 void milesAndFeet(double metres, std::string& text, int& displayUnit) {

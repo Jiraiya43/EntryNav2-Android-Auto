@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The phone's music acked as the car plays it (core/played_acks.hpp): acked once its end is within the lead of what
 // the car took, oldest first; one that waited a second anyway; everything at once when the stream stops; the counts
-// wrapping at 2^32. Then a phone, a laggy link and the car's output simulated millisecond by millisecond: with round
-// trips of 100, 200 and 300 ms and a stall of 400 ms, the music never runs dry, nothing is dropped and the phone's
+// wrapping at 2^32. Then a phone, a laggy link and the car's output simulated millisecond by millisecond: with the
+// lead of the unit's Wi-Fi, round trips of 100, 200 and 300 ms and a stall of 400 ms, and with USB's, round trips up to
+// 100 ms and a stall of 150 ms, the music never runs dry, nothing is dropped and the phone's
 // lead stays bounded.
 #include <stdio.h>
 #include <stdlib.h>
 
 #include <deque>
 #include <utility>
+#include <vector>
 
 #include "played_acks.hpp"
 
@@ -78,8 +80,10 @@ void bounded() {
         acks.add(i, 0);
     }
     CHECK(acks.due(0, 0, 1) == 3 && acks.size() == PlayedAcks::kMaxWaiting);
-    CHECK(PlayedAcks::leadBytes(kPerSecond) == PlayedAcks::kLeadMs * kPerMs);
-    CHECK(PlayedAcks::leadBytes(16000 * 2) == PlayedAcks::kLeadMs * 32);  // 16 kHz mono: its own bytes
+    // A tenth of a second less than the music's latency: 0.8 s over the unit's Wi-Fi, 0.2 s over USB.
+    CHECK(PlayedAcks::leadMs(800) == 700 && PlayedAcks::leadMs(200) == 100 && PlayedAcks::leadMs(50) == 0);
+    CHECK(PlayedAcks::leadBytes(kPerSecond, 700) == 700 * kPerMs);
+    CHECK(PlayedAcks::leadBytes(16000 * 2, 100) == 100 * 32);  // 16 kHz mono: its own bytes
 }
 
 // What the simulation saw.
@@ -94,9 +98,9 @@ struct Played {
 // trip each way and holds everything for stallMs from stallAt; the car's output: what came waits in its queue, goes
 // to ALSA's 200 ms buffer 20 ms at a time as room frees, ALSA starting once its buffer is full and playing 1 ms a
 // millisecond; the acks as AASession sends them. 20 s.
-Played simulate(uint32_t roundTripMs, uint32_t stallAt, uint32_t stallMs) {
+Played simulate(uint32_t leadMs, uint32_t roundTripMs, uint32_t stallAt, uint32_t stallMs) {
     const uint32_t message = 10 * kPerMs, chunk = 20 * kPerMs, buffer = 200 * kPerMs;
-    const uint32_t lead = PlayedAcks::leadBytes(kPerSecond);
+    const uint32_t lead = PlayedAcks::leadBytes(kPerSecond, leadMs);
     std::deque<std::pair<uint32_t, uint32_t>> toCar;  // a message: when it arrives, the count at its end
     std::deque<uint32_t> toPhone;                     // an ack: when it arrives
     PlayedAcks acks;
@@ -155,14 +159,13 @@ Played simulate(uint32_t roundTripMs, uint32_t stallAt, uint32_t stallMs) {
     return p;
 }
 
-void laggyLink() {
+void laggyLink(uint32_t leadMs, const std::vector<uint32_t>& roundTrips, uint32_t stallMs) {
     const uint32_t message = 10 * kPerMs;
-    const uint32_t lead = PlayedAcks::leadBytes(kPerSecond);
+    const uint32_t lead = PlayedAcks::leadBytes(kPerSecond, leadMs);
     // The car's queue keeps room for the lead and one more message than the window (EvoAudioOut::roomFor).
     const uint32_t room = lead + (PlayedAcks::kWindow + 1) * message;
-    const uint32_t roundTrips[] = {100, 200, 300};
-    for (size_t i = 0; i < sizeof(roundTrips) / sizeof(roundTrips[0]); ++i) {
-        const Played p = simulate(roundTrips[i], 8000, 400);
+    for (size_t i = 0; i < roundTrips.size(); ++i) {
+        const Played p = simulate(leadMs, roundTrips[i], 8000, stallMs);
         if (p.underruns || p.mostQueued > room) {
             fprintf(stderr, "round trip %u ms: %u underruns, %u ms queued at most\n", roundTrips[i], p.underruns,
                     p.mostQueued / kPerMs);
@@ -183,8 +186,10 @@ int main() {
     flushed();
     bounded();
     puts("PASS played acks: acked once near what the car took, oldest first; anyway after a second; all at a stop");
-    laggyLink();
+    laggyLink(PlayedAcks::leadMs(800), {100, 200, 300}, 400);
+    laggyLink(PlayedAcks::leadMs(200), {2, 20, 100}, 150);
     puts(
-        "PASS played acks, laggy link: 100, 200 and 300 ms round trips and a 400 ms stall, never dry, nothing dropped");
+        "PASS played acks, laggy link: the unit's Wi-Fi with 100, 200 and 300 ms round trips and a 400 ms stall, USB "
+        "with 2, 20 and 100 ms and a 150 ms stall, never dry, nothing dropped");
     return 0;
 }

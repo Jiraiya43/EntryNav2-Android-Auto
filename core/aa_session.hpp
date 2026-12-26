@@ -41,6 +41,8 @@ using NavStatusCallback = void (*)(uint16_t, const uint8_t*, size_t, void*);
 // The phone's track details (channel 12, 0x8003: title, artist, album; media_metadata.hpp), when they change: never
 // twice the same in a row within a session; each session starts from none.
 using MediaMetadataCallback = void (*)(const MediaMetadata&, void*);
+// The phone's playback state (channel 12, 0x8001: 1 stopped, 2 playing, 3 paused), when it changes.
+using PlaybackStateCallback = void (*)(uint32_t state, void*);
 // A monotonic clock in microseconds, read on the session thread (setClock).
 using MonotonicClock = uint64_t (*)(void*);
 // Sound through Android Auto: what the phone does on one of its audio streams (AudioEvent, aa_protocol.hpp).
@@ -78,9 +80,9 @@ public:
     // The phone ended this session with ByeBye (the user left Android Auto), rather than going silent or breaking the
     // connection. Read by the ended callback; reset by start().
     bool phoneSaidGoodbye() const { return goodbye_.load(); }
-    // The car gives the session up, as when the phone is gone (its video decoder stalled). From a callback on the
-    // session thread only: the session ends once that callback returns, its ended callback runs, and
-    // phoneSaidGoodbye() stays false.
+    // The car gives the session up, as when the phone is gone (its video decoder stalled): the session ends once the
+    // callback that calls this returns, or, called from another thread, with the phone's next message (a silent phone
+    // is pinged after 2 s). Its ended callback runs, and phoneSaidGoodbye() stays false.
     void giveUp() { givenUp_ = true; }
 
     // Set before start().
@@ -91,6 +93,7 @@ public:
     void setMicRequestCallback(MicRequestCallback cb, void* user_data = nullptr);
     void setNavStatusCallback(NavStatusCallback cb, void* user_data = nullptr);
     void setMediaMetadataCallback(MediaMetadataCallback cb, void* user_data = nullptr);
+    void setPlaybackStateCallback(PlaybackStateCallback cb, void* user_data = nullptr);
     // For the tests, which move time themselves: a clock in place of CLOCK_MONOTONIC for everything the session times
     // (the phone's silence and our pings, the TLS deadline, keyframe requests, the car location's age, the timestamps
     // it sends). While it waits for the phone, the session then looks at it every lookMs instead of once a second.
@@ -98,9 +101,10 @@ public:
     // Sound through Android Auto. Without a query, or when it says no, the discovery keeps media and guidance on the
     // car's Bluetooth and the phone's audio streams only count; with its yes, the media and guidance sinks are
     // declared and their streams go to the callback. With `taken`, the music's messages are acked as the car plays
-    // them (core/played_acks.hpp) instead of as they come, and the phone is given a wider window for them.
+    // them (core/played_acks.hpp) instead of as they come, takenLeadMs ahead of what it took (PlayedAcks::leadMs), and
+    // the phone is given a wider window for them.
     void setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data = nullptr,
-                      AudioTakenQuery taken = nullptr);
+                      AudioTakenQuery taken = nullptr, uint32_t takenLeadMs = 0);
     void setTouchForwarding(bool on) { inbox_.setTouchForwarding(on); }  // on by default; keys go either way
     // The program's version, announced to the phone as the head unit's software version; kept as given. None by
     // default: "0.0.0".
@@ -140,8 +144,9 @@ public:
     void postRelativeEvent(uint32_t keycode, int delta);  // rotary steps (keycode 65536, ROTARY_CONTROLLER)
     // The car takes (false) or gives back (true) the screen: an unrequested video focus indication.
     void postVideoFocus(bool projected);
-    // The decoder lost a video frame. Any thread; the session asks the phone for a keyframe when it may.
-    void postKeyframeRequest();
+    // The decoder lost a video frame, or was replaced (newDecoder) and waits for a keyframe. Any thread; the session
+    // asks the phone for one when it may (keyframe_request.hpp).
+    void postKeyframeRequest(bool newDecoder = false);
     // The car's day or night, kept across sessions: a NIGHT_MODE event once the phone started that sensor.
     void postNightMode(bool night);
     // The car's own navigation guides (true) or not, kept across sessions: one guidance at a time. While it guides,
@@ -214,7 +219,7 @@ private:
     // The phone's guidance starts or ends (its focus requests, its guidance state): true when a start just had the car
     // stop its own guidance.
     bool onPhoneGuidance(bool guides);
-    void askKeyframe();
+    void askKeyframe(bool newDecoder);
 
     // One handler per route (aa_channels.cpp); dispatch() is false when the session must end.
     bool dispatch(uint8_t channel, const Message& message);
@@ -251,6 +256,7 @@ private:
     Callback<MicRequestCallback> microphone_;
     Callback<NavStatusCallback> navigation_;
     Callback<MediaMetadataCallback> metadataCb_;
+    Callback<PlaybackStateCallback> playbackCb_;
     Callback<MonotonicClock> clock_;
     int lookMs_;  // the longest wait on the phone's socket before the clock is read again
     Callback<AudioCallback> audio_;
@@ -264,6 +270,7 @@ private:
     Callback<CarGuidanceStop> carStop_;
     AudioPathQuery audioPath_;
     AudioTakenQuery audioTaken_;
+    uint32_t audioLeadMs_;  // the lead of the acks that go with it
     DisplayPlan display_;
 
     CarInbox inbox_;
@@ -271,9 +278,9 @@ private:
     std::atomic<uint32_t> forcedAcks_;
     std::atomic<bool> goodbye_;  // set on the session thread, read by the ended callback
     // Session thread only.
-    uint64_t lastReceivedMs_;  // when the phone last sent anything, 0 before its first byte
-    uint64_t connectedMs_;     // when the session thread started on this connection
-    bool givenUp_;             // giveUp() was called
+    uint64_t lastReceivedMs_;    // when the phone last sent anything, 0 before its first byte
+    uint64_t connectedMs_;       // when the session thread started on this connection
+    std::atomic<bool> givenUp_;  // giveUp() was called
     TlsClient tls_;
     MessageAssembler assembler_;
     bool videoReady_;   // the phone set the video channel up: a focus can go

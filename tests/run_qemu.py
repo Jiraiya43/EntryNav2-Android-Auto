@@ -52,6 +52,7 @@ CASES = [
     ("video-presentation", "tests/test-video-presentation-arm", [], None),
     ("input", "tests/test-evo-input-arm", [str(ROOT / "tests/fake-vmostclient-arm.so")], None),
     ("audio-routes", "tests/test-audio-routes-arm", [], None),
+    ("music-resume", "tests/test-music-resume-arm", [], None),
     ("played-acks", "tests/test-played-acks-arm", [], None),
     ("rate-converter", "tests/test-rate-converter-arm", [], None),
     ("car-audio", "tests/test-car-audio-arm", [str(ROOT / "tests/fake-libasound-arm.so")], None),

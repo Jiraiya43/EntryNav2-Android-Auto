@@ -311,6 +311,7 @@ void exitLabels() {
          "Sa\xc3\xad"
          "da 2"},
         {aa::kLanguagePolish, "Zjazd 2"},
+        {aa::kLanguageTurkish, "\xc3\x87\xc4\xb1k\xc4\xb1\xc5\x9f 2"},
         {aa::kLanguageUnknown, "Exit 2"},
         {7, "Exit 2"},  // Dutch (Belgium): no texts in the app
         {aa::kHighestLanguage, "Exit 2"},
@@ -321,7 +322,7 @@ void exitLabels() {
     }
     // iDrive's own numbers (HmiMain3D's CLanguageCode::getCode), not its text databases': Russian 14, Portuguese 17.
     CHECK(aa::kLanguageGerman == 1 && aa::kLanguageFrench == 6 && aa::kLanguageRussian == 14 &&
-          aa::kLanguagePortuguese == 17 && aa::kLanguagePolish == 18);
+          aa::kLanguagePortuguese == 17 && aa::kLanguagePolish == 18 && aa::kLanguageTurkish == 20);
     // Room: short words in the app's letters; the longest label stays whole in the F-series street field (30
     // characters) and leaves 16 of them to the road.
     for (int language = -1; language <= aa::kHighestLanguage + 1; ++language) {

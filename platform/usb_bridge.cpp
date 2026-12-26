@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstring>
 #include <vector>
 
 #include "aa_frame.hpp"
@@ -45,6 +46,7 @@ UsbBridge::UsbBridge(UsbDevice* device, const AccessoryEndpoints& endpoints, int
       socket_(socketFd),
       thread_(0),
       started_(false),
+      error_(0),
       stop_(false),
       finished_(false),
       phoneLeft_(false),
@@ -91,8 +93,9 @@ void UsbBridge::run() {
     ELOG("UsbBridge", "phone on USB: in 0x%02x, out 0x%02x, packets of %u", endpoints_.in, endpoints_.out,
          endpoints_.outPacket);
     const char* why = carry();
-    ELOG("UsbBridge", "ended: %s; %llu bytes from the phone, %llu to it", why,
-         static_cast<unsigned long long>(fromPhone_.load()), static_cast<unsigned long long>(toPhone_.load()));
+    ELOG("UsbBridge", "ended: %s%s%s%s; %llu bytes from the phone, %llu to it", why, error_ ? " (" : "",
+         error_ ? strerror(error_) : "", error_ ? ")" : "", static_cast<unsigned long long>(fromPhone_.load()),
+         static_cast<unsigned long long>(toPhone_.load()));
     if (device_) {
         device_->releaseInterface(0);
         delete device_;
@@ -120,6 +123,7 @@ const char* UsbBridge::carry() {
         // One read in flight, unless the session has not yet taken the last one: the phone then waits, as on TCP.
         if (!reading && forSessionAt == forSession.size()) {
             if (!device_->submit(&in)) {
+                error_ = errno;
                 why = "read refused";
                 break;
             }
@@ -131,6 +135,7 @@ const char* UsbBridge::carry() {
             out.data.assign(forPhone.begin(), forPhone.begin() + frame);
             forPhone.erase(forPhone.begin(), forPhone.begin() + frame);
             if (!device_->submit(&out)) {
+                error_ = errno;
                 why = "write refused";
                 break;
             }
@@ -139,6 +144,7 @@ const char* UsbBridge::carry() {
             // A transfer that fills its last packet does not end for the phone: an empty packet ends it.
             if (frame % endpoints_.outPacket == 0) {
                 if (!device_->submit(&empty)) {
+                    error_ = errno;
                     why = "write refused";
                     break;
                 }
@@ -151,6 +157,7 @@ const char* UsbBridge::carry() {
             if (transfer == &in) {
                 reading = false;
                 if (transfer->status) {
+                    error_ = -transfer->status;
                     why = "read failed";
                 } else {
                     forSession.assign(in.data.begin(), in.data.begin() + in.done);
@@ -160,6 +167,7 @@ const char* UsbBridge::carry() {
             } else {
                 --writing;
                 if (transfer->status || transfer->done != transfer->data.size()) {
+                    error_ = -transfer->status;
                     why = "write failed";
                 } else {
                     toPhone_ += transfer->done;

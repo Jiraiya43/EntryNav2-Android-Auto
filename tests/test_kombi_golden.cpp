@@ -1765,6 +1765,30 @@ void runtimeSection(Golden& out) {
         r.stop();
         r.expect("stop", 18 + 6 + 14 + 1 + 6 + 97 + 6, 0.1);
     }
+    {
+        // Refused at the lane model (#415, a G20 of iDrive 202402191339): in place, request 5 of the part's update
+        // block, the part goes again without lanes, with no cancel; in a whole graph, request 11, after the cancel.
+        RuntimeRun r(out, "refused at the lane row: no lanes until the next session");
+        r.kombi().answerWithError(18);
+        const size_t inPlace = 18 + 6 + 14;
+        r.kombi().answerWithError(inPlace + 5);
+        r.start(false);
+        r.send(test);
+        r.expect("the part", inPlace, 0.6);
+        Step laned(8, "OAK AVE");
+        laned.lanes.push_back(lane(5));
+        laned.lanes.push_back(lane(5, 1));
+        r.send(guiding(laned, positionMessage(400, "0.3", 5)));
+        r.expect("in place refused, then the part", inPlace + 5 + 14, 0.3);
+        r.sessionEnded();
+        const size_t base = inPlace + 5 + 14 + 6;
+        r.expect("session ended", base);
+        r.kombi().answerWithError(base + 11);
+        r.send(guiding(laned, positionMessage(400, "0.3", 5)));
+        r.expect("whole graph refused, then without lanes", base + 11 + 6 + 97, 0.6);
+        r.stop();
+        r.expect("stop", base + 11 + 6 + 97 + 6, 0.1);
+    }
 }
 
 }  // namespace

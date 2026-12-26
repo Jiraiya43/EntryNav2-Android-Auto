@@ -21,9 +21,17 @@
 // unanswered for 10 s. An answer that belongs to none of our calls (a refused size read, an answer nobody waits for) is
 // logged once per function and operation, with its first bytes (a text's characters never).
 //
-// Not every car answers the six reads usably: a MINI F56 (#88) and a MINI F60 (#316) refused them with 0x41, an F45
-// with error 05 (#79), an F31 too (#319), and an F20 left them unanswered (#370). The fields such a cluster uses cannot
-// be learned from the BMW navigation. As read in the head unit's software, it sends its HUD_Terminal calls through
+// Not every car answers the six reads usably: a MINI F56 (#88), F60 (#316) and Cooper SE (#431) refused them with 0x41,
+// an F45 with error 05 (#79), an F31 too (#319), and an F20 left them unanswered (#370). A cluster that refuses all six
+// with 0x41, in a car whose coding doesn't rule out the BMW navigation, is asked again at once the way that navigation
+// talks to it, through vmostd's packetizer (next paragraph), each call flushed as it goes; if it answers there, every
+// later call goes the same way until the service stops, and if not, the next try starts with single calls again. Seen
+// on the Cooper SE: six sizes refused, then all six read in packets, and the maneuvers drawn on the head-up display.
+// The packet connection to the cluster is the navigation's, which opens it when the cluster appears: it is neither
+// opened nor closed here.
+//
+// The fields of a cluster that doesn't answer cannot be learned from the BMW navigation. As read in the head unit's
+// software, it sends its HUD_Terminal calls through
 // vmostd's packetizer (vmostMostMsgSend on channel 2), flushed as one 0x300 Start (OpType 0) per batch; and a copy
 // (shadow) only gets reports, never another client's request, and of those only the ones whose function this client
 // asked itself or set a notification for (vmostd's filter keys on the FBlock plus the function's low byte). So the
@@ -106,6 +114,9 @@
 namespace evo {
 namespace kombi {
 
+// The car's navigation variant as the iDrive app wrote it (nav_coding.hpp); -1 when it isn't known.
+int codedNavigationVariant(const std::string& path);
+
 const uint8_t kHudFblock = 0x82, kHudInstance = 0x00;
 const uint8_t kRegistryFblock = 0x02, kRegistryInstance = 0x00;
 const uint16_t kRegistryAddress = 0x0100;  // the NetworkMaster
@@ -186,6 +197,7 @@ private:
     bool showing_;
     HudView view_;
     Maneuver turn_;  // the maneuver shown
+    BareZero zero_;
     bool gapOn_, noDistanceOn_;
     double gapAt_, noDistanceAt_, distanceAt_;
 };
@@ -269,6 +281,8 @@ private:
     void decide(uint32_t now);
     void queue(Batch batch, const HudCalls& calls);
     void sendNext(uint32_t now, VmostPort& port);
+    int sendCall(const HudCall& call, VmostPort& port);  // 0: handed to vmostd
+    bool packetsWorthTrying() const;                     // the size reads all refused with 0x41, as single calls
     void endBatch();
     void stop(const char* why);
     void mark(bool up);
@@ -352,6 +366,9 @@ private:
     uint32_t sizesAskedAt_;
     int sizeTries_;
     unsigned sizeRefusals_;
+    unsigned sizesAsked_, sizesUnavailable_;  // the size reads of the last asking, and those refused with 0x41
+    bool canFlush_;                           // the car's library has the packetizer's flush
+    bool packets_;                            // the calls go through the packetizer
     // The kept file, and another client's calls that reach the service (kombi_most_layout.hpp)
     HudObserver observer_;
     KeptLayout kept_;

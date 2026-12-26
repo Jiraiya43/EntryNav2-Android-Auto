@@ -38,7 +38,19 @@ struct Seen {
 
 class FakeKombi {
 public:
-    FakeKombi() : listen_(-1), port_(0), quit_(false), cookieMs_(0), refuseUntil_(0), connections_(0), active_(0) {
+    FakeKombi()
+        : listen_(-1),
+          port_(0),
+          quit_(false),
+          cookieMs_(0),
+          refuseUntil_(0),
+          refuseCode_(1),
+          instances_(false),
+          instance_(0),
+          createCode_(0),
+          createLength_(0),
+          connections_(0),
+          active_(0) {
         pthread_mutex_init(&mu_, nullptr);
         listen_ = socket(AF_INET, SOCK_STREAM, 0);
         const int one = 1;
@@ -72,10 +84,28 @@ public:
 
     uint16_t port() const { return port_; }
 
-    // The n-th request (from 1, over every connection) is answered with return code 1.
-    void refuse(size_t n) {
+    // The n-th request (from 1, over every connection) is answered with return code 1, or this one.
+    void refuse(size_t n, uint8_t code = 1) {
         lock();
         refused_.insert(n);
+        refuseCode_ = code;
+        unlock();
+    }
+    // From now on the cluster has no guidance instance, as without BMW's navigation or after its own restart: a request
+    // with another handle than the instance's is refused with an ERROR message, code 0x21, no body.
+    void loseInstance() {
+        lock();
+        instances_ = true;
+        instance_ = 0;
+        unlock();
+    }
+    // How it answers ric_create (0x0001): with this code and body. With code 0, the body's first four bytes are the new
+    // instance's handle. length: the length field sent instead of the true one.
+    void answerCreate(uint8_t code, const std::vector<uint8_t>& body, uint32_t length = 0) {
+        lock();
+        createCode_ = code;
+        createBody_ = body;
+        createLength_ = length;
         unlock();
     }
     // Every request is refused until this time (secondsNow()).
@@ -200,6 +230,10 @@ private:
         return nullptr;
     }
 
+    static uint32_t handleOf(const std::vector<uint8_t>& body) {
+        return body.size() < 4 ? 0 : static_cast<uint32_t>(body[0]) << 24 | body[1] << 16 | body[2] << 8 | body[3];
+    }
+
     static bool readAll(int fd, uint8_t* p, size_t n) {
         while (n) {
             const ssize_t got = recv(fd, p, n, 0);
@@ -238,15 +272,32 @@ private:
             const size_t n = f->seen_.size();
             const bool refused = f->refused_.count(n) || secondsNow() < f->refuseUntil_;
             const bool hangUp = f->hangUps_.count(n) != 0;
+            uint8_t type = 0x80, code = refused ? f->refuseCode_ : 0;
+            std::vector<uint8_t> answer;
+            uint32_t answerLength = 8;
+            if (f->instances_ && s.method == 0x0001) {
+                type = f->createCode_ ? 0x81 : 0x80;
+                code = f->createCode_;
+                answer = f->createBody_;
+                answerLength = f->createLength_ ? f->createLength_ : static_cast<uint32_t>(8 + answer.size());
+                if (!code && answer.size() >= 4) {
+                    f->instance_ = handleOf(answer);
+                }
+            } else if (f->instances_ && !refused && (!f->instance_ || handleOf(s.body) != f->instance_)) {
+                type = 0x81;
+                code = 0x21;
+            }
             f->unlock();
             if (hangUp) {
                 break;
             }
-            h[4] = h[5] = h[6] = 0;
-            h[7] = 8;
-            h[14] = 0x80;
-            h[15] = refused ? 1 : 0;
-            if (send(c->fd, h, sizeof(h), MSG_NOSIGNAL) != static_cast<ssize_t>(sizeof(h))) {
+            for (int i = 0; i < 4; ++i) {
+                h[4 + i] = static_cast<uint8_t>(answerLength >> (24 - 8 * i));
+            }
+            h[14] = type;
+            h[15] = code;
+            answer.insert(answer.begin(), h, h + sizeof(h));
+            if (send(c->fd, &answer[0], answer.size(), MSG_NOSIGNAL) != static_cast<ssize_t>(answer.size())) {
                 break;
             }
         }
@@ -278,6 +329,12 @@ private:
     bool quit_;
     int cookieMs_;
     double refuseUntil_;
+    uint8_t refuseCode_;
+    bool instances_;     // requests are checked against instance_
+    uint32_t instance_;  // its handle; 0: none
+    uint8_t createCode_;
+    std::vector<uint8_t> createBody_;
+    uint32_t createLength_;
     int connections_;
     int active_;
     std::set<int> open_;

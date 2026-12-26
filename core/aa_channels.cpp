@@ -538,6 +538,9 @@ void AASession::onPlaybackStatus(uint16_t id, const Message& message) {
     if (state != playbackState_) {
         playbackState_ = state;
         printf("[AASession] media status ch12: state %u\n", state);
+        if (playbackCb_.fn && state != kNoField) {
+            playbackCb_.fn(state, playbackCb_.user);
+        }
     }
     const uint32_t seconds = bodyField(message, 3);  // the position in the track
     TrackJump jump = TrackJump();

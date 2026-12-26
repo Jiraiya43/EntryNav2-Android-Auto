@@ -61,6 +61,14 @@
 //   keeps refusing included) refuses sound through Android Auto for what follows (the next sessions keep Bluetooth);
 //   the session that runs keeps going, its sound dropped. ErrorAck's code is not read: which codes mean a passing state
 //   (a call) is not known on this car.
+// - One refusal is the moment's, not the car's: nothing connected at all, an empty table, is the car's sound switched
+//   off with the ignition while Android Auto stays connected (the reference car, twice: 0x315 left the table, which
+//   emptied within 50 ms, and the build 2 s later was refused, 07 01 03 15; its 42 other builds, granted, all had
+//   something in the table). So a refusal is judged by the tables that follow it: one read at once, one kJudgeMs later
+//   (the connections go one by one), and whatever the car sends between them. One of them empty: the refusal does not
+//   count, the next sound asks again; nor when the table read right before 0x315 was asked was empty, nor when the car
+//   grants a route meanwhile. Otherwise it counts, as when no table comes. Meanwhile the phone was told it lost the
+//   sound, a prompt was dropped, the Assistant's voice went on with 0x31A.
 // - A build given up (the service stops while it is asked, or its answer came too late) is remembered until 30 s after
 //   its sending: the ConnectionMaster may answer it after our removal, and a grant then is removed again.
 // - With reporting on (the maintenance profile), each step of the exchange is noted as a short text for the service's
@@ -89,6 +97,8 @@ const uint32_t kOpGet = 0x1, kOpStartResultAck = 0x6, kOpErrorAck = 0x9, kOpProc
 const uint16_t kMediaConnection = 0x315;     // CarPlay's media, pcm.entertainment
 const uint16_t kGuidanceConnection = 0x31A;  // CarPlay's prompts, pcm.carplay_alt
 const uint16_t kSpeechConnection = 0x319;    // CarPlay's Siri, pcm.tts: the Assistant's voice
+// iDrive's Bluetooth audio: a phone may pause its music when 0x315 takes its place (music_resume.hpp).
+const uint16_t kBluetoothConnection = 0x0C7;
 // Our requests' handles: CARPLAY's are 0xC3nn (GetSenderHandle), iDrive's low numbers; answers are told apart by them.
 const uint16_t kHandleBase = 0xEA00;
 
@@ -110,6 +120,7 @@ const uint32_t kKnobMs = 5000;          // 0x315 leaving the table this soon aft
 const uint32_t kRestoreMs = 30000;      // from a session's start: iDrive may bring its last source back by itself
 const uint32_t kInputMs = 5000;         // a source listed this soon after the driver used iDrive may be their pick
 const uint32_t kVoiceAnswerMs = 5000;   // after the microphone closed: a prompt starting this soon is the answer
+const uint32_t kJudgeMs = 2000;         // after a refusal: the tables read say whether the car's sound is off
 
 // The entertainment connections of iDrive's sources (class 1, AC_ENT, in libhmiaudio's table at 0x249a0), CarPlay's
 // 0x315 left out: the only ones the music's route can take the place of, so the only ones built again. A traffic
@@ -148,6 +159,14 @@ struct RouteRequest {
     uint16_t len;
 };
 
+// The switch to the phone's music, for the music it pauses (music_resume.hpp).
+struct MusicSwitch {
+    unsigned asked;      // the times 0x315 was asked for, since the start
+    bool fromBluetooth;  // the last time, Bluetooth audio was connected
+    bool listed;         // it is the car's answer, and in its table without Bluetooth audio
+    bool wanted;         // the phone's music goes there: false once refused, taken, lost or the session over
+};
+
 class AudioRoutes {
 public:
     enum Check { kChecking, kUsable, kRefused };
@@ -169,6 +188,7 @@ public:
           inSession_(false),
           lost_(false),
           mediaWanted_(false),
+          mediaAsks_(0),
           haveBefore_(false),
           learnUntil_(0),
           learning_(false),
@@ -177,6 +197,10 @@ public:
           reasks_(0),
           reaskAt_(0),
           reasking_(false),
+          judging_(nullptr),
+          judgingSpeech_(nullptr),
+          judgedAt_(0),
+          judgedRead_(false),
           knobAt_(0),
           sessionAt_(0),
           restored_(false),
@@ -235,7 +259,7 @@ public:
         driverInput_ = false;           // what the driver did in iDrive before the phone came picks no source later
         micOpen_ = answering_ = false;  // the microphone of a session that ended says nothing of this one's prompts
         why = nullptr;
-        if (check_ != kUsable || closing_) {
+        if (check_ != kUsable || closing_ || judging_) {
             return false;
         }
         wantTable(nowMs);
@@ -507,6 +531,9 @@ public:
         if (learning_) {
             due = std::min(due, left(learnUntil_, nowMs));
         }
+        if (judging_ || judgingSpeech_) {
+            due = std::min(due, left(judgedRead_ ? judgedAt_ + kTableAnswerMs : judgedAt_, nowMs));
+        }
         if (media_.phase == kHeld && !media_.seen) {
             due = std::min(due, left(media_.since + kLearnMs, nowMs));
         }
@@ -542,6 +569,15 @@ public:
     bool mediaHeld() const { return media_.phase == kHeld && mediaWanted_; }
     bool guidanceHeld() const { return promptRoute().phase == kHeld && (promptOn_ || releasing_); }
     bool promptOnSpeech() const { return promptSpeech_; }
+    MusicSwitch musicSwitch() const {
+        MusicSwitch s;
+        s.asked = mediaAsks_;
+        s.fromBluetooth = haveBefore_ && contains(before_, kBluetoothConnection);
+        s.listed = media_.phase == kHeld && media_.seen && contains(table_, kMediaConnection) &&
+                   !contains(table_, kBluetoothConnection);
+        s.wanted = mediaWanted_;
+        return s;
+    }
     // Why the speech route is no longer asked (the Assistant's voice on 0x31A); null while it may be.
     const char* speechRefusal() const { return speechRefusal_; }
     // Once: the music's route was taken by another source, or the sound given up, in this session; the phone is told.
@@ -658,8 +694,8 @@ private:
     const Route& promptRoute() const { return promptSpeech_ ? speech_ : guidance_; }
     // A prompt starting now is the Assistant's voice: the microphone open, or closed less than kVoiceAnswerMs ago.
     bool voice(uint32_t nowMs) const { return micOpen_ || (answering_ && !reached(answerUntil_, nowMs)); }
-    // 0x319 may be asked: never during a call, never again once it failed.
-    bool speechAllowed() const { return !inCall_ && !speechRefusal_; }
+    // 0x319 may be asked: never during a call, never again once it failed, nor while a refusal of it is judged.
+    bool speechAllowed() const { return !inCall_ && !speechRefusal_ && !judgingSpeech_; }
     // 0x319 refused, not answered or not playing: not asked again; the prompt of the moment goes on with 0x31A.
     void speechFallback(const char* why) {
         if (!speechRefusal_) {
@@ -802,6 +838,11 @@ private:
         r.allowMs = answerMs(r);
     }
 
+    void askMedia(uint32_t nowMs) {
+        ++mediaAsks_;
+        request(media_, kBuildFkt, kMediaConnection, nowMs);
+    }
+
     void giveBack(Route& r, uint16_t fkt, uint16_t target, uint32_t nowMs) {
         r.phase = kGivingBack;
         r.since = nowMs;
@@ -909,6 +950,13 @@ private:
                 check_ = kUsable;
             }
         }
+        if (judging_ || judgingSpeech_) {
+            if (table_.empty()) {
+                judging_ = judgingSpeech_ = nullptr;  // the car's sound is off: the next sound asks again
+            } else if (reached(judgedAt_, nowMs)) {
+                refusalCounts();
+            }
+        }
         const bool own = adoptOwnSource(nowMs);
         if (reasking_) {
             const char* why = driversChoice(nowMs);
@@ -927,7 +975,7 @@ private:
                 markLost(media_);
             } else {
                 media_.phase = kAsking;
-                request(media_, kBuildFkt, kMediaConnection, nowMs);
+                askMedia(nowMs);
                 reasking_ = false;
             }
         }
@@ -1087,6 +1135,17 @@ private:
         markLost(media_);
     }
 
+    // No empty table since a route was refused: the car refuses it, for what follows.
+    void refusalCounts() {
+        if (judging_) {
+            refuse(judging_);
+        }
+        if (judgingSpeech_) {
+            speechFallback(judgingSpeech_);
+        }
+        judging_ = judgingSpeech_ = nullptr;
+    }
+
     void answered(Route& r, bool granted, const std::string& code, uint32_t nowMs) {
         r.inFlight = false;
         r.toSend = false;
@@ -1097,27 +1156,40 @@ private:
             note("%s of 0x%03x granted after %u ms, %u ProcessingAck", what, r.target,
                  static_cast<unsigned>(nowMs - r.sentAt), r.acks);
         } else {
-            note("%s of 0x%03x refused after %u ms: ErrorAck %s", what, r.target,
-                 static_cast<unsigned>(nowMs - r.sentAt), code.c_str());
+            note("%s of 0x%03x refused after %u ms: ErrorAck %s%s", what, r.target,
+                 static_cast<unsigned>(nowMs - r.sentAt), code.c_str(),
+                 r.phase == kAsking && table_.empty() ? " (nothing connected in the last table)" : "");
         }
         if (r.phase == kAsking) {
             if (!granted) {
                 r.phase = kIdle;
+                if (!judging_ && !judgingSpeech_) {
+                    judgedAt_ = nowMs + kJudgeMs;  // refusals close together are judged as one
+                    judgedRead_ = false;
+                }
                 if (&r == &media_) {
-                    refuse("the car refused its media route");
+                    if (!haveBefore_ || !before_.empty()) {
+                        judging_ = "the car refused its media route";
+                    }
+                    previous_ = keptPrevious_ = 0;  // what played before is not what the car connects next
                     mediaWanted_ = false;
                     markLost(media_);
                 } else if (&r == &speech_) {
-                    speechFallback("the car refused its speech route");
+                    judgingSpeech_ = "the car refused its speech route";
+                    promptSpeech_ = false;  // this voice goes on with 0x31A
                 } else {
-                    refuse("the car refused its guidance route");
+                    judging_ = "the car refused its guidance route";
                     dropPrompt();
                 }
+                wantTable(nowMs);
                 return;
             }
             r.phase = kHeld;
             r.since = nowMs;
             r.seen = false;
+            if (&r != &speech_) {
+                judging_ = nullptr;  // the car connects sound: a refusal just before was the moment's
+            }
             wantTable(nowMs);  // to see it listed, and what it took the place of
             if (&r == &media_) {
                 previous_ = 0;
@@ -1138,6 +1210,14 @@ private:
         if (check_ == kChecking && begun_ && reached(checkSince_ + kCheckMs, nowMs)) {
             refuse("the car's ConnectionMaster did not answer");
         }
+        if (judging_ || judgingSpeech_) {
+            if (reached(judgedAt_ + kTableAnswerMs, nowMs)) {
+                refusalCounts();  // no table at all says the car's sound is off
+            } else if (!judgedRead_ && reached(judgedAt_, nowMs)) {
+                judgedRead_ = true;
+                wantTable(nowMs);  // even when the first read got no answer
+            }
+        }
         if (media_.phase == kSnapshot && reached(media_.since + kTableAnswerMs, nowMs) && reasking_) {
             leaveDropped("no table to compare");  // asked again only once a table shows nothing changed
         }
@@ -1145,7 +1225,7 @@ private:
             haveBefore_ = false;  // asked without knowing what it will take the place of
             media_.phase = mediaWanted_ ? kAsking : kIdle;
             if (mediaWanted_) {
-                request(media_, kBuildFkt, kMediaConnection, nowMs);
+                askMedia(nowMs);
             }
         }
         if (learning_ && reached(learnUntil_, nowMs)) {
@@ -1238,7 +1318,8 @@ private:
     unsigned session_;  // counts the sessions that asked
     bool inSession_;    // the current one declared the sinks
     bool lost_;
-    bool mediaWanted_;  // the phone's music, since its first sound
+    bool mediaWanted_;    // the phone's music, since its first sound
+    unsigned mediaAsks_;  // the times 0x315 was asked for
     bool haveBefore_;
     uint32_t learnUntil_;
     bool learning_;      // after the grant: finding out what 0x315 took the place of
@@ -1248,7 +1329,11 @@ private:
     uint16_t keptPrevious_;
     unsigned reasks_;
     uint32_t reaskAt_;
-    bool reasking_;                    // dropped by the car, to be asked again: from the drop to the build sent
+    bool reasking_;              // dropped by the car, to be asked again: from the drop to the build sent
+    const char* judging_;        // 0x315 or 0x31A refused, and why: the tables until judgedAt_ say if it counts
+    const char* judgingSpeech_;  // the same for 0x319
+    uint32_t judgedAt_;
+    bool judgedRead_;                  // the table was asked at judgedAt_
     uint32_t knobAt_;                  // the audio knob last pressed, 0: never
     uint32_t sessionAt_;               // when the session asked
     bool restored_;                    // iDrive's own source was taken for it in this session: not twice

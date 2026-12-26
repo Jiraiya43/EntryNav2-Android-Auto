@@ -30,6 +30,7 @@ CarInbox::CarInbox()
       rotaryDrops_(0),
       focus_(kFocusNone),
       keyframe_(false),
+      newDecoder_(false),
       audioLoss_(false),
       night_(-1),
       nightStarted_(false),
@@ -138,12 +139,13 @@ void CarInbox::postFocus(bool projected) {
     wake();
 }
 
-void CarInbox::postKeyframeRequest() {
+void CarInbox::postKeyframeRequest(bool newDecoder) {
     bool first;
     {
         MutexLock lock(mutex_);
         first = !keyframe_;
         keyframe_ = true;
+        newDecoder_ = newDecoder_ || newDecoder;
     }
     if (first) {  // a stalled decoder loses frame after frame: one wake is enough
         wake();
@@ -245,7 +247,8 @@ void CarInbox::take(CarBatch& batch) {
     batch.focus = focus_;
     focus_ = kFocusNone;
     batch.keyframe = keyframe_;
-    keyframe_ = false;
+    batch.newDecoder = newDecoder_;
+    keyframe_ = newDecoder_ = false;
     batch.audioLoss = audioLoss_;
     audioLoss_ = false;
     batch.nightChanged = nightChanged_ && nightStarted_;
@@ -340,7 +343,7 @@ void CarInbox::reset() {
     keys_.clear();
     keyDrops_ = rotaryDrops_ = 0;
     focus_ = kFocusNone;
-    keyframe_ = false;
+    keyframe_ = newDecoder_ = false;
     audioLoss_ = false;
     nightStarted_ = nightChanged_ = false;
     // The car's guidance is kept, not its changes: they were for the last phone, a new one is told none.

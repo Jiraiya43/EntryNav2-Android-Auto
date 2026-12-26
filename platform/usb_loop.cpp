@@ -20,6 +20,7 @@ namespace evo {
 namespace {
 
 const unsigned kMaxResets = 3;        // per phone, until a session held or the phone is plugged in again
+const unsigned kMaxHeldRests = 4;     // rounds of resets more for a phone another program holds, heldRestMs apart
 const uint32_t kHeldMs = 30000;       // a session that lasted this long worked
 const unsigned kMaxSilentTries = 24;  // sessions in a row the phone said nothing in (5 s each) before a reset
 const unsigned kMaxClaimTries = 10;   // turns in a row its interface was held or not ready
@@ -62,8 +63,9 @@ private:
 
     // Sleeps, but not past a stop request.
     void rest(unsigned ms) {
-        for (unsigned waited = 0; waited < ms && !host_.stopRequested(); waited += 50) {
-            usleep(50000);
+        const unsigned step = ms < 50 ? ms : 50;
+        for (unsigned waited = 0; waited < ms && !host_.stopRequested(); waited += step) {
+            usleep(step * 1000);
         }
     }
 
@@ -85,6 +87,7 @@ private:
         for (size_t i = 0; i < phones.size(); ++i) {
             if (!leftAlone(phones[i])) {
                 noteEmpty(false);
+                leftAlone_.erase(phones[i].port);  // its rest is over
                 return phones[i].accessory ? useAccessory(phones[i]) : askPhone(phones[i]);
             }
         }
@@ -93,11 +96,18 @@ private:
     }
 
     bool leftAlone(const UsbPhone& phone) const {
-        const std::map<std::string, unsigned>::const_iterator it = leftAlone_.find(phone.port);
-        return it != leftAlone_.end() && it->second == phone.address;
+        const std::map<std::string, LeftAlone>::const_iterator it = leftAlone_.find(phone.port);
+        return it != leftAlone_.end() && it->second.address == phone.address &&
+               !(it->second.restMs && monoMs() - it->second.since >= it->second.restMs);
     }
 
-    void leaveAlone(const UsbPhone& phone) { leftAlone_[phone.port] = phone.address; }
+    // restMs: 0 until it is plugged in again.
+    void leaveAlone(const UsbPhone& phone, uint32_t restMs = 0) {
+        LeftAlone& left = leftAlone_[phone.port];
+        left.address = phone.address;
+        left.since = monoMs();
+        left.restMs = restMs;
+    }
 
     // No phone for longer than a phone takes to come back after a switch or a reset: it was unplugged, and the
     // next one starts with every try allowed.
@@ -124,10 +134,11 @@ private:
                 ++it;
             }
         }
-        for (std::map<std::string, unsigned>::iterator it = leftAlone_.begin(); it != leftAlone_.end();) {
+        for (std::map<std::string, LeftAlone>::iterator it = leftAlone_.begin(); it != leftAlone_.end();) {
             UsbPhone now;
-            if (!readUsbDevice(setup_.sysfs, it->first, now) || now.address != it->second) {
+            if (!readUsbDevice(setup_.sysfs, it->first, now) || now.address != it->second.address) {
                 counts_.erase(it->first);
+                heldRests_.erase(it->first);
                 leftAlone_.erase(it++);
             } else {
                 ++it;
@@ -148,6 +159,7 @@ private:
         PortCounts& c = counts_[bridgePort_];
         if (lasted >= kHeldMs) {
             c.resets = 0;
+            heldRests_.erase(bridgePort_);
         }
         if (spoke) {
             c.silent = 0;
@@ -175,6 +187,7 @@ private:
             PortCounts& c = counts_[phone.port];
             if (++c.claimTries >= kMaxClaimTries) {
                 c.claimTries = 0;
+                c.held = described && why == EBUSY;
                 // Held by another program (EBUSY): most likely the car's own USB service, which also opens a new
                 // accessory, took the one our request made. The phone is reset and asked again, at most 3 times
                 // (resetPhone), so Android Auto gets it back; never taken from under its holder while it holds it.
@@ -188,6 +201,7 @@ private:
             return false;
         }
         counts_[phone.port].claimTries = 0;
+        counts_[phone.port].held = false;
         int fds[2];
         if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) != 0) {
             device->releaseInterface(0);
@@ -212,9 +226,18 @@ private:
     bool resetPhone(const UsbPhone& phone) {
         PortCounts& c = counts_[phone.port];
         if (c.resets >= kMaxResets) {
-            ELOG("UsbLoop", "phone on %s still not starting Android Auto after %u resets: unplug it and plug it again",
-                 phone.port.c_str(), c.resets);
-            leaveAlone(phone);
+            const bool again = c.held && heldRests_[phone.port] < kMaxHeldRests;
+            if (again) {
+                ++heldRests_[phone.port];
+                ELOG("UsbLoop", "phone on %s still not starting Android Auto after %u resets: tried again in %u s",
+                     phone.port.c_str(), c.resets, setup_.heldRestMs / 1000);
+                c.resets = 0;
+            } else {
+                ELOG("UsbLoop",
+                     "phone on %s still not starting Android Auto after %u resets: unplug it and plug it again",
+                     phone.port.c_str(), c.resets);
+            }
+            leaveAlone(phone, again ? setup_.heldRestMs : 0);
             return false;
         }
         ++c.resets;
@@ -339,11 +362,19 @@ private:
 
     struct PortCounts {
         unsigned resets, silent, claimTries, askFailures;
-        PortCounts() : resets(0), silent(0), claimTries(0), askFailures(0) {}
+        bool held;  // the last accessory it had could not be claimed: another program held it
+        PortCounts() : resets(0), silent(0), claimTries(0), askFailures(0), held(false) {}
     };
 
-    std::set<std::string> ours_;                 // ports whose accessory this loop made, or reset
-    std::map<std::string, unsigned> leftAlone_;  // port and address of the devices not to touch again
+    struct LeftAlone {
+        unsigned address;
+        uint32_t since, restMs;
+        LeftAlone() : address(0), since(0), restMs(0) {}
+    };
+
+    std::set<std::string> ours_;                  // ports whose accessory this loop made, or reset
+    std::map<std::string, LeftAlone> leftAlone_;  // by port: the device at that address is not to be touched
+    std::map<std::string, unsigned> heldRests_;   // by port: the rests a held phone was given
     std::map<std::string, Unanswered> unanswered_;
     std::map<std::string, PortCounts> counts_;
     std::map<std::string, ProbeRetry> probeRetries_;

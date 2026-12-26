@@ -6,10 +6,13 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <atomic>
+#include <string>
 
 #include "alps_spp.hpp"
 #include "evo_ap.hpp"
@@ -146,6 +149,59 @@ static void loseSession(evo::ServiceApp& app) {
     assert(!app.session.isActive());
 }
 
+// The decoder stalled and another cannot start (none here), or the one before was replaced less than 30 s ago, or the
+// new one waits in vain for the phone's keyframe: the session ends as lost with the phone's next message, instead of
+// staying black.
+static void blackPicture(evo::ServiceApp& app) {
+    const uint8_t frame[] = {0, 0, 0, 1, 0x41, 0x55};
+    const uint8_t ping[] = {0, 3, 0, 2, 0, 11};  // the phone's, in clear: these sessions never reach TLS
+    const bool focus = app.focus;
+    app.videoEnabled = true;
+    enum { kNoDecoder, kReplacedBefore, kNoKeyframe, kCases };
+    for (int c = kNoDecoder; c < kCases; ++c) {
+        int pair[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+        assert(app.session.start(pair[0]) && app.session.isActive());
+        app.decoderReplaced = c == kReplacedBefore;
+        const uint32_t before = app.decoderReplacedMs = evo::monoMs() - 20000;
+        if (c == kNoKeyframe) {
+            app.focus = true;
+            app.video.waitKeyframe();
+            app.blackSinceMs = evo::monoMs() - 4000;
+            assert(app.turn(true).shown);
+            assert(write(pair[1], ping, sizeof(ping)) == static_cast<ssize_t>(sizeof(ping)));
+            usleep(300000);
+            assert(app.session.isActive());  // not before 5 s
+            app.blackSinceMs = evo::monoMs() - 5000;
+            app.reverse = true;
+            assert(!app.turn(true).shown);  // behind the camera nothing is counted
+            app.reverse = false;
+            app.turn(true);
+            assert(write(pair[1], ping, sizeof(ping)) == static_cast<ssize_t>(sizeof(ping)));
+            usleep(300000);
+            assert(app.session.isActive());
+            app.blackSinceMs = evo::monoMs() - 5000;
+            app.turn(true);
+        } else {
+            evo::ServiceApp::frame(0, frame, sizeof(frame), 0, &app);
+            assert(app.session.isActive() && app.decoderReplacedMs == before);  // one that did not stall is left alone
+            app.decoderStalled = true;
+            evo::ServiceApp::frame(0, frame, sizeof(frame), 0, &app);
+            assert(!app.decoderStalled && (app.decoderReplacedMs == before) == (c == kReplacedBefore));
+        }
+        assert(write(pair[1], ping, sizeof(ping)) == static_cast<ssize_t>(sizeof(ping)));
+        for (unsigned i = 0; i < 100 && app.session.isActive(); ++i) {
+            usleep(10000);
+        }
+        assert(!app.session.isActive());
+        close(pair[1]);
+    }
+    app.focus = focus;
+    app.pendingFocus = 0;
+    app.videoEnabled = false;
+    puts("PASS the service's picture: a decoder that cannot be replaced, or gets no keyframe in 5 s, ends the session");
+}
+
 static void mediaClicks(evo::ServiceApp& app) {
     const unsigned states[] = {0, 1, 0, 1, 0};
     for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); ++i) {
@@ -213,6 +269,105 @@ static void mediaRecall(evo::ServiceApp& app) {
         "PASS service double MEDIA: live session, guarded request only, focus unchanged, queued and partial gestures "
         "cancelled");
 }
+// The car's ConnectionMaster for the service's sound: its table, and the build of 0x315 it is asked for.
+class FakeCar : public evo::VmostPort {
+public:
+    explicit FakeCar(evo::CarAudio& audio) : audio_(audio), source_(evo::audio::kBluetoothConnection) {}
+    int send(evo::VmostMsgOut& m) override {
+        if (m.fkt == evo::audio::kBuildFkt) {
+            source_ = static_cast<uint16_t>((m.data[2] << 8) | m.data[3]);
+            const uint8_t handle[2] = {m.data[0], m.data[1]};
+            answer(evo::audio::kBuildFkt, evo::audio::kOpResultAck, handle, sizeof(handle));
+        }
+        return 0;
+    }
+    int shadow(uint8_t, uint8_t, bool) override { return 0; }
+    void pump(int) override {}
+    // A turn of the reader, the car's table with it.
+    void turn() {
+        audio_.tick(evo::monoMs(), *this);
+        const uint8_t table[5] = {0, 0, static_cast<uint8_t>(source_ >> 8), static_cast<uint8_t>(source_), 1};
+        answer(evo::audio::kTableFkt, evo::audio::kOpStatus, table, sizeof(table));
+    }
+    uint16_t source() const { return source_; }
+
+private:
+    void answer(uint16_t fkt, uint32_t op, const uint8_t* data, size_t len) {
+        evo::VmostMsgView v;
+        v.addr = 0x100;
+        v.fblock = evo::audio::kConnectionMasterFblock;
+        v.inst = evo::audio::kConnectionMasterInstance;
+        v.fkt = fkt;
+        v.op = op;
+        v.len = static_cast<uint16_t>(len);
+        v.data = data;
+        audio_.onMessage(v);
+    }
+    evo::CarAudio& audio_;
+    uint16_t source_;
+};
+
+// The music paused by the switch from Bluetooth audio (platform/music_resume.hpp) in the service: the phone told to
+// play on, unless the driver touched the screen or turned the controller first, or did something in iDrive.
+static void played(void* plays) {
+    ++*static_cast<int*>(plays);
+}
+static void musicPlaysOn() {
+    enum { kNothing, kTouch, kKnob, kIdrive, kCases };
+    char wlan[] = "/tmp/entry-lifecycle-wlan-XXXXXX", proc[] = "/tmp/entry-lifecycle-proc-XXXXXX";
+    const int fd = mkstemp(wlan);
+    assert(fd >= 0 && close(fd) == 0 && mkdtemp(proc));
+    const std::string process = std::string(proc) + "/1", comm = process + "/comm";
+    assert(mkdir(process.c_str(), 0700) == 0);
+    FILE* f = fopen(comm.c_str(), "w");
+    assert(f && fputs("CARPLAY\n", f) >= 0 && fclose(f) == 0);
+    evo::CarAudio::setCarForTest(proc, wlan);
+    for (int c = kNothing; c < kCases; ++c) {
+        std::atomic<int> quit(0);
+        evo::ServiceApp app(50001, false, &quit);
+        FakeCar car(app.carAudio);
+        int plays = 0;
+        app.carAudio.setPlay(played, &plays);
+        assert(app.carAudio.start(evo::ServiceApp::audioLoss, &app));
+        car.turn();
+        assert(evo::CarAudio::pathQuery(&app.carAudio));
+        car.turn();
+        evo::CarAudio::onPlaybackState(2, &app.carAudio);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, 0, 0, &app.carAudio);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, 0, 0, &app.carAudio);  // no sound: no output to open here
+        for (int i = 0; i < 4; ++i) {
+            car.turn();
+        }
+        assert(car.source() == evo::audio::kMediaConnection);
+        evo::CarAudio::onPlaybackState(3, &app.carAudio);
+        if (c == kTouch) {
+            evo::ServiceApp::touchEvent(aa::TouchEventOut(), &app);
+        } else if (c == kKnob) {
+            aa::CcsEvent ev = aa::CcsEvent();
+            ev.kind = 2;
+            ev.keycode = aa::AAK_ROTARY_CONTROLLER;
+            ev.delta = 1;
+            evo::ServiceApp::knobEvent(ev, &app);
+        } else if (c == kIdrive) {
+            evo::ServiceApp::idriveInput(&app);
+        }
+        for (int i = 0; i < 60; ++i) {
+            car.turn();
+            usleep(10000);
+        }
+        assert(plays == (c == kNothing ? 1 : 0));
+        const unsigned inputs = app.phoneInputs;
+        evo::ServiceApp::playMusic(&app);
+        assert(app.phoneInputs == inputs);  // the service's own key is nothing the driver did
+        app.carAudio.stop();
+    }
+    evo::CarAudio::setCarForTest(0, 0);
+    unlink(comm.c_str());
+    rmdir(process.c_str());
+    rmdir(proc);
+    unlink(wlan);
+    puts("PASS service, music paused by the switch from Bluetooth: played on once, not after the driver's input");
+}
 // One main-loop turn of the peeks, Android Auto on screen or not (no video in this test).
 static void onScreen(evo::ServiceApp& app, bool on, uint32_t later = 0) {
     app.peek.turn(evo::monoMs() + later, on);
@@ -220,6 +375,8 @@ static void onScreen(evo::ServiceApp& app, bool on, uint32_t later = 0) {
 int main() {
     evo::ServiceApp app(50000, false, &quitFlag);
     instance = &app;
+    blackPicture(app);
+    musicPlaysOn();
     {  // iDrive popup: picture aside with a time limit, back as soon as it closes, nothing when not on screen
         evo::ControlCommand on, off;
         on.verb = off.verb = "popup";

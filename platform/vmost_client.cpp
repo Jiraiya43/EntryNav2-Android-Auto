@@ -124,10 +124,10 @@ VmostClient::Load VmostClient::load() {
     }
     resolve(lib_, "vmostFblockRegister", register_);
     resolve(lib_, "vmostFblockDeregister", deregister_);
-    resolve(lib_, "vmostMostPacketizerFlush", flush_);
     // A data symbol: the library's own state, read only. Without it, linked() follows our calls alone.
     libraryConnected_ = static_cast<const volatile int*>(dlsym(lib_, kVmostConnectedSymbol));
     resolve(lib_, kVmostOwnAddressFunction, ownAddress_);  // optional
+    resolve(lib_, kVmostFlushFunction, flush_);            // optional
     open_ = false;
     skipNoted_ = false;
     return kLoaded;
@@ -232,10 +232,7 @@ int VmostClient::fblockDeregister(uint8_t fblock, uint8_t inst) {
 }
 
 int VmostClient::packetizerFlush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) {
-    if (!flush_) {
-        return -1;
-    }
-    return linked() ? flush_(addr, fblock, inst, fkt, 0) : static_cast<int>(kNotConnected);
+    return flush_ ? flush_(addr, fblock, inst, fkt, kMostOpSet) : static_cast<int>(kNoFunction);
 }
 
 int VmostClient::disconnect() {

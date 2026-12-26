@@ -5,7 +5,7 @@
 // The phone keeps at most a window of messages of its music without an ack (our setup answer for that channel). Acked
 // as they arrive, its music runs on the phone's own clock: after a Wi-Fi stall it sends at once all it held back, and
 // a phone whose clock runs fast fills the car's queue until its oldest sound is dropped. Here a message is acked once
-// the sound the car's output has still to take, up to the end of that message, is no more than kLeadMs: the phone
+// the sound the car's output has still to take, up to the end of that message, is no more than a lead: the phone
 // keeps that lead and its window ahead of the car and no more, sends as fast as the car plays, and a lag of the link
 // or a stall shorter than the lead is not heard. A message not acked kForceMs after it came is acked anyway: an
 // output that plays nothing yet (its route not granted) slows the phone, never stops it.
@@ -13,9 +13,10 @@
 // kWindow, the window asked of the phone for its music with these acks: the phone sends at most a window of messages
 // per round trip of the link. Ten messages of 10 ms are 100 ms of music per round trip: with 300 ms round trips the
 // phone falls behind the car whatever the acks (acked as they arrive too). 32 keeps it ahead up to 300 ms round trips.
-// kLeadMs leaves the phone free while its music waits here for the music clock's latency (a second after the quickest
-// way through the link, platform/music_clock.hpp): a message is acked about a tenth of a second after it came. The car
-// counts the latency above its second as taken (CarAudio::takenQuery), so that it stays so as the latency grows.
+// The lead leaves the phone free while its music waits here for the music clock's base latency (0.8 s after the
+// quickest way through the unit's own Wi-Fi, 0.2 s over USB, platform/music_clock.hpp): it is that latency less
+// kUnderLatencyMs (leadMs), so that a message is acked about a tenth of a second after it came. The car counts the
+// latency above its base as taken (CarAudio::takenQuery), so that it stays so as the latency grows.
 //
 // Positions are the car output's count of the bytes it was given on the channel, wrapping at 2^32; the lead is in
 // bytes of the output's format.
@@ -31,16 +32,18 @@ namespace aa {
 
 class PlayedAcks {
 public:
-    static const uint32_t kLeadMs = 900;    // the sound the phone may keep ahead of what the car's output took
-    static const uint32_t kWindow = 32;     // the music's max_unacked, with these acks
-    static const uint32_t kForceMs = 1000;  // a message not acked this long after it came is acked anyway
-    static const size_t kMaxWaiting = 64;   // more than the window: beyond, the oldest is acked at once
+    static const uint32_t kUnderLatencyMs = 100;  // the lead, less than the music's base latency by this
+    static const uint32_t kWindow = 32;           // the music's max_unacked, with these acks
+    static const uint32_t kForceMs = 1000;        // a message not acked this long after it came is acked anyway
+    static const size_t kMaxWaiting = 64;         // more than the window: beyond, the oldest is acked at once
 
     PlayedAcks() : forced_(0) {}
 
-    // The lead in bytes, for a stream of perSecond bytes a second.
-    static uint32_t leadBytes(uint32_t perSecond) {
-        return static_cast<uint32_t>(static_cast<uint64_t>(perSecond) * kLeadMs / 1000);
+    // The sound the phone may keep ahead of what the car's output took, for music heard latencyMs after it came.
+    static uint32_t leadMs(uint32_t latencyMs) { return latencyMs > kUnderLatencyMs ? latencyMs - kUnderLatencyMs : 0; }
+    // A lead in bytes, for a stream of perSecond bytes a second.
+    static uint32_t leadBytes(uint32_t perSecond, uint32_t leadMs) {
+        return static_cast<uint32_t>(static_cast<uint64_t>(perSecond) * leadMs / 1000);
     }
 
     // A new session: nothing waits.

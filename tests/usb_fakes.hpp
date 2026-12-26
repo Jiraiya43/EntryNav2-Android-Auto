@@ -152,6 +152,7 @@ struct Phone {
     int claimErrno;  // non-zero: claimInterface fails with this errno (overrides held)
     bool unplugged;  // the device left: transfers never come back
     bool stuckOut;   // takes no data
+    int readErrno;   // non-zero: the next read comes back with this errno, as on a bad cable
     bool staysPut;   // takes the request to start as an accessory, and never becomes one
     unsigned probeFailures, protocolVersion;
     int probeFailureResult;
@@ -171,6 +172,7 @@ struct Phone {
           claimErrno(0),
           unplugged(false),
           stuckOut(false),
+          readErrno(0),
           staysPut(false),
           probeFailures(0),
           protocolVersion(2),
@@ -312,6 +314,9 @@ public:
             if (cancelled_.count(transfer)) {
                 cancelled_.erase(transfer);
                 transfer->status = -ENOENT;
+                transfer->done = 0;
+            } else if ((transfer->endpoint & 0x80) && phone_.readErrno) {
+                transfer->status = -phone_.readErrno;
                 transfer->done = 0;
             } else if (transfer->endpoint & 0x80) {
                 if (phone_.toCar.empty()) {

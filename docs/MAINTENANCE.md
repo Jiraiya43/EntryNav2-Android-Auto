@@ -13,6 +13,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `usb` | Present: Android Auto over a USB cable instead of wireless (the menu's *USB cable instead of wireless* box). Empty, or the name of the only socket to watch: see [USB](USB.md) |
 | `autostart` | Present: Android Auto starts with iDrive (the menu's *Start automatically* box) |
 | `kombi-off` | Present: nothing is sent to the cluster or the head-up display (Ethernet on the G series or MOST on the F series); on an F series without BMW navigation, `0x52/00` is given back and the created fields are released so they stop showing (the F20 cluster keeps the objects). Removing `kombi-off` takes effect at the next Android Auto session ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)) |
+| `kombi-nav.shown` | Written by the service: an arrow may still be on the Ethernet cluster, which the next start clears. Not empty on a car without BMW navigation: the handle of the guidance instance the service created there, used again at the next start ([below](#a-guidance-instance-on-the-cluster)). Deleted, a new instance is asked for |
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's MOST address, and on a car without BMW navigation the handles of the guidance fields the service created. A field layout an older version may have written there is still tried first; nothing is learned from a BMW route ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is written again once the cluster is found; damaged, it is ignored then written again. On a car without navigation whose cluster keeps the created objects (the F20's does), deleting it, or going back to a version older than the box below (which drops the handles), leaves the arrows blank until the cluster drops the objects |
 | `kombi-most-create` | Present: experimental, on an F series coded without BMW navigation whose MOST cluster has no guidance fields, the service creates them itself once Android Auto guides (the menu's *Arrows without navigation (exp.)* box, off by default: the head unit restarted by itself during the trials, cause not found; [compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Read every second: unticked, what was created goes at once; ticked, Android Auto restarts so that it takes effect. Changes nothing on a car with the navigation or on a G series |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
@@ -112,11 +113,36 @@ To be checked in a car, with *Keep logs* ticked:
    seconds; nothing stopped. Does Maps end its guidance and its voice prompts, or carry on?
 6. No BMW route during the whole drive: only `PROJECTED` answers, no stop line, the map key as before.
 
+## A guidance instance on the cluster
+
+**Tested on PC only.** On a car with an Ethernet cluster and without BMW navigation, the cluster has no guidance
+instance to draw the arrows on, and the service asks it for one ([compatibility](COMPATIBILITY.md#arrows-on-an-ethernet-cluster-without-bmw-navigation)).
+What came of it is at the end of the `[KombiNav] graph: … FAILED at request 1` line, after the refusal
+(`method 0x0009: reply type 0x81 return code 0x21`):
+
+| End of the line | Meaning |
+|---|---|
+| `; instance created: handle 0x…, … configuration(s), answer of … byte(s): 0000…` | Created. The answer's first 256 bytes follow in hexadecimal; nothing in them is personal. The next line says `the whole graph again on the instance just created`, then `graph: 97 request(s) sent` means the cluster took the whole route |
+| `; instance refused: method 0x0001: reply type 0x81 return code 0x…, …` | Refused, with the cluster's code: `0x22` for the names or the version, `0x09` for a message it cannot read |
+| `; instance not created: no reply (…)`, `connection closed by the KOMBI` | No usable answer |
+| `; instance created without a handle, answer of …` | An answer too short to hold a handle |
+| `; no other instance asked for` | One was already asked for on this connection, or three since the service started |
+| `; no instance created: the car's coding doesn't say it has no BMW navigation` | Nothing was asked: see `navigation coding:` in `app.log` |
+
+At the next start, the `cluster/HUD arrows ON; KOMBI … handle 0x…` line adds `(created by an earlier run)`.
+
+When the whole route is sent and nothing shows, look at the cluster's coding
+([compatibility](COMPATIBILITY.md#arrows-on-an-ethernet-cluster-without-bmw-navigation)).
+
+To be checked in a car without BMW navigation, with *Keep logs* ticked: a Google Maps guidance, the arrow and the
+distance on the cluster; Android Auto stopped then started from the menu, and a guidance again; the same after the car
+slept. Both logs are needed.
+
 ## The roundabout exit on the cluster
 
 **Tested on PC only.** At a roundabout, the road line of the cluster and the head-up display starts with the exit to
 take: `Sortie 2 - Rue A`. Its word follows iDrive's language, as the app's menu does: *Ausfahrt* in German, *Exit* in
-English, *Salida* in Spanish, *Uscita* in Italian, *Sortie* in French, *Saída* in Portuguese, *Zjazd* in Polish.
+English, *Salida* in Spanish, *Uscita* in Italian, *Sortie* in French, *Saída* in Portuguese, *Zjazd* in Polish, *Çıkış* in Turkish.
 In iDrive's other languages it is in English, Russian included (the app's menu is in English there too), and so it is
 until the app has read the language. The words are short and come first: the road name after them is what the field
 cuts (30 characters on the F series' MOST cluster).
@@ -132,7 +158,7 @@ language changed in iDrive's settings shows at the next drawing of the arrow, on
 | `[Main] iDrive language not read from /tmp/entry-aad-language: …` | The service starts without it (the app has not read the language): English until the app gives it |
 
 iDrive numbers its languages: 1 German, 2 English (UK), 3 English (US), 4 Spanish, 5 Italian, 6 French, 14 Russian,
-15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish; `other` in the lines for the rest.
+15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish, 20 Turkish; `other` in the lines for the rest.
 
 To be checked in a car, with *Keep logs* ticked: the `CDS vehicle.language` line in `app.log` with iDrive's language;
 a roundabout during a Google Maps guidance, its exit in that language on the cluster; iDrive's language changed during
@@ -140,8 +166,8 @@ the guidance, the next arrow in the new one.
 
 ## Android Auto sound (experimental)
 
-Off by default, **tested on PC only**: never tried in a car yet. Ticked, the phone sends its music and its guidance
-prompts over the Android Auto link instead of Bluetooth audio, and the service plays them through the car the way BMW's
+Off by default, experimental, tried in several cars since 0.13.0-rc.22. Ticked, the phone sends its music and its
+guidance prompts over the Android Auto link instead of Bluetooth audio, and the service plays them through the car the way BMW's
 CarPlay plays its own: it asks the car's ConnectionMaster (MOST block `0x03`) for CarPlay's routes, `0x315` for the
 music, `0x31A` for each prompt and `0x319` for the Assistant's voice, then writes the sound to the ALSA outputs CarPlay
 writes to (`entertainment`, `carplay_alt` and `tts`, `/etc/asound.conf`). Calls stay on Bluetooth. The service reads
@@ -209,7 +235,7 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 | `table at start: 001 058`, `table at session start: 001 058` | The ConnectionMaster's table, at the service's start and at each session |
 | `table changed: 315 058` | While a route is held, when the table read every 3 s has changed (not every 3 s) |
 | `asks 0x315 (handle 0xea00)` | A route asked: `0x315` music, `0x31a` prompt, `0x319` the Assistant's voice |
-| `build of 0x315 granted after 5230 ms, 3 ProcessingAck`, `build of 0x315 refused after 40 ms: ErrorAck 41` | The car's answer, its delay, its `ProcessingAck`s or the bytes of its error |
+| `build of 0x315 granted after 5230 ms, 3 ProcessingAck`, `build of 0x315 refused after 40 ms: ErrorAck 41` | The car's answer, its delay, its `ProcessingAck`s or the bytes of its error. `(nothing connected in the last table)` after it: the car's sound was probably off, and then the refusal does not count |
 | `0x315: no answer 15000 ms after the request, 2 ProcessingAck`, `0x315: vmostd never took the request` | No answer in time |
 | `0x315 took the place of 0x001`, `0x315: what it took the place of is not known (2 entertainment sources left)` | The source the music replaced |
 | `0x315 left the table, not asked again: another source took it`, `... the audio knob was pressed`, `... asked again 3 times already`, `... no table to compare`; `0x31a left the table: another source took it` | A route gone by the driver's doing, or left gone: the phone is told |
@@ -248,34 +274,52 @@ During a session the sound never ends or delays Android Auto:
   asked for again 2 s later, as when the car drops it, and that source is the one connected again at the end. The
   service does not see a favourite key, the steering wheel's source key or a spoken command: a source picked that
   way in those 30 s is taken back once, and stays the second time.
+- The music that the switch itself paused plays on. A phone that plays over the car's Bluetooth when it comes goes on
+  over Android Auto: the service asks for `0x315`, Bluetooth audio (`0x0C7`) loses its place, and the phone pauses its
+  music 0.05 to 0.4 s later, before the car even answered, until the driver plays it again. So on a G20 at 17 of 20
+  such starts, and on another G20 and a MINI F55; at none of 15 with the radio, or no source, before. The service then
+  sends the phone the "play" key once (Android's `KEYCODE_MEDIA_PLAY`, 126, never the toggle), 0.4 s after the car's
+  table lists `0x315` (`platform/music_resume.hpp`): the phone plays again about a second after it paused. Only when
+  the phone said it was playing at the request (`media status ch12: state 2`) and paused within 2 s of it (`state 3`),
+  at the start of a session (its first 30 s), and nothing else may be behind that pause: no touch, key or controller
+  since, in Android Auto or in iDrive, no call (nor in the last 10 s), no Assistant, the route not refused, taken or
+  lost. A phone that was not playing, or says nothing of it, is sent nothing. When iDrive brings its Bluetooth audio
+  back (above), the second switch may pause the phone too: once per switch then, twice a session at most. In the log,
+  the session's `key -> phone: key=126 down (sent)`, which nothing else sends, and with *Keep logs* `played on after
+  Bluetooth` on the next `[Session]` line. Not tried in a car yet.
 - The phone's music is acked as the car plays it, not as it arrives: a message is acked once what the car's output
-  still has to take, up to the end of that message, is 900 ms or less (in bytes of the music's format), plus what
-  the music clock's latency is above a second (below), so that it stays acked about a tenth of a second after it came
-  as that latency grows. With that
+  still has to take, up to the end of that message, is the music's base latency (below) less 100 ms or less: 700 ms over
+  the unit's own Wi-Fi, 100 ms over USB (in bytes of the music's format). What the music clock's latency is above its
+  base is added, so that a message stays acked about a tenth of a second after it came as that latency grows. With that
   lead, its music's window is widened to 32 messages (`max_unacked`, the music only, only with the box): ten messages
   of 10 ms are 100 ms of music per round trip of the link, too little once round trips reach 100 ms. The phone keeps
   the lead and its window ahead of the car and no more, and sends as fast as the car plays, whatever its own clock;
-  round trips up to 300 ms are not heard. A message the car cannot take yet (its route not
+  over the Wi-Fi, round trips up to 300 ms are not heard. A message the car cannot take yet (its route not
   granted, its output closed) is acked a second after it came, so that the phone slows down but never stops; how many,
   with *Keep logs*, ends the `[Session]` line (below). Prompts are acked as they arrive (their route may keep them
   waiting); the picture as before.
 - The music is played on the phone's clock, as CarPlay plays its own (`platform/music_clock.hpp`): the phone stamps
-  each message of its music when it reads it, and the service has each one heard a second after the quickest way it
+  each message of its music when it reads it, and the service has each one heard a base latency after the quickest way it
   could have come through the link (the least "arrived less stamp" seen), silence where sound the phone lost is
-  missing, the playing rate within 0.5 % of the phone's clock so that the two never drift apart. A stall of the
-  Wi-Fi link shorter than a second is not heard; a pause, a skip or a new track is heard a second later. Sound that
-  comes later than that is not dropped: after the gap, it is heard late, and the second grows by what it was late
-  (CarPlay's jitter buffer re-buffers the same way), up to 2 s, so that the same stall does not cut the music twice;
-  30 s after the last such message it comes back to a second, a millisecond each second (the music a thousandth
-  faster meanwhile, which is not heard). Past 2 s, what comes late is dropped. A new stream (after a pause) starts at a
-  second. A phone whose music is not stamped is played as it comes, after a second gathered. How many cuts, with
+  missing, the playing rate within 0.5 % of the phone's clock so that the two never drift apart. That base is 0.8 s
+  over the unit's own Wi-Fi, whose music comes 0.3 to 1.7 s late a few times per drive, and 0.2 s over USB, a cable or
+  a wireless dongle: not less, as the phone sends its music in pieces of about 43 ms and the car's output holds only
+  46 ms. A stall of the link shorter than that is not heard; a pause, a skip or a new track is heard that much later.
+  Sound that comes later than that is not dropped: after the gap, it is heard late, and the latency grows by what it
+  was late (CarPlay's jitter buffer re-buffers the same way), up to 2 s, so that the same stall does not cut the music twice;
+  30 s after the last such message it comes back to its base, a millisecond each second (the music a thousandth
+  faster meanwhile, which is not heard). Past 2 s, what comes late is dropped. A new stream (after a pause) starts at
+  the base. A phone whose music is not stamped is played as it comes, after a second gathered. How many cuts, with
   *Keep logs*, ends the `[Session]` line, with the clock's figures (below).
 - While the phone's picture weighs what a video does (150 kB a second or more for 3 s: a map or a list weighs a few
   tens, `platform/picture_load.hpp`) and the car stands still (in park, the parking brake on, or its wheels at 0 at a
   red light in a car with BMW's GPS; what the picture weighs is counted again at each stop), each picture waits
   until the sound read with it is heard (`platform/picture_delay.hpp`): the phone stamps its picture and its music on
   one clock (measured on a G20: 22 to 24 ms apart, steady), so a video's lips and sound come out together. Touches on
-  the picture then act a second later. A map in motion weighs as much as a video: in drive, pictures are never held.
+  the picture then act 0.8 s later over the Wi-Fi, 0.2 s over USB. A map in motion weighs as much as a video: in
+  drive, pictures are never held.
+  Lists and menus gone through weigh as much too: nothing is a video while the driver turns, presses or touches
+  something in Android Auto, nor in the 2 s after, so that its screens follow at once.
   `[Session]` says `a video: N frame(s) held, N ms at most, on the music's clock`, or `a video (the car not standing
   still)`.
 - A route refused or not answered (15 s for the music, 4 s for a prompt or the Assistant's voice, whose `0x319` only
@@ -285,7 +329,13 @@ During a session the sound never ends or delays Android Auto:
   sound; a prompt refused is not heard, nor are the next prompts of the session (the phone is not told: Android Auto
   has no loss for its prompts alone). The next sessions use Bluetooth until Android Auto is started again. Which
   `ErrorAck` codes would mean a passing refusal (during a call, an announcement) is not known on this car: every
-  refusal counts.
+  refusal counts, but one.
+- The car's sound switched off is that one: with the ignition off and the phone still connected, the car drops every
+  connection, its table is empty, and a route asked then is refused (seen twice on a G20: `ErrorAck 07 01 03 15`). The
+  phone is told it lost the sound, and that is all: with the ignition on again, playing on the phone asks for the route
+  as before, and the next prompts ask for theirs. The tables of the 2 s after a refusal decide: one read at once, one
+  at the end, and those the car sends as its connections go; one of them empty, or a route granted meanwhile, and the
+  refusal does not count.
 - The steering wheel's track buttons (ControlElementsMFL `15.02` function `0x511`): while the car plays the phone's
   music, iDrive counts it as CarPlay's and hands them to CarPlay, where no phone is, so the service sends the phone
   the next or previous track itself, when the button is released, as iDrive does with Bluetooth audio; a press held a
@@ -300,6 +350,13 @@ During a session the sound never ends or delays Android Auto:
   the other skip inputs, read (Get) ...` line), so that a car whose track buttons are not `0x511` shows which they
   are: the wheel's `0x512` (voice), `0x513`, `0xC30` and `0xC31` (its thumbwheel) among its other functions, and the
   centre console's skip buttons (`centre console skip buttons 15.0c function 0xc07: status 2 (right), op 0xc`).
+- The steering wheel's thumbwheel (`15.02` function `0xC30`), on the same terms: one turn changes one track, however
+  long, the way iDrive does it with Bluetooth audio (a status below `7f` is the next track, one above the previous),
+  and the next turn counts once the wheel has been still for 0.4 s. Each one sent gives a `[Knob] -> AA
+  THUMBWHEEL_NEXT code=87` (or `THUMBWHEEL_PREVIOUS code=88`) line. Pressing it does nothing in Android Auto. iDrive
+  scrolls the cluster's lists with it, and they open from the wheel's phone, MODE and voice buttons: for 12 s after
+  one of those, and after each turn or press meanwhile, the wheel changes no track; nor during a call. Not yet tried in
+  a car.
 - What `CARPLAY` tells iDrive while the music plays (CarPlay's source `0x24/0x70`), since iDrive sends its own skips
   there and the service cannot read them (a copy of a block only gives what the block says, never what is asked of
   it): one `[CarPlay]` line with its device record, which says how iDrive skips (`iAP2PlaybackControl 0xce0`, which
@@ -357,8 +414,9 @@ To be checked in a car first, in this order, car parked:
 8. The music's first sound with Android Auto on screen: Android Auto stays. Should iDrive raise its own media screen
    when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
    (`hmi.graphicalContext`).
-9. The steering wheel's track buttons with the phone's music: next and previous track, once each per press; with the
-   box unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]` lines say what the
+9. The steering wheel's track buttons and thumbwheel with the phone's music: next and previous track, once each per
+   press or turn; the wheel's phone button, then a turn: the cluster's list moves and the track stays; with the box
+   unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]` lines say what the
    wheel and the centre console sent, and the `[CarPlay]` lines whether iDrive's skip reached `CARPLAY`.
 10. An iPhone on CarPlay in the same car: CarPlay unchanged.
 11. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's
@@ -399,8 +457,8 @@ What it logs:
   or `5`: a long push or its end, not sent).
 - The service's log: `[Knob] -> AA IDRIVE_NEXT code=87 down=1 delta=0 (iDrive's own skip decision)` (or
   `IDRIVE_PREVIOUS code=88`) for each one sent, 50 at most; `[Knob] iDrive's skip: IDRIVE_NEXT not sent, …` with why,
-  16 at most (`sound through Android Auto is off`, `the phone's music is not on the car's sound route`, `the track
-  rocker sent it N ms before`); `track rocker: WHEEL_NEXT not sent, iDrive's own skip sent it N ms before`, and once
+  16 at most (`sound through Android Auto is off`, `the phone's music is not on the car's sound route`, `the steering
+  wheel sent it N ms before`); `track rocker: WHEEL_NEXT not sent, iDrive's own skip sent it N ms before`, and once
   `track rocker: … not sent, nor any rocker key from now on: iDrive's own skip decision reaches the phone (this run)`.
 
 What to check in a car, the box ticked and the phone's music playing: the `registered` line; one track per press of
@@ -627,8 +685,8 @@ To be checked in a car first, in this order:
 
 ## The volume level
 
-**Tested on PC only**: never tried in a car yet. The volume pill over Android Auto shows what iDrive's own volume bar
-shows: the AudioMaster's `VisibleVolumeIndicator` (block `0x20` instance `0`, function `0xC08`), the front screen's
+Tried in cars: on an F45 and the reference G20, the level came within a fraction of a second of the request below. The
+volume pill over Android Auto shows what iDrive's own volume bar shows: the AudioMaster's `VisibleVolumeIndicator` (block `0x20` instance `0`, function `0xC08`), the front screen's
 record. The car refuses to have it read: a `Get` is answered with error `0x03` (*function not available*), three times,
 at each start of every car whose log we have
 ([#288](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/288)). iDrive never reads it either: it subscribes
@@ -778,11 +836,12 @@ With the logs on, the service also writes a `[Session]` line every 10 seconds of
 | `longest silence` | Longest time without receiving anything from the phone. Several seconds: the link got stuck |
 | `frames` | Pictures received from the phone |
 | `within 25 ms of the previous one` | Pictures that arrived less than 25 ms after the previous one: pictures in pairs, of which the screen only draws the second |
-| `held`, `longest` | Wireless only: pictures held until 25 ms after the previous one, and the longest wait. Always 0 over USB |
+| `held`, `longest` | Pictures held until 25 ms after the previous one, and the longest wait |
 | `music: N acked by force` | Only with the *Android Auto sound (experimental)* box: the phone's music messages acked a second after they came, before the car played them (its route not granted, its output closed). Several while the music plays: the car's output is not keeping up |
 | `N cut(s)` | Same box: the times the car's music output ran out of sound and more came less than 1.5 s later: the music was cut. With a `longest silence` above 500 ms on the same line, a stall of the link; without, a pause, a skip or the gap between two tracks |
+| `played on after Bluetooth` | Same box: the switch from the car's Bluetooth audio paused the phone's music, and the phone was told to play on (see [Android Auto sound](#android-auto-sound-experimental)) |
 | `clock +2 ms +70 ppm` | Same box, the music on the phone's clock: heard that late of its time (smoothed), and its playing rate against the car's |
-| `latency 1000 ms (0 kept late)` | The time after the quickest way at which the music is heard: a second, more for a while after sound came late and was kept (how many messages since the session started) |
+| `latency 800 ms (0 kept late)` | The time after the quickest way at which the music is heard: 800 ms over the unit's own Wi-Fi, 200 ms over USB, more for a while after sound came late and was kept (how many messages since the session started) |
 | `silence N ms (N)`, `dropped N ms (N)` | Silence put in where the phone's sound was missing (the start of the music, sound the phone lost), and sound dropped to stay on time (as a rule the start's silence, when the phone reads a burst at once) |
 | `moved N`, `jumps N`, `starts N`, `exact N` | Places moved to the phone's stamps, pauses or losses longer than half a second, the phone's clock started over, errors put right exactly once they stayed |
 | `picture N kB/s` | What the phone's picture weighed over the last second |
@@ -805,7 +864,7 @@ for it (released after 140 ms)
 | `went back to the track before` | The track's details (title, artist, album) are again those shown before the current ones |
 | `went to another track` | The track's details changed to others |
 | `went back in its track from 95 s to 0 s` | The position in the track went back 3 s or more. A previous track pressed late in a track restarts it; a track change also brings the position back, on a line of its own. Each of the two signs is told once per press |
-| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 87 and 88 next and previous track (the steering wheel's track buttons or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
+| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 87 and 88 next and previous track (the steering wheel's track buttons or thumbwheel, or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
 | `380 ms after`, `released after 140 ms` | How long after that key's press the sign came, and when its release went (`still held`: not yet) |
 
 It is a diagnostic for [#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298): pressing the

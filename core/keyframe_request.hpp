@@ -14,6 +14,8 @@ namespace aa {
 // and gives it back at once (aa_session.cpp).
 // Not during the first seconds of the video, when the phone's own keyframes are still coming, and seldom: a decoder
 // short of buffers would otherwise turn every frame into a keyframe, each one larger than the frames it replaces.
+// A decoder started during the session (ServiceApp::replaceDecoder) shows nothing before a keyframe: that request
+// does not wait, and there are few of them.
 // Session thread only; the clock is the caller's, in milliseconds.
 class KeyframeRequest {
 public:
@@ -30,9 +32,11 @@ public:
     }
     // A new session.
     void reset() { video_ = asked_ = false; }
-    // A frame was lost: true when a request may go now, and it then counts as made.
-    bool allow(uint64_t nowMs) {
-        if (!video_ || nowMs - videoSinceMs_ < kSettleMs || (asked_ && nowMs - lastMs_ < kSpacingMs)) {
+    // A frame was lost, or (newDecoder) a decoder just started needs its first one: true when a request may go now,
+    // and it then counts as made.
+    bool allow(uint64_t nowMs, bool newDecoder = false) {
+        const bool early = nowMs - videoSinceMs_ < kSettleMs || (asked_ && nowMs - lastMs_ < kSpacingMs);
+        if (!video_ || (early && !newDecoder)) {
             return false;
         }
         asked_ = true;

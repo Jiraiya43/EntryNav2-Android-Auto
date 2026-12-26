@@ -25,7 +25,7 @@ struct Message {
 
 class FakePort : public evo::VmostPort {
 public:
-    FakePort() : refuseSends(false), refuseFblock(false), now(0), ackTarget(nullptr), ackSent(0) {}
+    FakePort() : refuseSends(false), refuseFblock(false), flushable(false), now(0), ackTarget(nullptr), ackSent(0) {}
     int send(evo::VmostMsgOut& m) override {
         if (refuseSends) {
             return -1;
@@ -37,6 +37,16 @@ public:
         at.push_back(now);
         return 0;
     }
+    bool canFlush() override { return flushable; }
+    // As the BMW navigation's: the cluster's guidance fields, function 0x300. Each flush takes what was sent before it.
+    int flush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) override {
+        if (refuseSends || addr != 0x0101 || fblock != 0x82 || inst != 0 || fkt != 0x300) {
+            return -1;
+        }
+        flushes.push_back(std::make_pair(addr, static_cast<int>((fblock << 8) | inst)));
+        flushedAt.push_back(sent.size());
+        return 0;
+    }
     int shadow(uint8_t fblock, uint8_t inst, bool on) override {
         shadows.push_back((on ? 0x10000 : 0) | (fblock << 8) | inst);
         return 0;
@@ -44,11 +54,6 @@ public:
     int fblock(uint8_t fblock, uint8_t inst, bool on) override {
         fblocks.push_back((on ? 0x10000 : 0) | (fblock << 8) | inst);
         return refuseFblock ? -1 : 0;
-    }
-    int flush(uint16_t addr, uint8_t fblock, uint8_t inst) override {
-        flushes.push_back(std::make_pair(addr, static_cast<int>((fblock << 8) | inst)));
-        flushedAt.push_back(sent.size());
-        return 0;
     }
     void pump(int ms) override {
         if (onPump) {
@@ -80,6 +85,7 @@ public:
     std::function<void(int)> onPump;                // set: what arrives while the port is pumped
     bool refuseSends;
     bool refuseFblock;
+    bool flushable;  // the car's library has the packetizer's flush
     uint32_t now;
     evo::kombi::MostHud* ackTarget;
     size_t ackSent;
@@ -116,6 +122,8 @@ struct Car {
     bool drawSilent;         // the drawing calls are never answered
     bool onlyListed;         // another cluster: only the fields in `listed` answer a size read
     bool refuseSizes;        // and the others refuse it
+    uint8_t refusal;         // with this error
+    bool packetsOnly;        // a MINI's cluster: every single message refused with 0x41, those in packets answered
     std::vector<std::pair<uint16_t, evo::kombi::FieldSize>> listed;
     std::vector<Later> later;
     // A car without the BMW navigation (#370): the 6WA's fields answer no size read until objects are created.
@@ -144,6 +152,8 @@ struct Car {
           drawSilent(false),
           onlyListed(false),
           refuseSizes(false),
+          refusal(0x01),
+          packetsOnly(false),
           fieldsMissing(false),
           guidanceInRegistry(false),
           offer(true),
@@ -263,6 +273,9 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
                     keep.insert(keep.end(), entries + 8, entries + 12);
                 }
                 hud.onMessage(answer(kRegistryFblock, kRegistryFkt, kMostOpStatus, keep, 0x0100));
+            } else if (car.packetsOnly && m.out.channel != kMostPacketChannel) {
+                keep = Bytes({m.data[0], m.data[1], 0x41});  // as in the log of #431: 00 01 41
+                hud.onMessage(answer(kHudFblock, m.out.fkt, kMostOpError, keep));
             } else if (m.out.fkt == car.refuseFkt) {
                 keep = Bytes({0x41, 0x02});
                 hud.onMessage(answer(kHudFblock, m.out.fkt, kMostOpErrorAck, keep));
@@ -277,7 +290,7 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
                     }
                 }
                 if (!found && car.refuseSizes) {
-                    keep = Bytes({0x02, 0x00, 0x01});
+                    keep = Bytes({m.data[0], m.data[1], car.refusal});
                     hud.onMessage(answer(kHudFblock, kHudSize, kMostOpErrorAck, keep));
                 }
             } else if (m.out.fkt == kHudSize) {

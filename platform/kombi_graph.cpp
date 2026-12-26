@@ -327,6 +327,10 @@ bool RouteGraph::routeStart(const ClusterManeuver& m, std::vector<Request>& out,
     return m.lanes.empty() || addLanes(out, m.lanes, section);
 }
 
+bool RouteGraph::isLaneModel(const Request& r) {
+    return r.method == kLaneMethod;
+}
+
 bool RouteGraph::addLanes(std::vector<Request>& requests, const ClusterLanes& lanes, LaneSection* section) const {
     const std::vector<uint32_t> ours(1, kOurLaneModel), none;
     std::vector<Request> out;
@@ -335,7 +339,7 @@ bool RouteGraph::addLanes(std::vector<Request>& requests, const ClusterLanes& la
     double maneuverAt = 0;
     for (size_t i = 0; i < requests.size(); ++i) {
         Request& r = requests[i];
-        if (r.method == kLaneMethod) {
+        if (isLaneModel(r)) {
             continue;  // the template's own lane models
         }
         const bool maneuverZero = modelIndex(r.body) == 0;

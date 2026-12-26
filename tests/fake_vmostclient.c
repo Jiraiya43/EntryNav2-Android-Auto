@@ -17,7 +17,8 @@
  * Like the car's library (libvmostclient.so.1.6.0, platform/vmost_client.hpp):
  *   - it exports 'connected', 1 from vmostConnect to vmostDisconnect;
  *   - a read or a write that fails runs its own vmostDisconnect, and the call returns an error;
- *   - vmostMostMsgSend and vmostProcessMessages return 26 without a connection, and do nothing else;
+ *   - vmostMostMsgSend, vmostProcessMessages and vmostMostPacketizerFlush return 26 without a connection, and do
+ *     nothing else;
  *   - vmostFblockShadowRegister and Deregister do not look: once disconnected they fail on the closed socket and
  *     disconnect again;
  *   - vmostDisconnect does not look either: a second one after a connection frees its message queue twice, which
@@ -293,6 +294,20 @@ int vmostMostMsgSend(void* msg) {
         answerEcuReset(m);
     } else if (m->fblock == 0x20 && m->inst == 0) {
         answerAudioMaster(m);
+    }
+    return 0;
+}
+/* The packet of the messages sent on channel 2: only noted here. */
+int vmostMostPacketizerFlush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt, uint32_t op) {
+    char line[80];
+    snprintf(line, sizeof(line), "flush addr=%04x %02x.%02x.%03x op=%u", addr, fblock, inst, fkt, op);
+    logLine(line);
+    if (!connected) {
+        return 26;
+    }
+    if (g_gone) {
+        dropConnection("a flush");
+        return 5;
     }
     return 0;
 }

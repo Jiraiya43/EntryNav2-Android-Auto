@@ -87,6 +87,7 @@ public:
     bool appKeyAge(long* seconds) override { return fileAge(contract::kAppKeyFile, seconds); }
     void removeAppKey() override { unlink(contract::kAppKeyFile); }
     bool hardKeyAge(long* seconds) override { return fileAge(contract::kHardKeyFile, seconds); }
+    bool phoneAudioOn() override { return evo::app::phoneAudioOn(); }
     void pictureBack() override { touchPictureBack(); }
 
 private:
@@ -154,7 +155,7 @@ void touchPictureBack() {
 // iDrive's focus on the blank state, our menu or its Help page, handed to the hold machine.
 bool onAaFocus(void*, const bmw::Parcel& p) {
     try {
-        g_hold.aaFocus(parcelBool(p));
+        g_hold.aaFocus(parcelBool(p), monoSeconds());
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {

@@ -28,6 +28,7 @@ public:
     bool finished() const { return finished_; }
     // Once finished.
     bool phoneLeft() const { return phoneLeft_; }  // the USB side ended it, not the session
+    int usbError() const { return error_; }        // the errno of the transfer that ended it, 0 without one
     uint64_t bytesFromPhone() const { return fromPhone_; }
     uint64_t bytesToPhone() const { return toPhone_; }
 
@@ -42,6 +43,7 @@ private:
     int wake_[2];  // written by the destructor: the thread leaves poll()
     pthread_t thread_;
     bool started_;
+    int error_;  // written by the thread, before finished_
     std::atomic<bool> stop_, finished_, phoneLeft_;
     std::atomic<uint64_t> fromPhone_, toPhone_;
 };

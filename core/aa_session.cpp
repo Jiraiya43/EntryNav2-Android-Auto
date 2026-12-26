@@ -88,6 +88,7 @@ AASession::AASession()
       vehicleId_(nullptr),
       audioPath_(nullptr),
       audioTaken_(nullptr),
+      audioLeadMs_(0),
       longestSilenceMs_(0),
       forcedAcks_(0),
       goodbye_(false),
@@ -155,6 +156,11 @@ void AASession::setMediaMetadataCallback(MediaMetadataCallback cb, void* user_da
     metadataCb_.user = user_data;
 }
 
+void AASession::setPlaybackStateCallback(PlaybackStateCallback cb, void* user_data) {
+    playbackCb_.fn = cb;
+    playbackCb_.user = user_data;
+}
+
 void AASession::setClock(MonotonicClock clock, void* user_data, int lookMs) {
     clock_.fn = clock;
     clock_.user = user_data;
@@ -169,9 +175,11 @@ uint64_t AASession::nowMs() const {
     return clock_.fn ? clock_.fn(clock_.user) / 1000 : locationClockMs();
 }
 
-void AASession::setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data, AudioTakenQuery taken) {
+void AASession::setAudioPath(AudioPathQuery query, AudioCallback cb, void* user_data, AudioTakenQuery taken,
+                             uint32_t takenLeadMs) {
     audioPath_ = query;
     audioTaken_ = taken;
+    audioLeadMs_ = takenLeadMs;
     audio_.fn = cb;
     audio_.user = user_data;
 }
@@ -196,8 +204,8 @@ void AASession::postVideoFocus(bool projected) {
     inbox_.postFocus(projected);
 }
 
-void AASession::postKeyframeRequest() {
-    inbox_.postKeyframeRequest();
+void AASession::postKeyframeRequest(bool newDecoder) {
+    inbox_.postKeyframeRequest(newDecoder);
 }
 
 void AASession::postNightMode(bool night) {
@@ -591,8 +599,9 @@ bool AASession::sendPlayedAcks() {
     uint32_t given = 0, taken = 0, perSecond = 0;
     const bool counted = audioTaken_ && audioTaken_(channel::kMediaAudio, &given, &taken, &perSecond, audio_.user);
     const unsigned forcedBefore = playedAcks_.forced();
-    unsigned due = counted ? playedAcks_.due(taken, PlayedAcks::leadBytes(perSecond), static_cast<uint32_t>(nowMs()))
-                           : playedAcks_.flush();
+    unsigned due =
+        counted ? playedAcks_.due(taken, PlayedAcks::leadBytes(perSecond, audioLeadMs_), static_cast<uint32_t>(nowMs()))
+                : playedAcks_.flush();
     forcedAcks_ += playedAcks_.forced() - forcedBefore;
     while (due-- > 0) {
         if (!sendSealed(channel::kMediaAudio, message::mediaAck(mediaSessions_[channel::kMediaAudio]))) {
@@ -814,7 +823,7 @@ void AASession::sendCarInput() {
         onCarKeptGuidance();
     }
     if (batch.keyframe) {
-        askKeyframe();
+        askKeyframe(batch.newDecoder);
     }
     if (batch.audioLoss && audioOverAa_) {
         sendSealed(channel::kControl, message::audioFocusLoss());  // a failed send ends the session (sendExactly)
@@ -975,13 +984,13 @@ bool AASession::onPhoneGuidance(bool guides) {
 
 // A lost frame leaves the picture broken until the phone's next keyframe: the focus is taken away and given back at
 // once, which restarts the phone's encoder with one (keyframe_request.hpp). Only while the picture is projected.
-void AASession::askKeyframe() {
-    if (!videoReady_ || !projected_ || !keyframe_.allow(nowMs())) {
+void AASession::askKeyframe(bool newDecoder) {
+    if (!videoReady_ || !projected_ || !keyframe_.allow(nowMs(), newDecoder)) {
         return;
     }
     const bool sent = sendVideoFocus(false, true) && sendVideoFocus(true, true);
-    printf("[AASession] video frame lost: keyframe asked of the phone (focus off and on) %s\n",
-           sent ? "sent" : "SEND FAILED");
+    printf("[AASession] %s: keyframe asked of the phone (focus off and on) %s\n",
+           newDecoder ? "new video decoder" : "video frame lost", sent ? "sent" : "SEND FAILED");
 }
 
 }  // namespace aa

@@ -45,7 +45,11 @@ ServiceApp::ServiceApp(uint16_t p, bool v, std::atomic<int>* quit)
       videoFrames(0),
       videoBytes(0),
       pictureWaits(false),
+      phoneInputs(0),
       decoderStalled(false),
+      decoderReplaced(false),
+      decoderReplacedMs(0),
+      blackSinceMs(0),
       wppReply(false),
       wppAccepted(false),
       projectionOverUsb(false),
@@ -175,10 +179,27 @@ ServiceApp::Turn ServiceApp::turn(bool service) {
     t.pictureStarted = false;
     if (videoEnabled) {
         pthread_mutex_lock(&videoMu);
+        if (t.shown) {
+            // A decoder being started or replaced holds videoMu for half a second: the camera may have come since.
+            pthread_mutex_lock(&mu);
+            t.shown = focus && !reverse && !parkAssist;
+            pthread_mutex_unlock(&mu);
+        }
         video.setVisible(t.shown);
         const bool opacityRefused = t.shown && !video.setOpacity(picture.opacity) && picture.opacity < 1.f;
         t.pictureUp = video.isVisible();
         t.pictureStarted = video.isReady();
+        // A decoder replaced in the session, and no keyframe from the phone: black, so the session ends after all.
+        // Under videoMu: the next session's decoder, which waits for nothing, comes before that session starts.
+        const uint32_t kKeyframeMs = 5000;
+        const uint32_t heldMs = monoMs();  // after the wait for videoMu, which a decoder being replaced holds
+        if (!t.shown || !video.awaitsKeyframe()) {
+            blackSinceMs = heldMs;
+        } else if (heldMs - blackSinceMs >= kKeyframeMs) {
+            blackSinceMs = heldMs;
+            ELOG("ServiceApp", "decoder stalled: the session ends so that the phone comes back to a new decoder");
+            session.giveUp();
+        }
         pthread_mutex_unlock(&videoMu);
         if (opacityRefused) {
             ELOG("ServiceApp", "the compositor refused the opacity: the volume now steps the picture aside");
@@ -219,10 +240,10 @@ void ServiceApp::frame(uint32_t, const uint8_t* data, size_t len, uint64_t pts, 
         uint32_t dueMs = 0;
         const bool due = a->carAudio.pictureDue(pts, dueMs);
         a->pictureDelay.put(data, len, pts, nowMs, due && a->pictureWaits.load(), dueMs);
-        if (a->decoderStalled.exchange(false)) {
-            // Only a new decoder takes frames again, and the next connection starts one. The session ends as lost:
-            // over Wi-Fi the phone's Bluetooth link is then closed for a fresh start (wireless_loop.cpp), over USB
-            // the phone is asked again (usb_loop.cpp).
+        if (a->decoderStalled.exchange(false) && !a->replaceDecoder(data, len, pts)) {
+            // The next connection starts a decoder of its own. The session ends as lost: over Wi-Fi the phone's
+            // Bluetooth link is then closed for a fresh start (wireless_loop.cpp), over USB the phone is asked again
+            // (usb_loop.cpp).
             ELOG("ServiceApp", "decoder stalled: the session ends so that the phone comes back to a new decoder");
             a->session.giveUp();
         }
@@ -235,8 +256,38 @@ void ServiceApp::shownFrame(const uint8_t* data, size_t len, uint64_t pts, void*
     if (fate == FrameFate::kLost) {
         a->session.postKeyframeRequest();  // the session decides whether and when to ask the phone
     } else if (fate == FrameFate::kStalled) {
-        a->decoderStalled = true;  // frame() ends the session: on the session thread, at once for a frame not held
+        a->decoderStalled = true;  // frame() replaces it: on the session thread, at once for a frame not held
     }
+}
+
+// A new decoder in the middle of the session: only a new one plays again, and it needs no more than the phone's next
+// keyframe, which can be asked for, so the session goes on, sound included. False when it does not start, or when the
+// previous one was replaced less than kDecoderLastedMs ago: the session is to end, as it always did.
+// On the session thread, the only one that feeds the decoder but for the frames that wait for their sound, dropped
+// here. Half a second on the reference car, during which the phone's messages wait in the socket. Our surface comes
+// back hidden, and the main loop shows it again at its next turn.
+bool ServiceApp::replaceDecoder(const uint8_t* data, size_t len, uint64_t pts) {
+    const uint32_t kDecoderLastedMs = 30000;
+    const uint32_t nowMs = monoMs();
+    if (decoderReplaced && nowMs - decoderReplacedMs < kDecoderLastedMs) {
+        return false;
+    }
+    decoderReplaced = true;
+    decoderReplacedMs = nowMs;
+    ELOG("ServiceApp", "decoder stalled: a new one in the same session");
+    pictureDelay.drop();
+    pthread_mutex_lock(&videoMu);
+    video.stop();
+    // The event thread has read an abort by the end of start(): 7 to 11 ms after xsv_start on the reference car, and
+    // attaching the surface takes 250 ms more.
+    const bool ok = video.init(videoConfig) && video.start() && !video.aborted();
+    video.waitKeyframe();
+    pthread_mutex_unlock(&videoMu);
+    decoderStalled = false;
+    if (ok && video.postVideoFrame(data, len, pts) != FrameFate::kDecoding) {  // the frame at hand may be a keyframe
+        session.postKeyframeRequest(true);
+    }
+    return ok;
 }
 
 bool ServiceApp::carStill() const {
@@ -257,7 +308,9 @@ void ServiceApp::codec(const uint8_t* data, size_t len, void* user) {
 }
 
 void ServiceApp::touchEvent(const aa::TouchEventOut& ev, void* user) {
-    static_cast<ServiceApp*>(user)->session.postTouchEvent(ev);
+    ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->phoneInput();
+    a->session.postTouchEvent(ev);
 }
 
 // Volume key (knob or steering wheel; vMOST thread). With the pill working, the level message that follows shows it;
@@ -368,6 +421,7 @@ void ServiceApp::hardKey(const char* name, void* user) {
 
 void ServiceApp::knobEvent(const aa::CcsEvent& ev, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->phoneInput();
     if (ev.kind == 1) {
         a->session.postKeyEvent(ev.keycode, ev.down != 0);
     } else if (ev.kind == 2) {
@@ -570,6 +624,13 @@ void ServiceApp::audioLoss(void* user) {
     static_cast<ServiceApp*>(user)->session.postAudioLoss();
 }
 
+// Not through knobEvent: nothing the driver did.
+void ServiceApp::playMusic(void* user) {
+    ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->session.postKeyEvent(aa::AAK_MEDIA_PLAY, true);
+    a->session.postKeyEvent(aa::AAK_MEDIA_PLAY, false);
+}
+
 void ServiceApp::mediaMetadata(const aa::MediaMetadata& m, void* user) {
     static_cast<ServiceApp*>(user)->carPlaySource.setTrack(m);  // shown while the music is on the route
 }
@@ -633,6 +694,7 @@ void ServiceApp::startProjection(int fd, bool overUsb) {
     a->session.stop();       // join callbacks before destroying/reinitializing video buffers
     a->pictureDelay.drop();  // nor does a frame that waited reach the decoder from here on
     a->decoderStalled = false;
+    a->decoderReplaced = false;
     if (!overUsb && a->phoneMustRejoin()) {
         close(fd);
         a->server.notifySessionEnded();

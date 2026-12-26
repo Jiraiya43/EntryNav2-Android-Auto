@@ -257,6 +257,40 @@ static void vmostLinkLost(const char* lib) {
     rmdir(dir);
 }
 
+// The packetizer's flush (VmostClient::packetizerFlush, for a MINI's cluster) reaches the library with the BMW
+// navigation's arguments, and says so without a connection.
+static void packetizerFlush(const char* lib) {
+    char dir[] = "/tmp/entry-flush-test-XXXXXX";
+    CHECK(mkdtemp(dir));
+    const std::string daemon = std::string(dir) + "/vmost_sockstream", log = std::string(dir) + "/vmost.log";
+    const int s = socket(AF_UNIX, SOCK_STREAM, 0);  // vmostd's socket, looked for only
+    CHECK(s >= 0);
+    sockaddr_un a;
+    memset(&a, 0, sizeof(a));
+    a.sun_family = AF_UNIX;
+    strncpy(a.sun_path, daemon.c_str(), sizeof(a.sun_path) - 1);
+    CHECK(bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+    setenv("FAKE_VMOST_LOG", log.c_str(), 1);
+    evo::setVmostForTest(daemon.c_str(), lib);
+    {
+        evo::VmostClient client;
+        CHECK(!client.canFlush() && client.packetizerFlush(0x0101, 0x82, 0x00, 0x300) == evo::VmostClient::kNoFunction);
+        CHECK(client.load() == evo::VmostClient::kLoaded && client.canFlush());
+        CHECK(client.packetizerFlush(0x0101, 0x82, 0x00, 0x300) == evo::VmostClient::kNotConnected);
+        CHECK(client.connect([](void*, void*) {}, nullptr, 0) == 0);
+        CHECK(client.packetizerFlush(0x0101, 0x82, 0x00, 0x300) == 0);
+        client.disconnect();
+        client.unload();
+        CHECK(!client.canFlush());
+    }
+    CHECK(countOf(readText(log), "flush addr=0101 82.00.300 op=0\n") == 2);
+    unsetenv("FAKE_VMOST_LOG");
+    close(s);
+    unlink(daemon.c_str());
+    unlink(log.c_str());
+    rmdir(dir);
+}
+
 // The track rocker's filter: its Get (15.02.511) goes with the phone button's only when the knob has track keys
 // (sound through Android Auto); without them, the reads of before, nothing more.
 static bool g_musicPlays;
@@ -430,6 +464,7 @@ static void volumeLevelAtStart(const char* lib) {
 int main(int argc, char** argv) {
     if (argc > 1) {
         vmostLinkLost(argv[1]);
+        packetizerFlush(argv[1]);
         trackRockerRead(argv[1]);
         volumeLevelAtStart(argv[1]);
     }
@@ -1202,6 +1237,59 @@ int main(int argc, char** argv) {
             kv.voiceKey();
             CHECK(vr.n == 2);
         }
+        // The thumbwheel 15.02.C30: one track per turn, on the rocker's terms, the statuses as the reference car sent
+        // them (7d, 7f, 7e, 7f for one turn); left to iDrive after its phone button and during a call.
+        {
+            Rec tr;
+            memset(&tr, 0, sizeof(tr));
+            evo::EvoKnob kt;
+            kt.attachForTest(evo::INPUT_FORWARD, &Rec::ev, &tr);
+            kt.setOwned(false);  // iDrive's screen shows, the phone's music plays
+            evo::VmostMsgView wv = sv;
+            uint8_t v = 0;
+            wv.data = &v;
+            wv.len = 1;
+            const auto status = [&](uint16_t fkt, uint8_t value) {
+                wv.fkt = fkt;
+                v = value;
+                kt.onMessage(wv);
+            };
+            const uint8_t turn[] = {0x7F, 0x7D, 0x7F, 0x7E, 0x7F};
+            g_musicPlays = true;
+            for (uint8_t b : turn) {
+                status(0xC30, b);
+            }
+            CHECK(tr.n == 0);  // the box unticked
+            kt.setTrackKeys(&musicPlays, nullptr);
+            g_musicPlays = false;
+            for (uint8_t b : turn) {
+                status(0xC30, b);
+            }
+            CHECK(tr.n == 0);  // Bluetooth audio: iDrive skips there
+            g_musicPlays = true;
+            usleep((evo::Thumbwheel::kStillMs + 50) * 1000);
+            for (uint8_t b : turn) {
+                status(0xC30, b);
+            }
+            CHECK(tr.n == 2 && tr.e[0].keycode == aa::AAK_MEDIA_NEXT && tr.e[0].down == 1 &&
+                  tr.e[1].keycode == aa::AAK_MEDIA_NEXT && tr.e[1].down == 0);
+            kt.idriveSkip(true);  // iDrive's decision for the same turn: one key; for another: the wheel goes on
+            CHECK(tr.n == 2);
+            kt.idriveSkip(false);
+            CHECK(tr.n == 4);
+            usleep((evo::Thumbwheel::kStillMs + 350) * 1000);
+            status(0xC30, 0x80);
+            CHECK(tr.n == 6 && tr.e[4].keycode == aa::AAK_MEDIA_PREVIOUS);
+            status(0xC31, 1);  // pressing it stays iDrive's
+            status(0xC31, 0);
+            CHECK(tr.n == 6);
+            usleep((evo::Thumbwheel::kStillMs + 50) * 1000);
+            kt.setPhoneToIdrive(true);  // a call: accept or refuse on the cluster
+            status(0xC30, 0x7E);
+            CHECK(tr.n == 6);
+            kt.setTrackKeys(nullptr, nullptr);
+            puts("PASS thumbwheel: one track per turn while the car plays the phone's music, iDrive's during a call");
+        }
         // iDrive's own skip decision ("skip next|prev" from the app's hook): on the rocker's terms, and
         // through the gate both share: the same press never sent twice, the rocker silent once iDrive's has sent one.
         {
@@ -1265,7 +1353,7 @@ int main(int argc, char** argv) {
             CHECK(countOf(all,
                           "iDrive's skip: IDRIVE_NEXT not sent, the phone's music is not on the car's sound "
                           "route\n") == 1);
-            CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, the track rocker sent it ") == 1);
+            CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, the steering wheel sent it ") == 1);
             CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, input not forwarded to Android Auto\n") == 1);
             CHECK(countOf(all, "-> AA IDRIVE_PREVIOUS code=") == 1 && countOf(all, "-> AA IDRIVE_NEXT code=") == 1);
             CHECK(countOf(all, "(iDrive's own skip decision)\n") == 2);

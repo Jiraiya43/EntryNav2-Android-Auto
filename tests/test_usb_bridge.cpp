@@ -129,6 +129,20 @@ void phoneUnplugged() {
     CHECK(link.phone.count(&fake::Phone::releases) == 1);
 }
 
+// A read that comes back with a USB error, the phone still listed: over, and which error is kept for the log.
+void readFails() {
+    Link link;
+    link.phone.say(Bytes(10, 1));
+    CHECK(link.sessionReads(10).size() == 10);
+    {
+        fake::Lock lock(link.phone.mu);
+        link.phone.readErrno = EPROTO;
+        link.phone.notify();
+    }
+    CHECK(link.sessionSeesEnd() && link.finished() && link.bridge->phoneLeft());
+    CHECK(link.bridge->usbError() == EPROTO && link.phone.count(&fake::Phone::releases) == 1);
+}
+
 void sessionCloses() {
     Link link;
     link.sessionSends(frame(50, 7));
@@ -179,11 +193,14 @@ int main() {
     fromThePhone();
     slowSession();
     phoneUnplugged();
+    readFails();
     sessionCloses();
     stopped();
     phoneTakesNothing();
     fflush(stdout);
     dup2(console, 1);
-    puts("PASS USB bridge: one frame per transfer, empty packet, both ways under load, unplug, session end, stop");
+    puts(
+        "PASS USB bridge: one frame per transfer, empty packet, both ways under load, unplug, a USB error, session "
+        "end, stop");
     return 0;
 }

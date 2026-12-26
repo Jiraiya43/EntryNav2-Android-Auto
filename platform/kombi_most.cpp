@@ -34,6 +34,8 @@ const uint32_t kRegistryMs = 1500;   // the registry's answer
 const uint32_t kRetryMs = 30000;     // a registry or sizes that did not answer are asked again this much later
 const uint32_t kSizeWaitMs = 10000;  // the size reads' answers, late ones included
 const int kSizeTries = 3;            // size reads without usable answers before giving up for this run
+const uint8_t kUnavailable = 0x41;   // the MINI clusters' error for a call sent as a single message
+const uint16_t kHudPacket = 0x300;   // HUD_Terminal's TerminalInterface: a packet of calls
 const unsigned kRemeasuresLogged = 20;
 const uint32_t kForeignMs = 30000;  // another client drew on the fields: they are left to it this long
 const uint32_t kEchoMs = 3000;      // our call's copy: while it waits, and this long after it went out or was answered
@@ -65,7 +67,6 @@ void put16(std::vector<uint8_t>& out, uint16_t v) {
 const uint16_t kHudCreate = 0x200, kHudRelease = 0x203, kHudFrameAdd = 0x22B;
 const uint8_t kFrameAddKind = 0x14;
 const uint32_t kMostOpStartResult = 0x2;
-const uint32_t kPacketChannel = 2;
 const uint16_t kCreateHandles[6] = {0x0100, 0x0102, 0x0103, 0x0104, 0x0105, 0x0106};
 const uint8_t kCreateTypes[6] = {8, 1, 1, 1, 4, 4};      // frame, text, text, text, image, image
 const uint16_t kCreateContexts[6] = {0, 3, 5, 2, 4, 4};  // FrameAddItem's last parameter
@@ -108,21 +109,6 @@ bool hasGuidanceFblock(const std::vector<uint8_t>& registry) {
 
 uint16_t get16(const uint8_t* p) {
     return static_cast<uint16_t>((p[0] << 8) | p[1]);
-}
-
-// The navigation variant the iDrive app wrote (nav_coding.hpp); -1 without the file or with another line in it.
-int codedNavigationVariant(const std::string& path) {
-    FILE* f = fopen(path.c_str(), "re");
-    if (!f) {
-        return -1;
-    }
-    char line[8] = {0};
-    int variant = -1;
-    if (!fgets(line, sizeof(line), f) || !aa::parseNavigationVariant(line, variant)) {
-        variant = -1;
-    }
-    fclose(f);
-    return variant;
 }
 
 HudCall fieldCall(uint16_t fkt, uint16_t field) {
@@ -334,6 +320,21 @@ double clampTo(double v, double hi) {
 }
 
 }  // namespace
+
+// The navigation variant the iDrive app wrote (nav_coding.hpp); -1 without the file or with another line in it.
+int codedNavigationVariant(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "re");
+    if (!f) {
+        return -1;
+    }
+    char line[8] = {0};
+    int variant = -1;
+    if (!fgets(line, sizeof(line), f) || !aa::parseNavigationVariant(line, variant)) {
+        variant = -1;
+    }
+    fclose(f);
+    return variant;
+}
 
 bool layoutFits(const FieldSize sizes[kHudFields], std::string* why) {
     const FieldSize &frame = sizes[0], &street = sizes[1], &distance = sizes[2], &unit = sizes[3];
@@ -562,6 +563,7 @@ HudPresenter::HudPresenter(const GuideSettings& settings)
       distanceAt_(0) {}
 
 void HudPresenter::reset() {
+    zero_.forget();
     showing_ = false;
     gapOn_ = false;
     noDistanceOn_ = false;
@@ -585,6 +587,10 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     }
     gapOn_ = false;
     Maneuver m = *next;
+    if (zero_.holds(m, now, settings_.firstDistanceS)) {
+        view = view_;
+        return showing_;  // what shows stays
+    }
     double metres;
     if (settings_.approachMiles > 0 && metresToManeuver(m, metres)) {
         const bool same = showing_ && m.sameTurn(turn_);
@@ -739,6 +745,10 @@ MostHud::MostHud(const MostHudConfig& config)
       sizesAskedAt_(0),
       sizeTries_(0),
       sizeRefusals_(0),
+      sizesAsked_(0),
+      sizesUnavailable_(0),
+      canFlush_(false),
+      packets_(false),
       learnedReady_(false),
       learnedTried_(false),
       sixWaFailed_(false),
@@ -893,6 +903,7 @@ void MostHud::readInputs(uint32_t now) {
             } else {
                 phase_ = kSizes;
                 sizeTries_ = 0;
+                packets_ = false;
                 retryArmed_ = false;
                 askSizes(false);
                 ELOG(kTag, "new Android Auto session: reading the cluster's fields' sizes again");
@@ -1191,6 +1202,9 @@ void MostHud::onMessage(const VmostMsgView& m) {
     if (m.fkt == kHudSize && (m.op == kMostOpErrorAck || m.op == kMostOpError)) {
         // Size reads are not waited for: a refusal is counted for the judgement, and said once.
         ++sizeRefusals_;
+        if (m.len >= 3 && m.data[2] == kUnavailable) {  // after the field's handle
+            ++sizesUnavailable_;
+        }
         oddAnswer(m, "a size read refused");
         return;
     }
@@ -1410,6 +1424,7 @@ void MostHud::shadowAll(VmostPort& port) {
              a == 0 ? "OK" : "refused", a, b == 0 ? "OK" : "refused", b, c == 0 ? "OK" : "refused", c);
     }
     shadowed_ = true;
+    canFlush_ = port.canFlush();
 }
 
 // The BMW navigation guides, or another client drew on the fields within 30 s: nothing is sent to the cluster.
@@ -1548,6 +1563,7 @@ FieldSize MostHud::picture() const {
 // The size reads, of every field tried or of those not answered yet.
 void MostHud::askSizes(bool missingOnly) {
     HudCalls calls;
+    sizesUnavailable_ = 0;
     for (size_t i = 0; i < reads_.size(); ++i) {
         Measured* s = measure(reads_[i]);
         if (s && (!missingOnly || !s->in)) {
@@ -1555,6 +1571,7 @@ void MostHud::askSizes(bool missingOnly) {
             calls.push_back(hudSize(reads_[i]));
         }
     }
+    sizesAsked_ = static_cast<unsigned>(calls.size());
     sizesWaiting_ = false;
     queue(kSizesBatch, calls);
 }
@@ -1569,13 +1586,19 @@ bool MostHud::sizesComplete() const {
     return true;
 }
 
+bool MostHud::packetsWorthTrying() const {
+    return canFlush_ && !packets_ && trial_ == kTry6wa && sizesAsked_ > 0 && sizesUnavailable_ >= sizesAsked_ &&
+           !withoutNavigation();
+}
+
 // After the reads: every size in, or 10 s gone, judges them; a judged failure asks again 30 s later, unless the fields
-// are left to the BMW navigation by then. A layout deduced meanwhile (learn()) is tried instead of the 6WA's.
+// are left to the BMW navigation by then. All refused with 0x41: judged and asked again at once, through the
+// packetizer. A layout deduced meanwhile (learn()) is tried instead of the 6WA's.
 void MostHud::checkSizes(uint32_t now) {
     if (batch_ == kSizesBatch) {
         return;  // still asking
     }
-    if (sizesWaiting_ && (sizesComplete() || now - sizesAskedAt_ >= kSizeWaitMs)) {
+    if (sizesWaiting_ && (sizesComplete() || packetsWorthTrying() || now - sizesAskedAt_ >= kSizeWaitMs)) {
         sizesWaiting_ = false;
         onSizes(now);
     } else if (!sizesWaiting_ && (!retryArmed_ || static_cast<int32_t>(now - retryAt_) >= 0) && !giveWay(now)) {
@@ -1678,6 +1701,22 @@ void MostHud::onSizes(uint32_t now) {
         sizeTries_ = 0;
         phase_ = kIdle;
         return;
+    }
+    if (packetsWorthTrying()) {
+        ELOG(kTag,
+             "these fields are not the ones drawn here yet (%s, error 0x%02x): asked again now, sent as the BMW "
+             "navigation sends its calls (packets)",
+             why.c_str(), kUnavailable);
+        packets_ = true;
+        sizeRefusals_ = 0;
+        retryAt_ = now;
+        retryArmed_ = true;
+        return;
+    }
+    if (packets_) {
+        why += ", asked in packets";
+        packets_ = false;  // the next try starts as single calls again
+        sizeRefusals_ = 0;
     }
     sizesFailed(now, why);
 }
@@ -1883,9 +1922,7 @@ void MostHud::queue(Batch batch, const HudCalls& calls) {
     queue_.insert(queue_.end(), calls.begin(), calls.end());
 }
 
-void MostHud::sendNext(uint32_t now, VmostPort& port) {
-    const HudCall call = queue_.front();
-    queue_.pop_front();
+int MostHud::sendCall(const HudCall& call, VmostPort& port) {
     VmostMsgOut m;
     memset(&m, 0, sizeof(m));
     m.addr = address_;
@@ -1895,6 +1932,30 @@ void MostHud::sendNext(uint32_t now, VmostPort& port) {
     m.op = kMostOpStartResultAck;
     m.len = static_cast<uint16_t>(call.data.size());
     m.data = call.data.data();
+    if (channel_ == kMostPacketChannel) {  // the fields created here, through the packet connection opened for them
+        m.channel = channel_;
+        const int rc = port.send(m);
+        if (rc == 0) {
+            // A call taken stays in the packetizer and goes out with the next flush when this one fails: waited for
+            // all the same, so that its answer finds it.
+            const int flushed = port.flush(address_, kHudFblock, kHudInstance, kHudPacket);
+            if (flushed != 0) {
+                sendFailed("a flush of the packetizer", flushed);
+            }
+        }
+        return rc;
+    }
+    if (!packets_) {
+        return port.send(m);
+    }
+    m.channel = kMostPacketChannel;
+    const int rc = port.send(m);
+    return rc != 0 ? rc : port.flush(address_, kHudFblock, kHudInstance, kHudPacket);
+}
+
+void MostHud::sendNext(uint32_t now, VmostPort& port) {
+    const HudCall call = queue_.front();
+    queue_.pop_front();
     const unsigned serial = ++serial_;
     recent_.push_back(Sent{call, now, serial, false, 0});
     while (recent_.size() > kRecentCalls) {
@@ -1902,16 +1963,7 @@ void MostHud::sendNext(uint32_t now, VmostPort& port) {
     }
     lastSendAt_ = now;
     sentOnce_ = true;
-    m.channel = channel_;
-    const int rc = port.send(m);
-    if (rc == 0 && channel_ == kPacketChannel) {
-        // A call taken stays in the packetizer and goes out with the next flush when this one fails: waited for all
-        // the same, so that its answer finds it.
-        const int flushed = port.flush(address_, kHudFblock, kHudInstance);
-        if (flushed != 0) {
-            sendFailed("a flush of the packetizer", flushed);
-        }
-    }
+    const int rc = sendCall(call, port);
     if (rc == 0) {
         if (call.fkt == kHudSize) {
             // Read, not waited for: its answer is taken whenever it comes.
@@ -2250,7 +2302,7 @@ void MostHud::create(uint32_t now, VmostPort& port) {
             if (now - createAt_ < kCreateOpenMs) {
                 break;
             }
-            channel_ = kPacketChannel;
+            channel_ = kMostPacketChannel;
             if (adopting_) {
                 const HudLayout& l = layout_;
                 const uint16_t ids[kHudFields] = {l.frame, l.street, l.distance, l.unit, l.pictureA, l.pictureB};
@@ -2289,7 +2341,7 @@ void MostHud::create(uint32_t now, VmostPort& port) {
                 failed += rc != 0 ? 1 : 0;
             }
             createSentAt_ = now;
-            const int rc = port.flush(address_, kHudFblock, kHudInstance);
+            const int rc = port.flush(address_, kHudFblock, kHudInstance, kHudPacket);
             if (rc != 0 || failed) {
                 if (rc != 0) {
                     sendFailed("a flush of the packetizer", rc);
@@ -2329,7 +2381,7 @@ void MostHud::create(uint32_t now, VmostPort& port) {
                 addState_[i] = rc == 0 ? kObjSent : kObjNone;
                 failed += rc != 0 ? 1 : 0;
             }
-            const int rc = port.flush(address_, kHudFblock, kHudInstance);
+            const int rc = port.flush(address_, kHudFblock, kHudInstance, kHudPacket);
             if (rc != 0 || failed) {
                 if (rc != 0) {
                     sendFailed("a flush of the packetizer", rc);
@@ -2438,13 +2490,13 @@ void MostHud::releaseCreated(VmostPort& port) {
         }
         std::vector<uint8_t> d;
         put16(d, createdId_[i]);
-        sendTo(port, address_, kHudFblock, kHudInstance, kHudRelease, kMostOpStartResultAck, d, kPacketChannel);
+        sendTo(port, address_, kHudFblock, kHudInstance, kHudRelease, kMostOpStartResultAck, d, kMostPacketChannel);
         createdState_[i] = kObjNone;
         ++released_;
         any = true;
     }
     if (any) {
-        const int rc = port.flush(address_, kHudFblock, kHudInstance);
+        const int rc = port.flush(address_, kHudFblock, kHudInstance, kHudPacket);
         if (rc != 0) {
             sendFailed("a flush of the packetizer", rc);
         }
@@ -2572,18 +2624,7 @@ void MostHud::finish(VmostPort& port) {
         unsigned failed = 0;
         for (size_t i = 0; i < calls.size(); ++i) {
             const HudCall& call = calls[i];
-            VmostMsgOut m;
-            memset(&m, 0, sizeof(m));
-            m.addr = address_;
-            m.fblock = kHudFblock;
-            m.inst = kHudInstance;
-            m.fkt = call.fkt;
-            m.op = kMostOpStartResultAck;
-            m.len = static_cast<uint16_t>(call.data.size());
-            m.data = call.data.data();
-            m.channel = channel_;
-            if (port.send(m) != 0 ||
-                (channel_ == kPacketChannel && port.flush(address_, kHudFblock, kHudInstance) != 0)) {
+            if (sendCall(call, port) != 0) {
                 ++failed;
             } else {
                 waiting_.push_back(Waiting{call, clock_, ++serial_});  // a refusal in the pause below is seen

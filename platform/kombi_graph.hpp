@@ -61,6 +61,9 @@ public:
     // handle: the guidance instance. bar: the red bar's percentage in maneuver 0's distance; negative (kTemplateBar)
     // keeps the template's.
     explicit RouteGraph(uint32_t handle = 0xC8, int bar = 255);
+    // The instance the requests built from now on are for.
+    void setHandle(uint32_t handle) { handle_ = handle; }
+    uint32_t handle() const { return handle_; }
 
     // The route start of that extent, in the factory's order. With lanes, *section gets the lane row's section. False:
     // the template doesn't have the layout this code expects (nothing is to be sent).
@@ -75,6 +78,8 @@ public:
     // Maneuver 0's distance alone: the last maneuver-0 ManeuverDistance of the extent's template.
     bool distanceUpdate(const std::string& text, int unit, std::vector<Request>& out,
                         Extent extent = kWholeRoute) const;
+    // A lane model (method 0x0010): in a graph built with lanes, the lane row's own.
+    static bool isLaneModel(const Request& r);
     // One destination info (0x11) with the car's route position, the same in both extents.
     bool positionUpdate(double routePosition, std::vector<Request>& out) const;
     // The factory cancel: guidance state 7, 5, 0, an empty maneuver list, init, the destination cleared.

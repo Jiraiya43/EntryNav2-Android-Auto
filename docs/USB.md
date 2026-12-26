@@ -46,8 +46,9 @@ The file is read at each start of Android Auto and holds until it stops.
 The service never takes a USB interface from a driver or a BMW program. When the phone is in accessory mode but the
 service cannot use it (left that way after a *Stop Android Auto*, or held by a program of the car), it resets the
 phone, and only the phone: this amounts to unplugging it and plugging it back in. It then asks it again, three times at
-most, then leaves it alone until it is plugged in again. On *Stop Android Auto*, the phone is taken out of accessory
-mode the same way.
+most, then leaves it alone until it is plugged in again. When a program of the car held it each time, as its own USB
+service does after a drop, the service tries again 30 seconds later instead, four times at most. On *Stop Android Auto*,
+the phone is taken out of accessory mode the same way.
 
 ## Limiting to one socket
 
@@ -70,4 +71,5 @@ menu's box removes the file, socket name included: it must be written again afte
 | Nothing happens when plugging in | A data cable, not a charge-only one. On the phone, choose "File transfer" in the USB notification, then plug in again. |
 | The phone shows Android Auto but iDrive does not | Unplug, wait 10 seconds, plug in again. |
 | No sound | The sound goes through Bluetooth: check that the phone is connected to the car. |
+| Android Auto drops and comes back, again and again | The phone leaves the car's USB bus: most often the cable, the phone's port or the power. Try a short cable made for data, straight into the car, clean the phone's port, and turn *Apps* off for the phone in the car's settings for connected devices. The service log says how it left: `[UsbBridge] ended: phone unplugged`, or the USB error, as in `read failed (Protocol error)` |
 | Still nothing | Turn the logs on ([maintenance](MAINTENANCE.md)), reproduce, and attach the service log to an issue: the `[UsbLoop]` and `[UsbBridge]` lines say what was seen on the sockets. |

@@ -105,6 +105,24 @@ int idriveLanguage();
 // Metres to the maneuver: the phone's value, else its display text read in its unit.
 bool metresToManeuver(const Maneuver& m, double& metres);
 
+// Phones start a maneuver with a bare "0" (no metres) for a second or two before its distance, and send one again while
+// they reroute: shown, it said "0 m" for a turn still far away (seen on a G20 and a MINI, #474, #431). A distance that
+// is really 0 comes the same way, so it is believed when the same maneuver was last this close, else after a wait.
+class BareZero {
+public:
+    BareZero() : known_(false), waiting_(false), metres_(0), since_(0) {}
+    // For every maneuver the phone gives: true while this one is not to be shown yet, waitS at most.
+    bool holds(const Maneuver& m, double now, double waitS);
+    void forget() { known_ = waiting_ = false; }  // nothing shows any more
+
+private:
+    bool known_, waiting_;
+    Maneuver last_;  // the last maneuver with a distance,
+    double metres_;  // and that distance
+    Maneuver waited_;
+    double since_;
+};
+
 // Distance text in one unit system. Miles + feet, as Google Maps shows it in the US: from 0.1 mi one-decimal miles,
 // below that feet rounded down to 50.
 void milesAndFeet(double metres, std::string& text, int& displayUnit);

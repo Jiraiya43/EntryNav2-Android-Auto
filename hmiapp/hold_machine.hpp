@@ -58,8 +58,17 @@
 // - iDrive's FM station page (screen 523) instead, with no key left to iDrive in the last 6 s (the service's file):
 //   iDrive raised it by itself, the tuner following the station to another frequency (#138, X1 F48 once moving, up to
 //   about 20 times a drive). Event 52 at the first poll, no step aside; at most 4 times in 10 s, past that the hard
-//   key step aside above. Only that screen, seen in a car's log: any other iDrive screen without a key (a warning,
-//   BMW navigation) still makes Android Auto step aside.
+//   key step aside above. The same for its Media/Radio list (screen 20): iDrive opens it by itself 10 to 20 ms
+//   after the car grants CarPlay's music route, 0x315 (platform/car_audio.hpp), 3 times out of 3 on an F20 when another
+//   source or none was playing. That route only exists with the "Android Auto sound" box ticked: without it, the list
+//   is a screen like any other. Only those screens, seen in a car's log: any other iDrive screen without a key (a
+//   warning, BMW navigation) still makes Android Auto step aside.
+// - MEDIA over the blank state: iDrive opens its short list of audio sources (screen 2026: FM, Bluetooth audio...) as a
+//   popup, and the blank state stays visible under it, so no "left the blank state" comes. MEDIA is Android Auto's
+//   there: the picture stays, our own popup is opened over that list as soon as the blank state loses the focus, event
+//   52 asked under it a second later and our popup closed. Should iDrive's list still be there kSourceListS later, it
+//   is a popup like any other: Android Auto steps aside, so that the knob never drives a list the driver does not see.
+//   Tried in a car (F20), our popup then opened at the next poll.
 // - NAV, MEDIA or COM opened an Android Auto app, or BACK / tilt left went to it (the service wrote its app key file
 //   within the last 2 s): iDrive switched to its own screen underneath, or went back to the one NAV / MEDIA / COM
 //   opened, event 52 at once so the knob does not act on that hidden screen.
@@ -81,7 +90,15 @@
 //   driver choosing Android Auto meanwhile (Open row, entry button) keeps it until park assist changes (#26). So
 //   does its view closing out of reverse (BACK, or by itself): iDrive gives the focus back to the blank state (#88).
 //   Park assist ending out of reverse ends the wait after reverse too: the gear held back goes at once (#393).
-// - Phone call: iDrive's call screen is not fought; when the call ends, event 52 within 10 s.
+// - Phone call: iDrive raises its call screen (508, "Active calls") as a popup over the blank state, under Android
+//   Auto's picture: the knob then drives both, and a press meant for Android Auto hung up (F20, 4 presses out of 4,
+//   the call over 1.8 s later). Our own popup is opened over it as soon as the blank state loses the focus: iDrive's
+//   popup table (CHmiPopupService::ms_priority) closes a popup of type 8, the call screen's, when one of type 10,
+//   ours, opens (CHmiStateTreeNodePopupRoot::addChild). The call itself goes on. Event 52 under our popup, then it is
+//   closed. Should iDrive's call screen still be there kSourceListS later, or come more than kCallBacksMax times in one
+//   call, Android Auto steps aside for it, as for any popup. The same at once when a key was left to iDrive in the last
+//   6 s: COM, the driver asked for that screen. Closing it was tried in a car (F20), these limits on PC only.
+//   iDrive's other screens during a call are not fought; when the call ends, event 52 within 10 s.
 // - Service (re)started, or phone connected: it is told the call, the gear and park assist again (started in
 //   reverse, Android Auto would come up over the camera).
 // - Android Auto's picture on top (pictureOnTop): the service says it is on screen (the reverse gear and park assist
@@ -122,6 +139,9 @@ const int kNativeAskFirst = 3, kNativeAskOften = 5, kNativeAskEarly = 60, kNativ
 // raises by itself when the tuner follows the station (#138, X1 F48; the same number on NBT Evo). Its saved stations
 // page (1325 on NBT Evo) has not been seen on EntryNav2.
 const int kRadioStationScreen = 523;
+const int kMediaListScreen = 20;     // iDrive's Media/Radio list, raised by itself when the music route is built
+const int kCallScreen = 508;         // iDrive's call screen, a popup (CActiveCallsPopupActivity): hang up, mute...
+const int kSourceListScreen = 2026;  // the short list of audio sources the MEDIA key opens over a media screen (F20)
 
 // What the machine does and reads: the app (iDrive, the service's control port, files, app.log), a recorder in tests.
 class HoldIo {
@@ -139,6 +159,7 @@ public:
     virtual bool appKeyAge(long* seconds) = 0;
     virtual void removeAppKey() = 0;
     virtual bool hardKeyAge(long* seconds) = 0;  // the same for the file of the last key left to iDrive
+    virtual bool phoneAudioOn() = 0;             // the menu's "Android Auto sound" box is ticked
     // Android Auto's picture may come back on screen: told just before the message that can bring it back, and only
     // when nothing the machine knows of keeps it aside (pictureKeptAside).
     virtual void pictureBack() = 0;
@@ -159,9 +180,11 @@ public:
     static const int kCameraWaitS = 15;      // fall back if iDrive never restores focus to our blank state
     static const int kRefusedGraceS = 3;     // a picture back this soon after the camera comes back from the camera
     static const long kMenuRefireMs = 300;   // our menu's focus fires event 52 at most this often
-    static const int kHardKeyS = 6;          // a key left to iDrive this recently explains iDrive's radio page
-    static const int kRadioBacksMax = 4;     // radio pages won back per window; past that, the hard key step aside
+    static const int kHardKeyS = 6;          // a key left to iDrive this recently explains the screen iDrive opens
+    static const int kRadioBacksMax = 4;     // those screens won back per window; past that, the hard key step aside
     static const int kRadioWindowS = 10;
+    static const int kCallBacksMax = 4;  // iDrive's call screen closed per call; past that, Android Auto steps aside
+    static const int kSourceListS = 2;   // iDrive's list or call screen still there this long after event 52: aside
     // An iDrive popup still open this long: the service is about to bring the picture back over it (kPopupShowMs),
     // and the machine no longer keeps it aside. A few seconds early, polls being a second apart at best.
     static const int kPopupAsideS = static_cast<int>(kPopupShowMs / 1000) - 5;
@@ -181,7 +204,7 @@ public:
     void requestShow();  // Android Auto to the front; the overlay that follows is new and held at the next poll
 
     // ---- iDrive's focus on the app's states ----
-    void aaFocus(bool focused);                                             // the blank state
+    void aaFocus(bool focused, long now);                                   // the blank state
     void aaVisible(bool visible, long now);                                 // the blank state
     void menuFocus(unsigned state, bool focused, long now, int64_t nowMs);  // the menu or Help; nowMs: milliseconds
 
@@ -213,11 +236,24 @@ public:
 private:
     void fireHold(const char* why, long now);
     void holdViaMenu(const char* why, long now);
+    void openOwnPopup(const char* why);
+    void askUnderOwnPopup(long now);
     void closeOwnPopup();
     void dropOwnPopup();
     bool appKeyRecent();
     bool keepForAppKey(const char* why, long now);
-    bool winBackRadioPage(long now);
+    bool hardKeyRecent(const char* what, bool log);
+    bool winBackRaisedScreen(long now);
+    // iDrive still shows it as far as the app knows: no other screen reported since. Unknown (the blank state showed
+    // under it, without the focus) counts as still there.
+    bool stillShows(int screen) const { return screen_ == screen || screen_ == kScreenUnknown; }
+    bool listCovers() const;
+    bool openOverSourceList(long now);
+    bool closeSourceList(bool overlay, long now);
+    bool callCovers() const;
+    void openOverCallScreen(long now);
+    void keepCallScreen();
+    bool closeCallScreen(bool overlay, long now);
     void backFromOptionPanel();
     void flushGear(const char* why);
     void leaveParkAssist(const char* why);
@@ -278,8 +314,20 @@ private:
     bool parkDismissed_;  // the driver chose Android Auto during this park assist
     long driveModeAt_;    // last driving mode change, 0: none
     int screen_;          // iDrive screen reported since the blank state last showed, kScreenUnknown: none
-    int radioBacks_;      // radio pages won back since radioSince_
-    long radioSince_;     // first radio page won back in the current window, 0: none
+    int radioBacks_;      // screens iDrive raised by itself won back since radioSince_
+    long radioSince_;     // first of them in the current window, 0: none
+    // iDrive's list of sources over the blank state (closeSourceList): untouched, our popup opened over it, event 52
+    // asked under our popup.
+    enum SourceList { kListNone, kListCovered, kListAsked };
+    SourceList sourceList_;
+    long sourceListAt_;  // when that step was taken
+    // iDrive's call screen under Android Auto (closeCallScreen): untouched, our popup opened over it, event 52 asked
+    // under our popup, or left on top with Android Auto aside.
+    enum CallScreen { kCallNone, kCallCovered, kCallAsked, kCallKept };
+    CallScreen callScreen_;
+    long callScreenAt_;     // when that step was taken
+    int callBacks_;         // times it was closed during this call
+    bool callScreenAgain_;  // 508 reported again while our popup was open or event 52 was asked under it
 
     // The service, as told about the car
     int servicePid_;
