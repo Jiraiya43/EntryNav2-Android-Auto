@@ -43,6 +43,8 @@ void toggleUsbCable();
 // like the link.
 bool phoneGpsOn();
 void togglePhoneGps();
+bool telematicsGpsOn();
+void toggleTelematicsGps();
 // "Android Auto sound (experimental)": the phone's sound played by the car as CarPlay's is. Off by default; the service
 // reads it at its start, like the link.
 bool phoneAudioOn();

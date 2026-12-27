@@ -46,6 +46,8 @@ CASES = [
     ("wifi-link", "tests/test-wifi-link-arm", [], None),
     ("session-silence", "tests/test-session-silence-arm", [], None),
     ("gps-native", "tests/test-evo-gps-arm", [], None),
+    ("gps-someip", "tests/test-someip-gps-arm", [], None),
+    ("gps-socket", "tests/test-someip-socket-arm", [], None),
     ("car-vehicle", "tests/test-car-vehicle-arm", [], None),
     ("car-sensors", "tests/test-car-sensors-arm", [], None),
     ("vehicle-id", "tests/test-vehicle-id-arm", [], None),

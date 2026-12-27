@@ -214,6 +214,14 @@ void togglePhoneGps() {
     setSwitch("phone's GPS", contract::kPhoneGps, !on, "");  // empty, as `touch` leaves it
     logToggle("phone's GPS", on, phoneGpsOn());
 }
+bool telematicsGpsOn() {
+    return fileExists(contract::kTelematicsGps);
+}
+void toggleTelematicsGps() {
+    const bool on = telematicsGpsOn();
+    setSwitch("telematics GPS", contract::kTelematicsGps, !on, "");
+    logToggle("telematics GPS", on, telematicsGpsOn());
+}
 
 bool phoneAudioOn() {
     return fileExists(contract::kPhoneAudio);

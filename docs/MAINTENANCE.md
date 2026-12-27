@@ -17,6 +17,7 @@ The service reads no setting from its environment: its values are fixed, in the 
 | `kombi-most-layout` | Written by the service on an F series with a MOST cluster: the cluster's MOST address. A field layout an older version may have written there is still tried first; nothing is learned from a BMW route ([compatibility](COMPATIBILITY.md#arrows-on-the-f-series-cluster)). Deleted, it is written again once the cluster is found; damaged, it is ignored then written again |
 | `gps-telephone` | Present: the phone keeps its own GPS, the car's is not passed on (the menu's *Use the phone's GPS* box). Worth trying on a car without BMW factory navigation whose position drifts: such a car may have no GPS antenna (the service log says which, [below](#the-cars-speed-engine-type-and-navigation-coding)). Never ticked by the service itself |
 | `larger-text` | Present: Android Auto draws its text and icons larger, the density told to the phone being 160 instead of 140 (the menu's *Larger text and icons* box) |
+| `gps-telematics` | Present: allow the experimental passive SOME/IP GPS fallback; off by default. The menu creates or removes this empty file. The phone GPS setting takes precedence. Changing it while running restarts the Android Auto session. |
 | `android-auto-sound` | Present: experimental, the car plays the phone's music and guidance itself, as it plays CarPlay's, instead of over Bluetooth; uncompressed over the same Wi-Fi as the picture (the menu's *Android Auto sound (experimental)* box, see [below](#android-auto-sound-experimental)). Absent: over the car's Bluetooth, as always |
 | `maintenance` | Present: the app and the service keep their logs (the menu's *Keep logs* box, see [Logs](#logs)) |
 | `vehicle-id` | Written by the service at its first start: the identity the phone files this car under (a random UUID; nothing read from the car, never its VIN), sent at every connection. Deleted or damaged, a new one is drawn at the next start and the phone meets the car as a new car. Before each installation had its own, every installation sent `3b9e7d52-1c4f-4a8e-b6d0-5f2a9c81e4b3`: written in the file by hand, the car stays the one the phone knew, for a single equipped car only (two cars under it are one car for the phone). A file that cannot be read is left as it is; when none can be kept, that old identity is sent. The service log's `[SDR] ServiceDiscovery identity` line says which: `own vehicle id` or `shared vehicle id` |
@@ -559,8 +560,9 @@ nothing left of the phone's.
 
 ## The car's speed, engine type and navigation coding
 
-**Tested on PC only**: never tried in a car yet. What BMW's CarPlay reads of the car for the iPhone, read the same way
-for the phone, and what iDrive reads of it for its own screens, given to the phone's sensors:
+The car position and wheel-speed path was tried on one EntryEvo during a short drive and a parked location-offset test;
+other readings and long-term behaviour still need car validation. What BMW's CarPlay reads of the car for the iPhone,
+read the same way for the phone, and what iDrive reads of it for its own screens, given to the phone's sensors:
 
 - **The wheel speed** (Vehicle block `0x05` instance `0`, function `0x621` CarSpeed2: one 16-bit value in 1/64 km/h,
   `0xFFFF` none), the speed CarPlay sends the iPhone ten times a second with its position. CarPlay never reads it:
@@ -639,7 +641,7 @@ Service log, always (one line each at most per start, a summary at the end):
 
 | Line | Meaning |
 |---|---|
-| `[GPS] car GNSS source (BMW navigation, CarPlay): present, read only; no BMW factory navigation (coding variant 0): if the position drifts, tick Use the phone's GPS` | The navigation coding the iDrive app read (`BMW factory navigation (coding variant 4)`, or `factory navigation not read` without the app's file) |
+| `[GPS] car GNSS source (shared memory or passive SOME/IP): present, read only; no BMW factory navigation (coding variant 0): if the position drifts, tick Use the phone's GPS` | A source is available, not necessarily a fresh fix; the navigation coding the iDrive app read (`BMW factory navigation (coding variant 4)`, or `factory navigation not read` without the app's file) |
 | `[Vehicle] 05.00: shadow OK (0); read (Get) of 0x621 wheel speed sent (0), 0x701 engine type sent (0)` | The copy and the reads at the start |
 | `[Vehicle] car data: 05.00 read (Get) of 0x228 0x22c 0xcb5 0xd01 0xca0 sent (0); 71.00 shadow OK (0), read of 0x256 sent (0); e0.00 shadow OK (0), read of 0x512 sent (0)` | The other reads and copies at the start |
 | `[Vehicle] first wheel speed: 0x0000 = 0.0 km/h, sent with the car's position` | The first speed came: `vmostd` lets the copy through |
@@ -652,7 +654,7 @@ Service log, always (one line each at most per start, a summary at the end):
 | `[SDR] sensor source: fuel diesel (read in the car), no EV connector` | At each session: the fuel told to the phone, and where it came from |
 | `[SDR] sensors: 7 removed, 1 added, day/night + driving status + the car's odometer, fuel, parking brake, gear, outside temperature; car GPS missing (phone GPS)` | At each session: the car's readings declared to the phone (`1 added`: ENVIRONMENT, which the template lacks) |
 | `[AASession] gear: the phone subscribed to the car's reading` | The phone started one of them |
-| `[GPS] layout external: speed sent 13.9 m/s (x3.6 = 50 km/h), … (the car's wheel speed)` | Every 30 s with a fix: where the speed sent comes from (`the car stands still: position held`, `the receiver's speed`, `no speed`) |
+| `[GPS] layout someip: speed sent 13.9 m/s (x3.6 = 50 km/h), … (the car's wheel speed)` | Every 30 s with a fix: the source (`internal`, `external`, `someip`) and where the speed sent comes from (`the car stands still: position held`, `the receiver's speed`, `no speed`) |
 | `[GPS] wheel speed 0 not renewed for 1000 ms: the position stays held until the car sends another speed, its last value kept as CarPlay keeps it` | Once per stop, 20 at most: the car sends its speed only when it changes, and the hold keeps its last 0 |
 | `[Vehicle] summary: wheel_speeds=1234 longest_gap_ms=110 engine_type=6 statuses=57 gear_box=3 reverse_gear=1 hand_brake=2 standstill_brake=-1 outside_raw=110 odometer_km=48213 tank_level=42 reserve=0 range_km=523` | At the end: speeds received, the longest wait between two, the engine type (`-1`: none came), the other statuses received and each one's last raw value (`-1`: none came, or the connection was lost) |
 

@@ -131,10 +131,27 @@ def main():
     with tempfile.TemporaryDirectory(prefix="entry-gps-oracle-") as temporary:
         proto = load_schema(temporary)
         for name, command in commands.items():
+            someip = [
+                *command[:-1],
+                str(ROOT / ("tests/test-someip-gps-arm" if name == "ARM_QEMU" else "tests/test-someip-gps")),
+            ]
+            expected = proto.LocationData(
+                timestamp=1796904001,
+                latitude_e7=10000000,
+                longitude_e7=20000000,
+                altitude_e2=1250,
+                speed_e3=5144,
+                bearing_e6=90000000,
+            ).SerializeToString()
+            if wire(someip, "--wire") != b"\x80\x03\x0a" + bytes([len(expected)]) + expected:
+                raise SystemExit("FAIL: SOME/IP NMEA -> LOCATION differs from the independent oracle")
+            print("PASS " + name + ": SOME/IP NMEA -> LOCATION matches the independent aasdk/protoc oracle")
             report["tests"][name] = {
                 "result": "PASS",
                 "cases": check_program(name, command, proto),
                 "binary_sha256": sha256(Path(command[-1]).read_bytes()).hexdigest(),
+                "someip_binary_sha256": sha256(Path(someip[-1]).read_bytes()).hexdigest(),
+                "someip_wire": "PASS",
             }
     out = ROOT / "artifacts/validation-pc"
     out.mkdir(parents=True, exist_ok=True)
