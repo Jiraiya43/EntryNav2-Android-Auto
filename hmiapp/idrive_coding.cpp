@@ -11,6 +11,7 @@
 #include "../platform/atomic_file.hpp"
 #include "../platform/car_brand.hpp"
 #include "../platform/car_series.hpp"
+#include "../platform/carplay_coding.hpp"
 #include "../platform/controller_layout.hpp"
 #include "../platform/driver_side.hpp"
 #include "../platform/nav_coding.hpp"
@@ -175,10 +176,25 @@ bool writeControllerCoding(const VariantServer& server) {
     return written;
 }
 
-bool writeBrand(const VariantServer& server) {
+// Not known: the file is removed, and the service leaves CarPlay the time to answer.
+aa::CarPlayActivation writeCarPlayActivation(const VariantServer& server) {
+    const aa::CarPlayActivation a =
+        aa::carPlayActivation(server.isSet(aa::kVariantMainRole), server.isSet(aa::kVariantCarPlay));
+    const char* name = aa::carPlayActivationName(a);
+    if (!name) {
+        unlink(contract::kCarPlayFile);
+    } else if (!writeLine(contract::kCarPlayFile, name)) {
+        return aa::CarPlayActivation::kUnknown;
+    }
+    return a;
+}
+
+bool writeBrand(const VariantServer& server, aa::CarPlayActivation carPlay) {
     const aa::CarBrand brand = server.isSet(aa::kVariantBrandMini) ? aa::CarBrand::kMini : aa::CarBrand::kBmw;
     const bool written = writeLine(contract::kBrandFile, aa::brandName(brand));
-    alog("brand: %s%s", aa::brandName(brand), written ? "" : ", not written");
+    const char* name = aa::carPlayActivationName(carPlay);
+    alog("brand: %s%s; BMW's CarPlay: %s", aa::brandName(brand), written ? "" : ", not written",
+         name ? name : "not known");
     return written;
 }
 
@@ -259,10 +275,11 @@ bool writeIdriveCoding() {
         unlink(contract::kBrandFile);
         unlink(contract::kDriverSideFile);
         unlink(contract::kSeriesFile);
+        unlink(contract::kCarPlayFile);
         return false;
     }
     const bool keys = writeControllerCoding(server);
-    const bool brand = writeBrand(server);
+    const bool brand = writeBrand(server, writeCarPlayActivation(server));
     const bool side = writeDriverSide(server);
     const bool series = writeSeries(server);
     return keys && brand && side && series && navigation;

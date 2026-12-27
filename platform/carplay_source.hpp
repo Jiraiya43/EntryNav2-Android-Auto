@@ -1,8 +1,17 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// CarPlay's source as iDrive sees it, AuxiliaryInput 0x24/0x70, served by BMW's CARPLAY: read with sound through
-// Android Auto (the box) only, while the car plays the phone's music on CarPlay's route.
-
+// CarPlay's source as iDrive sees it, AuxiliaryInput 0x24/0x70, with sound through Android Auto (the box) only: read
+// where BMW's CARPLAY serves it, served by the service itself where nobody does.
+//
+// Who serves it is told by the source, not by the CARPLAY program: with CarPlay not activated the program runs without
+// serving it, and without Wi-Fi it does not run at all. The service takes a copy of the source and reads it. Once
+// anything comes from it, it is CARPLAY's for the whole run; so it is from the start in a unit with Wi-Fi whose CarPlay
+// is activated. Silent otherwise, it is taken (platform/aux_source.hpp), tried once a run, when
+// aa::mayServeCarPlaySource says so (platform/carplay_coding.hpp): within seconds in a car whose CarPlay is not
+// activated. vmostd refuses a source that has an owner: it is then taken for CARPLAY's, as is one that could not be
+// read. Once taken it is the service's until Android Auto stops.
+//
+// Where CARPLAY serves it, it is only read:
 // With the phone's music on 0x315 iDrive believes CarPlay plays, and its skip service (HmiMain3D CEntSkipService) sends
 // the wheel's skips to CARPLAY on 0x24/0x70, never to us. vmostd gives a copy registration (shadow) only the reports
 // of a block (OpType > 8: statuses, results, errors), never the requests other clients send to it (OpType <= 8 goes to
@@ -20,9 +29,9 @@
 //                      answer.
 // One copy registration of 0x24/0x70 and one read (Get) each of 0x434 and 0xCC8, which open vmostd's filter for their
 // statuses (evo_knob.hpp); CARPLAY answers a read to the head unit's address, so iDrive gets the same answers again.
-// Logged: the copy and the reads (one line), record 0 of DeviceInfo2 (once: which way iDrive skips), and each
-// TrackInformation status or error while the music is on the route, with how long after the rocker's last release (20
-// lines a run).
+// Logged: the copy and the reads (one line, a second one when the source was tried), record 0 of DeviceInfo2 (once:
+// which way iDrive skips), and each TrackInformation status or error while the music is on the route, with how long
+// after the rocker's last release (20 lines a run).
 //
 // The track's details on iDrive's CarPlay source (showTrackDetails: the service always shows them): one more read (Get)
 // of CurrentAudioFileInfo 0xC9D at the start, then, while the phone's music is on the route, the phone's title, artist
@@ -38,9 +47,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <atomic>
 #include <vector>
 
 #include "audio_file_info.hpp"
+#include "audio_routes.hpp"
+#include "aux_source.hpp"
+#include "carplay_coding.hpp"
 #include "media_metadata.hpp"
 #include "vmost_client.hpp"
 
@@ -48,7 +61,7 @@ namespace evo {
 
 namespace carplay {
 
-const uint8_t kFblock = 0x24, kInstance = 0x70;  // AuxiliaryInput, CARPLAY's instance
+const uint8_t kFblock = AuxSource::kFblock, kInstance = AuxSource::kInstance;  // AuxiliaryInput, CARPLAY's instance
 const uint16_t kTrackInformationFkt = 0x434;
 const uint16_t kDeviceInfoFkt = 0xCC8;
 
@@ -90,6 +103,13 @@ public:
         release_ = q;
         releaseUser_ = user;
     }
+    // Whether CarPlay is activated in this car, and whether the unit starts BMW's CARPLAY (it has Wi-Fi), before the
+    // reader starts. Not known, and yes, by default.
+    void setCarPlay(aa::CarPlayActivation a, bool unitStartsIt);
+    // CarAudio::SourceQuery (any thread): who serves the source.
+    static audio::SourceOwner owner(void* self) {
+        return static_cast<audio::SourceOwner>(static_cast<const CarPlaySource*>(self)->owner_.load());
+    }
     // The track's details on iDrive's CarPlay source, before the reader starts (the service: always). Off by default.
     void showTrackDetails(bool on) { titles_ = on; }
     // The phone's track details, when they change (the session thread): shown while the music is on the route.
@@ -102,6 +122,7 @@ public:
     void onMessage(const VmostMsgView& m) override;
     int dueInMs(uint32_t nowMs) const override;
     void tick(uint32_t nowMs, VmostPort& port) override;
+    void answer(uint32_t nowMs, VmostPort& port) override;
     void finish(VmostPort& port) override;
     void connectionLost() override;
 
@@ -109,6 +130,8 @@ private:
     CarPlaySource(const CarPlaySource&);
     CarPlaySource& operator=(const CarPlaySource&);
     bool musicOnRoute() const { return music_ && music_(musicUser_); }
+    void copy(uint32_t nowMs, VmostPort& port, const char* notOurs);
+    void tryOurs(uint32_t nowMs, VmostPort& port);
     void logDevice(const VmostMsgView& m);
     void logTrackInformation(const VmostMsgView& m, uint32_t nowMs);
     void onAudioFileInfo(const VmostMsgView& m);
@@ -119,6 +142,11 @@ private:
     void* musicUser_;
     ReleaseQuery release_;
     void* releaseUser_;
+    aa::CarPlayActivation activation_;
+    bool unitStartsCarPlay_;
+    std::atomic<int> owner_;  // audio::SourceOwner
+    AuxSource own_;
+    uint32_t readAtMs_;
     bool asked_;     // the copy and the reads, at the first tick
     bool shadowed_;  // the copy taken, until given back or the link lost
     bool deviceLogged_;

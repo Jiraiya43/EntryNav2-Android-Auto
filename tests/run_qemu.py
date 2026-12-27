@@ -56,6 +56,7 @@ CASES = [
     ("played-acks", "tests/test-played-acks-arm", [], None),
     ("rate-converter", "tests/test-rate-converter-arm", [], None),
     ("car-audio", "tests/test-car-audio-arm", [str(ROOT / "tests/fake-libasound-arm.so")], None),
+    ("aux-source", "tests/test-aux-source-arm", [], None),
     ("carplay-source", "tests/test-carplay-source-arm", [], None),
     ("media-metadata", "tests/test-media-metadata-arm", [], None),
     ("media-recall", "tests/test-media-recall-arm", [], None),

@@ -217,15 +217,29 @@ before. If the car refuses `0x319`, does not answer for it, or `tts` does not op
 it), the voice of the moment goes on with `0x31A` and `0x319` is not asked again until Android Auto restarts; sound
 through Android Auto itself is not refused for that.
 
-Bluetooth stays the fallback. The phone is offered its sound over Android Auto only when the car has Wi-Fi (BMW's
-CarPlay runs only there), the car's sound library loads, the controller reader runs, the ConnectionMaster has given its
-table at the start of the service without CarPlay's routes in use (an iPhone on CarPlay), the last table read shows
-them still free, and BMW's `CARPLAY` program runs when the session starts; otherwise the session is described as
-without the box. One line of the service log says why, once per start of the service:
-`[CarAudio] sound through Android Auto refused: <reason>; media and guidance over Bluetooth`. A reason that holds for
-one session only (`CARPLAY` not running yet, CarPlay's routes held, the controller reader not started 5 s after the
-service) is said once too, in the same line, without taking the place of the first. For each session, the `[SDR]` line says `dropped channel 9 (media over Bluetooth)` or
-`kept channel 9 (media over Android Auto)`.
+Bluetooth stays the fallback. The phone is offered its sound over Android Auto only when the car's sound library loads,
+the controller reader runs, the ConnectionMaster has given its table at the start of the service without CarPlay's
+routes in use (an iPhone on CarPlay), the last table read shows them still free, and something serves CarPlay's audio
+source when the session starts (next paragraph); otherwise the session is described as without the box. One line of the
+service log says why, once per start of the service: `[CarAudio] sound through Android Auto refused: <reason>; media and
+guidance over Bluetooth`. A reason that holds for one session only (`CARPLAY` not running, nothing serving the source
+yet, CarPlay's routes held, the controller reader not started 5 s after the service) is said once too, in the same line,
+without taking the place of the first. For each session, the `[SDR]` line says `dropped channel 9 (media over
+Bluetooth)` or `kept channel 9 (media over Android Auto)`.
+
+Cars without BMW's CarPlay (no Wi-Fi in the unit, or CarPlay not activated). The car connects those routes only to a
+source that answers, AuxiliaryInput `24.70`, which BMW's `CARPLAY` serves. Where nobody does, the service serves it. It
+is never taken from CarPlay: activated in a unit with Wi-Fi, or once anything came from it, the source is `CARPLAY`'s
+for the whole run, and `vmostd` refuses a source another program owns. Otherwise the service reads it at its start, and
+registers it as its own when it stays silent: for 3 s (1 s in a unit without Wi-Fi) when iDrive says that CarPlay is not
+activated (`BMW's CarPlay: off` in the `brand:` line of `app.log`), and not before the unit's first minute when that is
+not known. Phones are connected only once that is settled, 5 s after the service's start at the latest, so that the
+first session has its sound; one that connects before the source is ready keeps Bluetooth until it is connected again.
+The `[CarPlay] copy of CarPlay's source 24.70: ...` line then comes a second time: `given back, nobody answered there
+(CarPlay is not activated in this car): the source is ours`, or `OK (0); ...; nobody answered there, but it is not ours:
+` with why. When Android Auto stops, the car's last requests are answered, then the source is given back. Tried in an
+F20 and an F30 without CarPlay: the music, the prompts over the FM radio, a call
+([#454](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/454)); the reading of CarPlay's activation, on PC only.
 
 With *Keep logs* ticked as well (the `maintenance` file), the service log follows the exchange with the car, one
 `[CarAudio]` line per step; without it, nothing more than the line above. Connection numbers are in hexadecimal.
@@ -387,6 +401,7 @@ and no BMW file is changed:
 | `15.02.511` Get (SearchSwitch1, the wheel's track buttons, read only) | When the controller reader starts |
 | `15.02.512`, `15.02.513`, `15.02.C30`, `15.02.C31` and `15.0C.C07` Get (the other skip inputs, read only) | When the controller reader starts |
 | Shadow registration of block `0x24` instance `0x70` (CarPlay's source, a copy of its messages); `24.70.434` Get and `24.70.CC8` Get `[00 00]` (TrackInformation, DeviceInfo2, read only) | When the controller reader starts; the copy removed when it stops |
+| Registration of block `0x24` instance `0x70` as the service's own, and shadow registration of `F3.08` (the audio stream manager), instead of that copy; the answers to the car's requests on `24.70` (`0xCE5`, `0x101`, `0x102`, `0x103`, an error to the others); `F3.08.200` and `F3.08.201` StartResult `[24 70][source][...]` (a source's channels taken, given back) | With the box ticked, only where nobody answered those reads: once per start of the service (above). The channels, then the block, given back when Android Auto stops |
 | `24.70.C9D` Get (CurrentAudioFileInfo, read only) | With the box ticked: when the controller reader starts; once the music leaves the route, at the end of the session and when Android Auto stops, if ours was shown (`CARPLAY` then gives iDrive its own) |
 | `24.70.C9D` Status to `0xFFFF` `[00 01][01 2A]` then the title, artist and album (`[00]`, UTF-16BE, `[00 00]` each) | With the box ticked, while the phone's music is on the route: each new track, a second apart at most; again after `CARPLAY`'s own |
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |

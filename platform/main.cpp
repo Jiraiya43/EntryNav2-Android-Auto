@@ -10,6 +10,7 @@
 #include "alps_spp.hpp"
 #include "car_brand.hpp"
 #include "car_series.hpp"
+#include "carplay_coding.hpp"
 #include "driver_side.hpp"
 #include "evo_ap.hpp"
 #include "evo_video.hpp"
@@ -183,6 +184,22 @@ aa::DriverPosition readCodedDriverSide() {
     }
     return right ? aa::DriverPosition::kRight : aa::DriverPosition::kLeft;
 }
+
+// CARPLAY.service's condition (ConditionPathExists): written at the unit's start, with Wi-Fi only.
+const char kCarPlayCondition[] = "/tmp/startup-mgr/wlan";
+
+// Whether CarPlay is activated in this car, as the iDrive app read it (carplay_coding.hpp). Without the file (an older
+// app), not known.
+aa::CarPlayActivation readCarPlayActivation() {
+    FILE* f = fopen(evo::contract::kCarPlayFile, "re");
+    char line[16] = {0};
+    const bool read = f && fgets(line, sizeof(line), f);
+    if (f) {
+        fclose(f);
+    }
+    return read ? aa::parseCarPlayActivation(line) : aa::CarPlayActivation::kUnknown;
+}
+
 // The series the iDrive app read in the car's coding (car_series.hpp), into out (6 bytes). Without the file (an older
 // app, or a coding that says nothing sure), empty: "iDrive".
 void readCarSeries(char* out) {
@@ -527,7 +544,14 @@ int main(int argc, char** argv) {
         }
         knob.addPeer(&app.kombiMost);
         app.carAudio.keepLogs(logsKept);  // the maintenance profile: the exchange with the car step by step
+        // The source behind the sound's routes: CARPLAY's, or the service's where nobody serves it.
+        app.carAudio.setSource(evo::CarPlaySource::owner, &app.carPlaySource);
         if (phoneAudio && app.carAudio.start(evo::ServiceApp::audioLoss, &app)) {
+            const aa::CarPlayActivation carPlay = readCarPlayActivation();
+            const bool unitStartsCarPlay = access(kCarPlayCondition, F_OK) == 0;
+            app.carPlaySource.setCarPlay(carPlay, unitStartsCarPlay);
+            app.awaitsSound = carPlay == aa::CarPlayActivation::kOff ||
+                              (carPlay == aa::CarPlayActivation::kUnknown && unitStartsCarPlay);
             knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
             knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays
             // What CARPLAY tells iDrive while the music is on its route: which way iDrive skips, and its answers.

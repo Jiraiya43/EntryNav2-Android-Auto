@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the service needs of the car's coding, read inside iDrive and written for it: which key each controller
 // button is (platform/controller_layout.hpp), the brand (platform/car_brand.hpp), the driver's side
-// (platform/driver_side.hpp), the series (platform/car_series.hpp) and whether the car has BMW's factory navigation
-// (platform/nav_coding.hpp).
+// (platform/driver_side.hpp), the series (platform/car_series.hpp), whether BMW's CarPlay is activated
+// (platform/carplay_coding.hpp) and whether the car has BMW's factory navigation (platform/nav_coding.hpp).
 //
 // iDrive keeps its coding behind a variant server: hmiplugin::get<IHmiVariantServer>(), then isVariantSet(id)
 // (vtable slot 3) and getRole() (slot 21), as CHmiCCSController::pushbuttonToKeycode does in HmiMain3D. The app runs
@@ -23,8 +23,8 @@ namespace evo {
 namespace app {
 
 // Reads the coding and writes contract::kControllerFile, contract::kBrandFile, contract::kDriverSideFile,
-// contract::kSeriesFile and contract::kNavigationFile. False when one was not written (logged); a file not written is
-// removed, except when refused inside a posted task: the files stay as they were.
+// contract::kSeriesFile, contract::kCarPlayFile and contract::kNavigationFile. False when one was not written (logged);
+// a file not written is removed, except when refused inside a posted task: the files stay as they were.
 bool writeIdriveCoding();
 
 // iDrive's own driving mode popup, read for the app itself (popup_peek.hpp, driveModePopupExpected).

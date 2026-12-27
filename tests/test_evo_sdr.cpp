@@ -15,6 +15,7 @@
 #include "aa_protocol.hpp"
 #include "car_brand.hpp"
 #include "car_series.hpp"
+#include "carplay_coding.hpp"
 #include "dhu_sdp.h"
 #include "driver_side.hpp"
 #include "evo_gps.hpp"
@@ -327,6 +328,21 @@ int main() {
         kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, aa::DisplayPlan(), nullptr, aa::DriverPosition::kRight);
     CHECK(values(codedRight, 6) == std::vector<uint64_t>({1}) && codedRight.size() == leftPetrol.size());
     bool right = false;
+    // CarPlay's activation, as iDrive's two variants give it and as the file holds it.
+    typedef aa::CarPlayActivation Activation;
+    CHECK(aa::carPlayActivation(true, true) == Activation::kOn &&
+          aa::carPlayActivation(true, false) == Activation::kOff);
+    CHECK(aa::carPlayActivation(false, false) == Activation::kUnknown &&
+          aa::carPlayActivation(false, true) == Activation::kUnknown);
+    CHECK(aa::parseCarPlayActivation(aa::carPlayActivationName(Activation::kOn)) == Activation::kOn &&
+          aa::parseCarPlayActivation("off\n") == Activation::kOff && !aa::carPlayActivationName(Activation::kUnknown));
+    for (const char* bad : {"", "of", "offf", "ON", "on off", static_cast<const char*>(nullptr)}) {
+        CHECK(aa::parseCarPlayActivation(bad) == Activation::kUnknown);
+    }
+    // Its source, never served by the service with CarPlay activated in a unit with Wi-Fi.
+    CHECK(!aa::mayServeCarPlaySource(Activation::kOn, true, 4000000, 4000000));
+    CHECK(aa::mayServeCarPlaySource(Activation::kOn, false, 1000, 60000) &&
+          !aa::mayServeCarPlaySource(Activation::kUnknown, false, 1000, 59999));
     CHECK(aa::parseDriverSide("right\n", right) && right && !strcmp(aa::driverSideName(right), "right"));
     CHECK(aa::parseDriverSide("left", right) && !right && !strcmp(aa::driverSideName(right), "left"));
     CHECK(!aa::parseDriverSide("rights", right) && !aa::parseDriverSide("Right", right) &&

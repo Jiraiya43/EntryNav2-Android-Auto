@@ -25,6 +25,10 @@
 // - At the service's start, the table is read once: no answer, an error, or a table where 0x315 or 0x31A already exist
 //   (an iPhone on CarPlay) refuse sound through Android Auto for the service's life, and the phone keeps Bluetooth. A
 //   session also keeps Bluetooth when the last table read shows CarPlay's routes held by someone else.
+// - In a car where the service serves CarPlay's source itself (carplay_source.hpp, setOwnSource), those routes are
+//   nobody else's: iDrive builds 0x315 by itself as soon as the source is there, and it is asked for all the same,
+//   given back, and left when iDrive builds it again. What the car refused before, having no source to connect, is
+//   forgotten and the table read anew.
 // - The music asks for 0x315: the table is read before, and once 0x315 is granted the one entertainment connection that
 //   left the table is the source it took the place of. 0x315 stays while the music pauses, as CarPlay keeps it. While a
 //   route is held the table is read every 3 s: 0x315 leaving it after it was listed, with a connection that was not
@@ -88,6 +92,9 @@
 
 namespace evo {
 namespace audio {
+
+// Who serves CarPlay's source, behind its routes (platform/carplay_source.hpp).
+enum class SourceOwner { kNobodyYet, kCarPlay, kService };
 
 const uint8_t kConnectionMasterFblock = 0x03, kConnectionMasterInstance = 0x00;
 const uint16_t kBuildFkt = 0x053, kRemoveFkt = 0x054, kTableFkt = 0xC03;
@@ -174,6 +181,7 @@ public:
     AudioRoutes()
         : check_(kChecking),
           refusal_(nullptr),
+          routeRefused_(false),
           begun_(false),
           checkSince_(0),
           tableWanted_(false),
@@ -184,6 +192,7 @@ public:
           sendHold_(false),
           sendHoldUntil_(0),
           closing_(false),
+          ownSource_(false),
           session_(0),
           inSession_(false),
           lost_(false),
@@ -238,11 +247,29 @@ public:
         }
     }
 
+    // CarPlay's source is the service's own, or no longer. Once it is, a refusal of CarPlay's routes from before counts
+    // no more: the start check is made again.
+    void setOwnSource(bool own, uint32_t nowMs) {
+        if (own && !ownSource_) {
+            judging_ = nullptr;
+            if (check_ == kRefused && routeRefused_) {
+                check_ = kChecking;
+                refusal_ = nullptr;
+                routeRefused_ = false;
+                checkSince_ = nowMs;
+                wantTable(nowMs);
+            }
+        }
+        ownSource_ = own;
+    }
+    bool ownSource() const { return ownSource_; }
+
     // Sound through Android Auto is not possible on this car, or no longer: why (kept as given).
     void refuse(const char* why) {
         if (check_ != kRefused) {
             check_ = kRefused;
             refusal_ = why;
+            routeRefused_ = false;
         }
     }
 
@@ -264,8 +291,7 @@ public:
         }
         wantTable(nowMs);
         noteNextTable_ = true;
-        if ((contains(table_, kMediaConnection) && !ours(media_)) ||
-            (contains(table_, kGuidanceConnection) && !ours(guidance_))) {
+        if ((foreign(kMediaConnection) && !ours(media_)) || (foreign(kGuidanceConnection) && !ours(guidance_))) {
             why = "CarPlay's sound routes are in use";
             return false;
         }
@@ -678,6 +704,17 @@ private:
     // The route is ours in the car: asked, held, or being given back.
     static bool ours(const Route& r) { return r.phase != kIdle && r.phase != kSnapshot; }
 
+    // One of CarPlay's routes is in the table, and may be someone else's: never when its source is ours.
+    bool foreign(uint16_t connection) const { return !ownSource_ && contains(table_, connection); }
+
+    // CarPlay's routes themselves were refused, perhaps because nothing served their source (setOwnSource).
+    void refuseRoutes(const char* why) {
+        if (check_ != kRefused) {
+            refuse(why);
+            routeRefused_ = true;
+        }
+    }
+
     bool usable() const { return check_ == kUsable && !closing_; }
 
     // The route whose request has this handle, sent or to send.
@@ -884,9 +921,9 @@ private:
             case kAsk:
                 if (!usable() || !inSession_) {
                     dropPrompt();
-                } else if (&r == &speech_ && (!speechAllowed() || contains(table_, kSpeechConnection))) {
+                } else if (&r == &speech_ && (!speechAllowed() || foreign(kSpeechConnection))) {
                     promptSpeech_ = false;  // this voice with 0x31A, as before; the next one may have 0x319
-                } else if (contains(table_, r.connection)) {
+                } else if (foreign(r.connection)) {
                     dropPrompt();  // not now: this prompt is not heard
                 } else {
                     r.phase = kAsking;
@@ -944,8 +981,8 @@ private:
             noted_ = table_;
         }
         if (check_ == kChecking) {
-            if (contains(table_, kMediaConnection) || contains(table_, kGuidanceConnection)) {
-                refuse("CarPlay's sound routes are in use");
+            if (foreign(kMediaConnection) || foreign(kGuidanceConnection)) {
+                refuseRoutes("CarPlay's sound routes are in use");
             } else {
                 check_ = kUsable;
             }
@@ -969,7 +1006,7 @@ private:
             haveBefore_ = true;
             if (!mediaWanted_) {
                 media_.phase = kIdle;  // no longer wanted (the session ended): nothing asked
-            } else if (contains(table_, kMediaConnection)) {
+            } else if (foreign(kMediaConnection)) {
                 media_.phase = kIdle;  // someone else holds CarPlay's media route: an iPhone came
                 mediaWanted_ = false;
                 markLost(media_);
@@ -1031,7 +1068,7 @@ private:
                     request(*r, kRemoveFkt, r->connection, nowMs);
                 } else {
                     r->phase = kIdle;
-                    if (listed) {
+                    if (listed && !ownSource_) {  // ours: iDrive built it again, the next session may ask
                         refuse("the car kept CarPlay's sound route");
                     }
                 }
@@ -1138,7 +1175,7 @@ private:
     // No empty table since a route was refused: the car refuses it, for what follows.
     void refusalCounts() {
         if (judging_) {
-            refuse(judging_);
+            refuseRoutes(judging_);
         }
         if (judgingSpeech_) {
             speechFallback(judgingSpeech_);
@@ -1262,13 +1299,13 @@ private:
                 if (r->phase == kAsking) {
                     // A late grant would leave the route to us unknown: removed, whatever it was, and remembered.
                     if (r == &media_) {
-                        refuse("the car did not answer for its media route");
+                        refuseRoutes("the car did not answer for its media route");
                         mediaWanted_ = false;
                         markLost(media_);
                     } else if (r == &speech_) {
                         speechFallback("the car did not answer for its speech route");
                     } else {
-                        refuse("the car did not answer for its guidance route");
+                        refuseRoutes("the car did not answer for its guidance route");
                         dropPrompt();
                     }
                     if (sent) {
@@ -1303,6 +1340,7 @@ private:
 
     Check check_;
     const char* refusal_;
+    bool routeRefused_;  // refuseRoutes()
     bool begun_;
     uint32_t checkSince_;
     std::vector<uint16_t> table_;   // the last whole table seen
@@ -1315,6 +1353,7 @@ private:
     bool sendHold_;  // vmostd refused a request: nothing sent before sendHoldUntil_
     uint32_t sendHoldUntil_;
     bool closing_;
+    bool ownSource_;    // CarPlay's source is the service's own
     unsigned session_;  // counts the sessions that asked
     bool inSession_;    // the current one declared the sinks
     bool lost_;

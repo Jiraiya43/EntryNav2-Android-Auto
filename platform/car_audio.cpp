@@ -21,12 +21,10 @@ namespace {
 
 // Tests: setCarForTest.
 std::string g_procDir = "/proc";
-// CARPLAY.service's condition (ConditionPathExists): written at the unit's start on a car with Wi-Fi.
-std::string g_wlanFlag = "/tmp/startup-mgr/wlan";
 
 // BMW's CARPLAY process (/usr/local/bin/CARPLAY, CARPLAY.service): the AuxiliaryInput source 0x24/0x70 behind
 // CarPlay's routes, which answers the car when a route is built. Looked for at each session: the service may start
-// before it, and its watchdog restarts it.
+// before it, and nothing restarts it once it stopped.
 bool carPlayRunning() {
     DIR* dir = opendir(g_procDir.c_str());
     if (!dir) {
@@ -69,9 +67,8 @@ unsigned mediaRate(uint32_t config) {
 
 }  // namespace
 
-void CarAudio::setCarForTest(const char* procDir, const char* wlanFlag) {
+void CarAudio::setCarForTest(const char* procDir) {
     g_procDir = procDir ? procDir : "/proc";
-    g_wlanFlag = wlanFlag ? wlanFlag : "/tmp/startup-mgr/wlan";
 }
 
 CarAudio::CarAudio()
@@ -82,6 +79,8 @@ CarAudio::CarAudio()
       play_(nullptr),
       playUser_(nullptr),
       resumed_(0),
+      source_(nullptr),
+      sourceUser_(nullptr),
       started_(false),
       startMs_(0),
       startRefusal_(nullptr),
@@ -145,10 +144,6 @@ MusicClockStats CarAudio::clockStats() {
 bool CarAudio::start(LossCallback loss, void* user) {
     loss_ = loss;
     lossUser_ = user;
-    if (access(g_wlanFlag.c_str(), F_OK) != 0) {
-        refuseStart("the car has no Wi-Fi, so no BMW CarPlay to take the sound");
-        return false;
-    }
     if (!media_.start() || !guidance_.start()) {
         media_.stop();
         guidance_.stop();
@@ -190,6 +185,16 @@ void CarAudio::logSessionRefusal(const char* why) {
     }
 }
 
+bool CarAudio::settled() {
+    const audio::SourceOwner owner = sourceOwner();
+    pthread_mutex_lock(&mu_);
+    const audio::AudioRoutes::Check check = routes_.check();
+    const bool known = owner == audio::SourceOwner::kCarPlay || routes_.ownSource();
+    const bool done = startRefusal_ || !started_ || (known && check != audio::AudioRoutes::kChecking);
+    pthread_mutex_unlock(&mu_);
+    return done;
+}
+
 bool CarAudio::pathQuery(void* self) {
     CarAudio* a = static_cast<CarAudio*>(self);
     const uint32_t now = monoMs();
@@ -209,8 +214,9 @@ bool CarAudio::pathQuery(void* self) {
         } else if (!a->routes_.begun() && now - a->startMs_ >= audio::kCheckMs) {
             sessionWhy = "the controller reader's vMOST connection has not started";  // the next session looks again
         } else if (check == audio::AudioRoutes::kUsable) {
-            if (!carPlay) {
-                sessionWhy = "BMW's CarPlay program is not running";  // the next session looks again
+            const bool served = a->sourceOwner() == audio::SourceOwner::kCarPlay;
+            if (!a->routes_.ownSource() && !(carPlay && served)) {  // the next session looks again
+                sessionWhy = carPlay ? "nothing serves CarPlay's source yet" : "BMW's CarPlay program is not running";
             } else {
                 ok = a->routes_.sessionAsks(now, sessionWhy);
             }
@@ -552,6 +558,10 @@ void CarAudio::tick(uint32_t nowMs, VmostPort& port) {
         }
         pthread_mutex_unlock(&mu_);
     }
+    const bool ownSource = sourceOwner() == audio::SourceOwner::kService;
+    pthread_mutex_lock(&mu_);
+    routes_.setOwnSource(ownSource, nowMs);
+    pthread_mutex_unlock(&mu_);
     sync(nowMs);
     send(nowMs, port);
     report(nowMs);

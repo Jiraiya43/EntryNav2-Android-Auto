@@ -133,8 +133,8 @@ then draws them larger.
 
 The *Android Auto sound (experimental)* box, off by default, has the car play the phone's music and guidance itself, as
 it plays CarPlay's, instead of over Bluetooth. The sound then travels uncompressed over the same Wi-Fi as the picture
-(about 1.5 Mbit/s): leave it unticked if the wireless picture already lags. It has not been tried in a car yet: see
-[maintenance](MAINTENANCE.md#android-auto-sound-experimental) before ticking it.
+(about 1.5 Mbit/s): leave it unticked if the wireless picture already lags. It also works in cars without BMW's CarPlay,
+units without Wi-Fi included. More in [maintenance](MAINTENANCE.md#android-auto-sound-experimental).
 
 The *Arrows without navigation (exp.)* box, off by default, is for an F series coded without BMW's factory navigation,
 whose MOST cluster has no guidance fields: ticked, the service creates them on the cluster once Android Auto guides, as

@@ -2260,7 +2260,7 @@ void MostHud::create(uint32_t now, VmostPort& port) {
                 port.shadow(kGuidanceFblock, kGuidanceInstance, false);
                 guidanceCopy_ = false;
             }
-            const int rc = port.fblock(kGuidanceFblock, kGuidanceInstance, true);
+            const int rc = port.registerBlock(kGuidanceFblock, kGuidanceInstance, true);
             if (rc != 0) {
                 char why[64];
                 snprintf(why, sizeof(why), "FBlock 52/00 refused (%d)", rc);
@@ -2519,7 +2519,7 @@ void MostHud::closePacket(VmostPort& port) {
 // 52/00 given back, and our copy of it taken again while the others are up (the cluster's 0xCFF, onGuidanceMoved).
 void MostHud::giveGuidanceBack(VmostPort& port) {
     if (registered_) {
-        const int rc = port.fblock(kGuidanceFblock, kGuidanceInstance, false);
+        const int rc = port.registerBlock(kGuidanceFblock, kGuidanceInstance, false);
         registered_ = false;
         if (rc != 0 && ++createsLogged_ <= kCreatesLogged) {
             ELOG(kTag, "FBlock 52/00 not given back: vmostd refused (%d)", rc);

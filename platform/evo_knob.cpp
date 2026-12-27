@@ -766,8 +766,8 @@ int EvoKnob::shadow(uint8_t fblock, uint8_t inst, bool on) {
     return on ? vmost_.shadowRegister(fblock, inst) : vmost_.shadowDeregister(fblock, inst);
 }
 
-int EvoKnob::fblock(uint8_t fblock, uint8_t inst, bool on) {
-    return on ? vmost_.fblockRegister(fblock, inst) : vmost_.fblockDeregister(fblock, inst);
+int EvoKnob::registerBlock(uint8_t fblock, uint8_t inst, bool on) {
+    return on ? vmost_.blockRegister(fblock, inst) : vmost_.blockDeregister(fblock, inst);
 }
 
 // The other inputs iDrive skips with (kMflOtherFkts on the wheel, kSkipButtonFkt on the centre console): one read
@@ -797,10 +797,13 @@ void EvoKnob::readOtherSkipInputs() {
          line[0] ? line : "no copy of 15.02 or 15.0c");
 }
 
-// Only while the reader closes (VmostPeer::finish): the answers to the last calls.
+// Only while the reader closes (VmostPeer::finish): the answers to the last calls, and what the peers owe the car.
 void EvoKnob::pump(int ms) {
     const uint32_t until = monoMs() + static_cast<uint32_t>(ms > 0 ? ms : 0);
     for (;;) {
+        for (int i = 0; i < nPeers_; ++i) {
+            peers_[i]->answer(monoMs(), *this);
+        }
         const int32_t left = static_cast<int32_t>(until - monoMs());
         if (left <= 0 || fd_ < 0 || !vmost_.linked()) {
             return;

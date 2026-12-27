@@ -314,14 +314,13 @@ static void played(void* plays) {
 }
 static void musicPlaysOn() {
     enum { kNothing, kTouch, kKnob, kIdrive, kCases };
-    char wlan[] = "/tmp/entry-lifecycle-wlan-XXXXXX", proc[] = "/tmp/entry-lifecycle-proc-XXXXXX";
-    const int fd = mkstemp(wlan);
-    assert(fd >= 0 && close(fd) == 0 && mkdtemp(proc));
+    char proc[] = "/tmp/entry-lifecycle-proc-XXXXXX";
+    assert(mkdtemp(proc));
     const std::string process = std::string(proc) + "/1", comm = process + "/comm";
     assert(mkdir(process.c_str(), 0700) == 0);
     FILE* f = fopen(comm.c_str(), "w");
     assert(f && fputs("CARPLAY\n", f) >= 0 && fclose(f) == 0);
-    evo::CarAudio::setCarForTest(proc, wlan);
+    evo::CarAudio::setCarForTest(proc);
     for (int c = kNothing; c < kCases; ++c) {
         std::atomic<int> quit(0);
         evo::ServiceApp app(50001, false, &quit);
@@ -361,13 +360,53 @@ static void musicPlaysOn() {
         assert(app.phoneInputs == inputs);  // the service's own key is nothing the driver did
         app.carAudio.stop();
     }
-    evo::CarAudio::setCarForTest(0, 0);
+    evo::CarAudio::setCarForTest(0);
     unlink(comm.c_str());
     rmdir(process.c_str());
     rmdir(proc);
-    unlink(wlan);
     puts("PASS service, music paused by the switch from Bluetooth: played on once, not after the driver's input");
 }
+// A car whose CarPlay is not activated: the thread that connects phones waits for the service to serve the sound's
+// source, 5 s at most, and not at all in any other car.
+static evo::audio::SourceOwner sourceOwner(void* owner) {
+    return static_cast<evo::audio::SourceOwner>(static_cast<std::atomic<int>*>(owner)->load());
+}
+static void* awaitSound(void* app) {
+    static_cast<evo::ServiceApp*>(app)->awaitSound();
+    return 0;
+}
+static void phoneAwaitsSound() {
+    enum { kOther, kNoBox, kServed, kSilent, kStopped, kCases };
+    for (int c = kOther; c < kCases; ++c) {
+        std::atomic<int> quit(0), owner(static_cast<int>(evo::audio::SourceOwner::kNobodyYet));
+        evo::ServiceApp app(50001, false, &quit);
+        FakeCar car(app.carAudio);
+        app.awaitsSound = c != kOther;
+        if (c != kNoBox) {
+            app.carAudio.setSource(sourceOwner, &owner);
+            assert(app.carAudio.start(evo::ServiceApp::audioLoss, &app));
+            car.turn();
+        }
+        const uint32_t start = evo::monoMs();
+        pthread_t t;
+        assert(pthread_create(&t, 0, awaitSound, &app) == 0);
+        usleep(200000);
+        if (c == kServed) {
+            owner = static_cast<int>(evo::audio::SourceOwner::kService);
+            car.turn();
+        } else if (c == kStopped) {
+            pthread_mutex_lock(&app.mu);
+            app.stopping = true;
+            pthread_mutex_unlock(&app.mu);
+        }
+        assert(pthread_join(t, 0) == 0);
+        const uint32_t took = evo::monoMs() - start;
+        assert(c == kSilent ? took >= 5000 && took < 6500 : took >= 200 && took < 1500);
+        app.carAudio.stop();
+    }
+    puts("PASS service, a car without CarPlay: a phone connected once its sound has a source, 5 s at most");
+}
+
 // One main-loop turn of the peeks, Android Auto on screen or not (no video in this test).
 static void onScreen(evo::ServiceApp& app, bool on, uint32_t later = 0) {
     app.peek.turn(evo::monoMs() + later, on);
@@ -376,6 +415,7 @@ int main() {
     evo::ServiceApp app(50000, false, &quitFlag);
     instance = &app;
     blackPicture(app);
+    phoneAwaitsSound();
     musicPlaysOn();
     {  // iDrive popup: picture aside with a time limit, back as soon as it closes, nothing when not on screen
         evo::ControlCommand on, off;

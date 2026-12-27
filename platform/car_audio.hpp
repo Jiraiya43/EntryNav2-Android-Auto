@@ -20,16 +20,15 @@
 // and its prompts are acked as they come.
 //
 // Bluetooth stays the fallback: a session's discovery declares the media and guidance sinks only once the start check
-// passed (a car with Wi-Fi, where BMW's CARPLAY runs; the car's libasound loads; the ConnectionMaster gave its table,
-// CarPlay's routes not in use), when the last table read does not show CarPlay's routes held, and when CARPLAY runs at
-// that moment: it answers the car for its AuxiliaryInput source behind both routes. A route refused or never answered,
-// an output that never opens, or the vMOST link lost refuses it for the next sessions; the session that runs goes on,
-// its sound dropped, and the phone is told it lost the sound so that it pauses (0x319 aside: its voice goes to 0x31A).
-// The reason is logged once per service run, and a reason that holds for one session only (CARPLAY not running,
-// CarPlay's routes held) once too.
-// In the maintenance profile (keepLogs), the exchange with the ConnectionMaster is logged step by step, and the
-// outputs' opening and closing; otherwise nothing more than those refusal lines. Calls stay on Bluetooth (HFP): nothing
-// here touches them.
+// passed (the car's libasound loads; the ConnectionMaster gave its table, CarPlay's routes not in use), when the last
+// table read does not show CarPlay's routes held, and when something answers the car for CarPlay's AuxiliaryInput
+// source behind both routes at that moment: BMW's CARPLAY, or the service itself where nobody does
+// (carplay_source.hpp). A route refused or never answered, an output that never opens, or the vMOST link lost refuses
+// it for the next sessions; the session that runs goes on, its sound dropped, and the phone is told it lost the sound
+// so that it pauses (0x319 aside: its voice goes to 0x31A). The reason is logged once per service run, and a reason
+// that holds for one session only (nothing serving the source yet, CarPlay's routes held) once too. In the maintenance
+// profile (keepLogs), the exchange with the ConnectionMaster is logged step by step, and the outputs' opening and
+// closing; otherwise nothing more than those refusal lines. Calls stay on Bluetooth (HFP): nothing here touches them.
 #ifndef ENTRY_AAD_PLATFORM_CAR_AUDIO_HPP
 #define ENTRY_AAD_PLATFORM_CAR_AUDIO_HPP
 
@@ -92,12 +91,18 @@ public:
     using LossCallback = void (*)(void* user);
     // The phone is to be told to play its music on (the "play" key, never the toggle).
     using PlayCallback = void (*)(void* user);
+    using SourceQuery = audio::SourceOwner (*)(void* user);  // CarPlaySource::owner
 
     CarAudio();
     ~CarAudio();
 
-    // At the service's start, with the box ticked: a car with Wi-Fi (CARPLAY.service's condition), the car's libasound
-    // loaded, and the outputs' threads started. False otherwise, the reason kept for the session's question.
+    // Who serves CarPlay's source. Before start(); without it, taken for CARPLAY's.
+    void setSource(SourceQuery q, void* user) {
+        source_ = q;
+        sourceUser_ = user;
+    }
+    // At the service's start, with the box ticked: the car's libasound loaded, and the outputs' threads started. False
+    // otherwise, the reason kept for the session's question.
     bool start(LossCallback loss, void* user);
     // The music paused by the switch from the car's Bluetooth audio plays on (music_resume.hpp). Before start().
     void setPlay(PlayCallback play, void* user) {
@@ -117,9 +122,12 @@ public:
     void stop();
 
     // ---- the session (session thread) ----
+    // What pathQuery() would say no longer waits for the car's first answers (any thread).
+    bool settled();
     // AASession's AudioPathQuery: true once the start check passed, nothing refused it since, the last table read
-    // shows CarPlay's routes free and CARPLAY runs. Says why when it answers no (not while the car's first answer is
-    // awaited): once for the service run, once for a reason of this session only.
+    // shows CarPlay's routes free and their source is served, by a running CARPLAY or by the service. Says why when it
+    // answers no (not while the car's first answer is awaited): once for the service run, once for a reason of this
+    // session only.
     static bool pathQuery(void* self);
     // AASession's AudioCallback.
     static void onAudio(uint8_t channel, aa::AudioEvent event, uint32_t config, const uint8_t* pcm, size_t len,
@@ -172,12 +180,12 @@ public:
     // The music's route leaving the car's table soon after is the driver's doing: it is not asked for again.
     void audioButton();
 
-    // Tests: where the processes are looked for (a folder like /proc) and CARPLAY.service's condition file; the
-    // outputs' played bytes.
-    static void setCarForTest(const char* procDir, const char* wlanFlag);
+    // Tests: where the processes are looked for (a folder like /proc); the outputs' played bytes.
+    static void setCarForTest(const char* procDir);
     unsigned long long playedForTest(bool media) { return media ? media_.played() : guidance_.played(); }
 
 private:
+    audio::SourceOwner sourceOwner() const { return source_ ? source_(sourceUser_) : audio::SourceOwner::kCarPlay; }
     void logRefusal(const char* why);
     void logSessionRefusal(const char* why);
     bool send(uint32_t nowMs, VmostPort& port);  // what the routes ask; false when vmostd took one not
@@ -195,6 +203,8 @@ private:
     PlayCallback play_;
     void* playUser_;
     std::atomic<unsigned> resumed_;
+    SourceQuery source_;
+    void* sourceUser_;
     bool started_;
     uint32_t startMs_;
     const char* startRefusal_;

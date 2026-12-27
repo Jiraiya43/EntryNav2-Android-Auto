@@ -103,6 +103,10 @@ public:
     static void playMusic(void* user);        // the same: the switch to it paused the phone's music, played on
     static void ended(void* user);
     static void connected(int fd, void* user);
+    // A session that starts before the car's first answers about the sound has it over Bluetooth to its end: where who
+    // serves CarPlay's source is not known yet (awaitsSound), they are waited for, kSoundWaitMs at most.
+    static const uint32_t kSoundWaitMs = 5000;
+    void awaitSound();
     static void* wireless(void* user);  // thread: runWirelessLoop, then the failure the main loop sees
     static void* usb(void* user);       // thread: runUsbLoop on usbPort, then the same
 
@@ -136,6 +140,8 @@ public:
     uint16_t port;
     std::string usbPort;  // USB mode: the one port to watch, or empty for all; set by main()
     bool videoEnabled;
+    // Who serves the sound's source is told within seconds of the start, and phones wait for it (main()).
+    bool awaitsSound;
 
     // ---- state ----
     // mu: state flags only, held briefly (the vMOST, session and control threads take it). videoMu: the picture's

@@ -841,17 +841,6 @@ void tick(evo::CarAudio& car, FakePort& port) {
     car.tick(evo::monoMs(), port);
 }
 
-// CARPLAY.service's condition file, present or not.
-std::string wlanFlag(bool present) {
-    char path[] = "/tmp/entry-car-audio-wlan-XXXXXX";
-    const int fd = mkstemp(path);
-    CHECK(fd >= 0 && close(fd) == 0);
-    if (!present) {
-        CHECK(unlink(path) == 0);
-    }
-    return path;
-}
-
 // A /proc with one process, named as given.
 std::string fakeProc(const char* name) {
     char dir[] = "/tmp/entry-car-audio-proc-XXXXXX";
@@ -1180,19 +1169,11 @@ void checkVoice() {
 }
 
 void checkCarAudio() {
-    const std::string noCarPlay = fakeProc("btmbt"), carPlay = fakeProc("CARPLAY"), wifi = wlanFlag(true);
-    // A car without Wi-Fi, so without CarPlay: refused at the start, said once for every session that asks.
-    {
-        evo::CarAudio::setCarForTest(carPlay.c_str(), wlanFlag(false).c_str());
-        evo::CarAudio car;
-        CHECK(!car.start(onLoss, nullptr));
-        CHECK(!evo::CarAudio::pathQuery(&car));
-        CHECK(!evo::CarAudio::pathQuery(&car));
-    }
+    const std::string noCarPlay = fakeProc("btmbt"), carPlay = fakeProc("CARPLAY");
     // CARPLAY not running when a session asks: Bluetooth for that session, said once; the next one looks again. A
     // refusal of the car later is said too.
     {
-        evo::CarAudio::setCarForTest(noCarPlay.c_str(), wifi.c_str());
+        evo::CarAudio::setCarForTest(noCarPlay.c_str());
         evo::CarAudio car;
         FakePort port(car);
         CHECK(car.start(onLoss, nullptr));
@@ -1200,7 +1181,7 @@ void checkCarAudio() {
         port.table({0x001});
         CHECK(!evo::CarAudio::pathQuery(&car));
         CHECK(!evo::CarAudio::pathQuery(&car));
-        evo::CarAudio::setCarForTest(carPlay.c_str(), wifi.c_str());
+        evo::CarAudio::setCarForTest(carPlay.c_str());
         CHECK(evo::CarAudio::pathQuery(&car));
         tick(car, port);
         port.table({0x001});
@@ -1531,13 +1512,9 @@ void checkLines(const char* logPath) {
     char line[512];
     unsigned lines = 0;
     const char* const reasons[] = {
-        "the car has no Wi-Fi, so no BMW CarPlay to take the sound",
-        "BMW's CarPlay program is not running",
-        "the car refused its media route",
-        "the car's ConnectionMaster did not answer",
-        "vmostd refused a copy of the ConnectionMaster's messages",
-        "the vMOST link to the car was lost",
-        "the controller reader's vMOST connection has not started",
+        "BMW's CarPlay program is not running",      "the car refused its media route",
+        "the car's ConnectionMaster did not answer", "vmostd refused a copy of the ConnectionMaster's messages",
+        "the vMOST link to the car was lost",        "the controller reader's vMOST connection has not started",
     };
     unsigned seen[sizeof(reasons) / sizeof(reasons[0])] = {0};
     while (fgets(line, sizeof(line), f)) {
@@ -1574,6 +1551,107 @@ static bool fileHas(const char* path, const char* text) {
     }
     fclose(f);
     return found;
+}
+
+// Who serves CarPlay's source, as CarPlaySource::owner says it.
+evo::audio::SourceOwner g_owner;
+evo::audio::SourceOwner sourceOwner(void* user) {
+    CHECK(user == &g_owner);
+    return g_owner;
+}
+
+void checkSourceOwner() {
+    typedef evo::audio::SourceOwner Owner;
+    const std::string noCarPlay = fakeProc("btmbt"), carPlay = fakeProc("CARPLAY");
+    char path[] = "/tmp/entry-car-audio-owner-XXXXXX";
+    const int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    fflush(stdout);
+    const int console = dup(1);
+    CHECK(console >= 0 && dup2(fd, 1) >= 0);
+    // Without CARPLAY (a unit without Wi-Fi) as with one that serves nothing (CarPlay not activated): Bluetooth while
+    // nobody serves the source, then the music on 0x315 through the service's own, though iDrive built it already.
+    for (const std::string& proc : {noCarPlay, carPlay}) {
+        evo::CarAudio::setCarForTest(proc.c_str());
+        g_owner = Owner::kNobodyYet;
+        evo::CarAudio car;
+        FakePort port(car);
+        car.setSource(sourceOwner, &g_owner);
+        CHECK(car.start(onLoss, nullptr));
+        CHECK(!car.settled());
+        tick(car, port);
+        CHECK(!car.settled());  // the car's table is awaited
+        port.table({0x084, 0x085});
+        CHECK(!car.settled() && !evo::CarAudio::pathQuery(&car));
+        g_owner = Owner::kService;
+        CHECK(!car.settled());  // the routes know it at the next turn
+        tick(car, port);
+        CHECK(car.settled() && evo::CarAudio::pathQuery(&car));
+        tick(car, port);
+        port.table({0x084, 0x085, A::kMediaConnection});
+        const std::vector<uint8_t> music = pcm(300, 48000, 2);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+        tick(car, port);
+        port.table({0x084, 0x085, A::kMediaConnection});
+        tick(car, port);
+        CHECK(port.sent.back().fkt == A::kBuildFkt && port.lastConnection() == A::kMediaConnection);
+        port.grantLast();
+        tick(car, port);
+        CHECK(evo::CarAudio::musicOnRoute(&car));
+        CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+        CHECK(car.settled());  // nothing to wait for any more
+    }
+    // CARPLAY's: its answer and its process are both needed, as a program that stopped serves nothing.
+    {
+        evo::CarAudio::setCarForTest(carPlay.c_str());
+        g_owner = Owner::kCarPlay;
+        evo::CarAudio car;
+        FakePort port(car);
+        car.setSource(sourceOwner, &g_owner);
+        CHECK(car.start(onLoss, nullptr));
+        tick(car, port);
+        port.table({0x001});
+        CHECK(car.settled() && evo::CarAudio::pathQuery(&car));
+        evo::CarAudio::setCarForTest(noCarPlay.c_str());
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    // The table refused sound for want of the source (0x315 left there): read anew once the service serves it.
+    {
+        g_owner = Owner::kNobodyYet;
+        evo::CarAudio car;
+        FakePort port(car);
+        car.setSource(sourceOwner, &g_owner);
+        CHECK(car.start(onLoss, nullptr));
+        tick(car, port);
+        port.table({A::kMediaConnection});
+        tick(car, port);
+        CHECK(!evo::CarAudio::pathQuery(&car));
+        g_owner = Owner::kService;
+        tick(car, port);
+        CHECK(port.lastIsGet() && port.sent.size() == 2);
+        port.table({A::kMediaConnection});
+        CHECK(car.settled() && evo::CarAudio::pathQuery(&car));
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    fflush(stdout);
+    dup2(console, 1);
+    close(console);
+    close(fd);
+    CHECK(fileHas(path, "refused: nothing serves CarPlay's source yet;"));
+    CHECK(fileHas(path, "refused: BMW's CarPlay program is not running;"));
+    unlink(path);
+    puts(
+        "PASS car audio, who serves CarPlay's source: Bluetooth while nobody does, then the music on 0x315 without "
+        "CARPLAY; CARPLAY's only while it runs; a refusal from before looked at again");
 }
 
 // The steps logged in the maintenance profile, for a grant and its giving back; without it, not one line.
@@ -1789,5 +1867,6 @@ int main(int argc, char** argv) {
     unlink(logPath);
     checkDetails();
     checkMusicResumed();
+    checkSourceOwner();
     return 0;
 }

@@ -300,9 +300,9 @@ private:
     // VmostPort, for the peer
     int send(VmostMsgOut& m) override;
     int shadow(uint8_t fblock, uint8_t inst, bool on) override;
+    int registerBlock(uint8_t fblock, uint8_t inst, bool on) override;
     void pump(int ms) override;
     bool linked() override { return vmost_.linked(); }
-    int fblock(uint8_t fblock, uint8_t inst, bool on) override;
     bool canFlush() override { return vmost_.canFlush(); }
     int flush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt) override;
 

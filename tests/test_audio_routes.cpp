@@ -1592,9 +1592,134 @@ void checkOutputFailed() {
     puts("PASS audio routes, output failed: given back once closed, refused for what follows, the phone told");
 }
 
+// CarPlay's source served by the service (setOwnSource): iDrive then builds 0x315 by itself, as an F20 showed (084 085
+// in the table at the start, 084 085 315 at the session). That route is nobody else's: asked for all the same.
+void checkOwnSource() {
+    const uint16_t a = 0x084, b = 0x085;
+    const std::initializer_list<uint16_t> built = {a, b, A::kMediaConnection};
+    // Listed at the service's start, at the session and when it is asked: sound through Android Auto all the way.
+    {
+        AudioRoutes r;
+        r.setOwnSource(true, 0);
+        r.begin(0);
+        due(r, 0);
+        sendTable(r, {a, b, A::kMediaConnection, A::kGuidanceConnection}, 10);
+        CHECK(r.check() == AudioRoutes::kUsable);
+        const char* why = "x";
+        CHECK(r.sessionAsks(100, why) && !why);
+        CHECK(due(r, 100).size() == 1);
+        sendTable(r, built, 110);
+        r.mediaStarted(200);
+        CHECK(due(r, 200).size() == 1);  // the table before
+        sendTable(r, built, 210);
+        const std::vector<std::string> ask = due(r, 210);
+        CHECK(ask.size() == 1 && starts(ask[0], "build 315 "));
+        granted(r, handleOf(ask[0]), 230, built);
+        CHECK(r.mediaHeld() && !r.takeLost());
+        sendTable(r, {a, b, A::kMediaConnection, A::kGuidanceConnection}, 300);
+        r.guidanceStarted(310);
+        CHECK(has(routesDue(r, 310, built), "build 31a "));
+    }
+    // Given back at the session's end and built again by iDrive each time: left to it, no refusal for the next session.
+    {
+        AudioRoutes r;
+        r.setOwnSource(true, 0);
+        usable(r, 0);
+        session(r, 50, built);
+        r.mediaStarted(100);
+        due(r, 100);
+        sendTable(r, built, 110);
+        const std::vector<std::string> ask = due(r, 110);
+        CHECK(ask.size() == 1);
+        granted(r, handleOf(ask[0]), 130, built);
+        r.outputsClosed(true, true);
+        r.sessionEnded(20000);
+        std::vector<std::string> back = routesDue(r, 20000, built);
+        for (uint32_t i = 0; i < A::kGiveBackTries; ++i) {
+            CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+            back = givenBack(r, back[0], A::kOpResultAck, 20100 + i * 100, built);
+        }
+        CHECK(back.empty() && r.idle() && r.check() == AudioRoutes::kUsable);
+        const char* why = "x";
+        CHECK(r.sessionAsks(30000, why) && !why);
+    }
+    // The car refused its routes while nothing served the source: forgotten once the service does, and only then.
+    enum { kInUse, kSilent, kRefused, kStillJudged, kCases };
+    for (int c = kInUse; c < kCases; ++c) {
+        AudioRoutes r;
+        uint32_t t = 10;
+        if (c == kInUse) {
+            r.begin(0);
+            due(r, 0);
+            sendTable(r, built, t);
+        } else {
+            usable(r, 0);
+            session(r, 50, {a, b});
+            r.mediaStarted(100);
+            due(r, 100);
+            sendTable(r, {a, b}, 110);
+            const std::vector<std::string> ask = due(r, 110);
+            CHECK(ask.size() == 1);
+            t = 110 + A::kMediaAnswerMs;
+            if (c == kSilent) {
+                due(r, t);
+            } else {
+                answer(r, A::kBuildFkt, A::kOpErrorAck, handleOf(ask[0]), t);
+                if (c == kRefused) {
+                    due(r, t);
+                    sendTable(r, {a, b}, t + 10);
+                    due(r, t + A::kJudgeMs);
+                    t += A::kJudgeMs + 10;
+                    sendTable(r, {a, b}, t);
+                }
+            }
+        }
+        CHECK(r.check() == (c == kStillJudged ? AudioRoutes::kUsable : AudioRoutes::kRefused));
+        r.setOwnSource(false, t + 5);
+        CHECK(r.check() == (c == kStillJudged ? AudioRoutes::kUsable : AudioRoutes::kRefused) && !r.ownSource());
+        r.setOwnSource(true, t + 10);
+        CHECK(r.ownSource());
+        for (uint32_t at = t + 20; at < t + 8000; at += 200) {  // the table, and what is given back, until all is quiet
+            for (const std::string& q : due(r, at)) {
+                if (starts(q, "remove ")) {
+                    answer(r, A::kRemoveFkt, A::kOpResultAck, handleOf(q), at + 5);
+                }
+            }
+            sendTable(r, built, at + 10);
+        }
+        CHECK(r.check() == AudioRoutes::kUsable && !r.refusal());
+        const char* why = "x";
+        CHECK(r.sessionAsks(t + 20000, why) && !why);
+    }
+    // A refusal that has nothing to do with the source stays, and so does one that comes once it is served.
+    {
+        AudioRoutes r;
+        usable(r, 0);
+        r.outputFailed(100);
+        r.setOwnSource(true, 200);
+        CHECK(r.check() == AudioRoutes::kRefused);
+        AudioRoutes q;
+        q.setOwnSource(true, 0);
+        usable(q, 0);
+        session(q, 50, {a, b});
+        q.mediaStarted(100);
+        due(q, 100);
+        sendTable(q, {a, b}, 110);
+        CHECK(due(q, 110).size() == 1);
+        due(q, 110 + A::kMediaAnswerMs);
+        q.setOwnSource(true, 30000);
+        CHECK(q.check() == AudioRoutes::kRefused);
+    }
+    puts(
+        "PASS audio routes, CarPlay's source the service's own: 0x315 built by iDrive asked for all the same and left "
+        "to "
+        "it at the end; what the car refused before forgotten, not another refusal");
+}
+
 }  // namespace
 
 int main() {
+    checkOwnSource();
     checkStart();
     checkMediaRestored();
     checkMediaRemoved();

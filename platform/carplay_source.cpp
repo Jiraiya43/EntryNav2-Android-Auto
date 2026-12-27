@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// CarPlay's source as iDrive sees it, read for the log (carplay_source.hpp).
+// CarPlay's source as iDrive sees it: read, or served by the service (carplay_source.hpp).
 #include "carplay_source.hpp"
 
 #include <stdio.h>
@@ -30,6 +30,10 @@ CarPlaySource::CarPlaySource()
       musicUser_(nullptr),
       release_(nullptr),
       releaseUser_(nullptr),
+      activation_(aa::CarPlayActivation::kUnknown),
+      unitStartsCarPlay_(true),
+      owner_(static_cast<int>(audio::SourceOwner::kNobodyYet)),
+      readAtMs_(0),
       asked_(false),
       shadowed_(false),
       deviceLogged_(false),
@@ -56,6 +60,14 @@ CarPlaySource::~CarPlaySource() {
     pthread_mutex_destroy(&mu_);
 }
 
+void CarPlaySource::setCarPlay(aa::CarPlayActivation a, bool unitStartsIt) {
+    activation_ = a;
+    unitStartsCarPlay_ = unitStartsIt;
+    if (a == aa::CarPlayActivation::kOn && unitStartsIt) {
+        owner_.store(static_cast<int>(audio::SourceOwner::kCarPlay));
+    }
+}
+
 void CarPlaySource::setTrack(const aa::MediaMetadata& m) {
     if (!titles_) {
         return;
@@ -80,10 +92,17 @@ void CarPlaySource::sessionEnded() {
 }
 
 bool CarPlaySource::wants(const VmostMsgView& m) const {
-    return m.fblock == carplay::kFblock && m.inst == carplay::kInstance;
+    return own_.wants(m) || (m.fblock == carplay::kFblock && m.inst == carplay::kInstance);
 }
 
 void CarPlaySource::onMessage(const VmostMsgView& m) {
+    if (own_.wants(m)) {
+        own_.onMessage(m);
+        return;
+    }
+    if (!own_.ours() && m.op > 0x8) {  // a report: someone serves the source
+        owner_.store(static_cast<int>(audio::SourceOwner::kCarPlay));
+    }
     if (m.fkt == carplay::kDeviceInfoFkt) {
         logDevice(m);
     } else if (m.fkt == carplay::kTrackInformationFkt) {
@@ -176,6 +195,9 @@ void CarPlaySource::logTrackInformation(const VmostMsgView& m, uint32_t nowMs) {
 }
 
 int CarPlaySource::dueInMs(uint32_t nowMs) const {
+    if (own_.owes()) {
+        return own_.dueInMs();
+    }
     if (!asked_ || replaced_) {
         return 0;
     }
@@ -187,13 +209,46 @@ int CarPlaySource::dueInMs(uint32_t nowMs) const {
 }
 
 void CarPlaySource::tick(uint32_t nowMs, VmostPort& port) {
-    if (asked_) {
-        if (titles_ && shadowed_) {
-            showTrack(nowMs, port);
-        }
+    answer(nowMs, port);
+    if (!asked_) {
+        asked_ = true;
+        copy(nowMs, port, nullptr);
         return;
     }
-    asked_ = true;
+    tryOurs(nowMs, port);
+    if (titles_ && shadowed_) {
+        showTrack(nowMs, port);
+    }
+}
+
+void CarPlaySource::answer(uint32_t nowMs, VmostPort& port) {
+    if (own_.ours()) {
+        own_.answer(nowMs, port);
+    }
+}
+
+// Nobody serves the source, as far as can be told: taken instead of the copy, once a run.
+void CarPlaySource::tryOurs(uint32_t nowMs, VmostPort& port) {
+    if (owner(this) != audio::SourceOwner::kNobodyYet ||
+        !aa::mayServeCarPlaySource(activation_, unitStartsCarPlay_, nowMs - readAtMs_, nowMs)) {
+        return;
+    }
+    port.shadow(carplay::kFblock, carplay::kInstance, false);
+    shadowed_ = shown_ = false;
+    char why[64];
+    if (own_.take(nowMs, port, why, sizeof(why))) {
+        owner_.store(static_cast<int>(audio::SourceOwner::kService));
+        ELOG("CarPlay", "copy of CarPlay's source 24.70: given back, nobody answered there%s: the source is ours",
+             activation_ == aa::CarPlayActivation::kOff ? " (CarPlay is not activated in this car)" : "");
+        return;
+    }
+    copy(nowMs, port, why);
+    owner_.store(static_cast<int>(audio::SourceOwner::kCarPlay));
+}
+
+// A copy of what CARPLAY says, and what it said last. notOurs: taken again, the source tried and not ours for that
+// reason.
+void CarPlaySource::copy(uint32_t nowMs, VmostPort& port, const char* notOurs) {
     const int sr = port.shadow(carplay::kFblock, carplay::kInstance, true);
     shadowed_ = sr == 0;
     int tr = -1, dr = -1;
@@ -206,8 +261,13 @@ void CarPlaySource::tick(uint32_t nowMs, VmostPort& port) {
         buildVmostGet(m, carplay::kFblock, carplay::kInstance, carplay::kDeviceInfoFkt, wholeArray, sizeof(wholeArray));
         dr = port.send(m);
     }
-    ELOG("CarPlay", "copy of CarPlay's source 24.70: %s (%d); read (Get) 0x434 %s (%d), 0xcc8 %s (%d)",
-         shadowed_ ? "OK" : "refused", sr, sendResult(tr), tr, sendResult(dr), dr);
+    readAtMs_ = nowMs;
+    if (tr != 0 && dr != 0) {  // nothing read: its silence says nothing
+        owner_.store(static_cast<int>(audio::SourceOwner::kCarPlay));
+    }
+    ELOG("CarPlay", "copy of CarPlay's source 24.70: %s (%d); read (Get) 0x434 %s (%d), 0xcc8 %s (%d)%s%s",
+         shadowed_ ? "OK" : "refused", sr, sendResult(tr), tr, sendResult(dr), dr,
+         notOurs ? "; nobody answered there, but it is not ours: " : "", notOurs ? notOurs : "");
     if (titles_) {
         int ar = -1;
         if (shadowed_) {
@@ -216,10 +276,12 @@ void CarPlaySource::tick(uint32_t nowMs, VmostPort& port) {
             buildVmostGet(m, carplay::kFblock, carplay::kInstance, carplay::kCurrentAudioFileInfoFkt, none);
             ar = port.send(m);
         }
-        ELOG("CarPlay",
-             "the track's details on iDrive's CarPlay source: on; read (Get) 0xc9d %s (%d), shown while "
-             "the phone's music is on the car's route",
-             sendResult(ar), ar);
+        if (!notOurs) {
+            ELOG("CarPlay",
+                 "the track's details on iDrive's CarPlay source: on; read (Get) 0xc9d %s (%d), shown while "
+                 "the phone's music is on the car's route",
+                 sendResult(ar), ar);
+        }
     }
 }
 
@@ -299,6 +361,7 @@ void CarPlaySource::finish(VmostPort& port) {
     if (shown_ && port.linked()) {
         askBack(port, "Android Auto stops");
     }
+    own_.giveBack(port);
     if (shadowed_ && port.linked()) {
         port.shadow(carplay::kFblock, carplay::kInstance, false);
     }
@@ -306,6 +369,7 @@ void CarPlaySource::finish(VmostPort& port) {
 }
 
 void CarPlaySource::connectionLost() {
+    own_.lost();
     shadowed_ = false;  // gone with the link
     shown_ = false;
 }

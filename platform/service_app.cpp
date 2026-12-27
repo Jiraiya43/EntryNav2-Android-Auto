@@ -28,6 +28,7 @@ ServiceApp::ServiceApp(uint16_t p, bool v, std::atomic<int>* quit)
       server(p),
       port(p),
       videoEnabled(v),
+      awaitsSound(false),
       stopping(false),
       wirelessDone(false),
       focus(true),
@@ -747,8 +748,16 @@ void ServiceApp::startProjection(int fd, bool overUsb) {
     pthread_mutex_unlock(&a->connectMu);
 }
 
+void ServiceApp::awaitSound() {
+    const uint32_t start = monoMs();
+    while (awaitsSound && !stopRequested() && !carAudio.settled() && monoMs() - start < kSoundWaitMs) {
+        usleep(20000);
+    }
+}
+
 void* ServiceApp::usb(void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->awaitSound();
     UsbLoopSetup setup;
     setup.port = a->usbPort;
     runUsbLoop(setup, *a);
@@ -760,6 +769,7 @@ void* ServiceApp::usb(void* user) {
 
 void* ServiceApp::wireless(void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
+    a->awaitSound();
     runWirelessLoop(a->bt, a->ap, a->port, *a);
     pthread_mutex_lock(&a->mu);
     a->wirelessDone = true;

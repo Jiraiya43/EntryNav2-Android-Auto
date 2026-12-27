@@ -6,7 +6,8 @@
 // given back at the end, not once the link is lost. The track's details (off unless the service shows them): sent as
 // CARPLAY's CurrentAudioFileInfo status while the music is on the route, once per track, a second apart at most, again
 // after CARPLAY's own replaced them, CARPLAY's own asked back when the music leaves, the session ends or the service
-// stops; never a text in the log.
+// stops; never a text in the log. Who serves it: CARPLAY once anything answered, the service where nobody does, at
+// once with CarPlay not activated and after the unit's first minute otherwise, tried once.
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -40,7 +41,7 @@ struct Sent {
 
 class FakePort : public evo::VmostPort {
 public:
-    FakePort() : refuseShadow(false), gone(false) {}
+    FakePort() : refuseShadow(false), gone(false), registerResult(-1) {}
     int send(evo::VmostMsgOut& m) override {
         if (gone) {
             return -1;
@@ -59,6 +60,11 @@ public:
         shadows.push_back(static_cast<unsigned>(fblock << 16 | inst << 8 | (on ? 1 : 0)));
         return on && refuseShadow ? -1 : 0;
     }
+    int registerBlock(uint8_t fblock, uint8_t inst, bool on) override {
+        CHECK(fblock == 0x24 && inst == 0x70);
+        blocks.push_back(on);
+        return on ? registerResult : 0;
+    }
     void pump(int) override {}
     bool linked() override { return !gone; }
 
@@ -66,6 +72,8 @@ public:
     std::vector<unsigned> shadows;
     bool refuseShadow;
     bool gone;
+    int registerResult;  // vmostd's: 0, or its refusal
+    std::vector<bool> blocks;
 };
 
 bool g_music = false;
@@ -415,9 +423,150 @@ void trackDetails() {
         "a second apart, again after CARPLAY's own; CARPLAY's asked back; no text logged");
 }
 
+using evo::audio::SourceOwner;
+SourceOwner ownerOf(evo::CarPlaySource& s) {
+    return evo::CarPlaySource::owner(&s);
+}
+
+// Who serves the source: told by what comes from it, by the car's activation of CarPlay, by the unit's first minute.
+void whoServesIt() {
+    const unsigned copyOn = 0x247001u, copyOff = 0x247000u, streamOn = 0xF30801u, streamOff = 0xF30800u;
+    const struct {
+        aa::CarPlayActivation activation;
+        bool wifi;
+        uint32_t readAt, silentUntil, takenAt;
+        bool said;
+    } silent[] = {
+        // Not activated: a second after the reads, 3 where CARPLAY runs all the same.
+        {aa::CarPlayActivation::kOff, false, 22000, 22999, 23000, true},
+        {aa::CarPlayActivation::kOff, true, 22000, 24999, 25000, true},
+        // Not known, or a unit without Wi-Fi: the unit's first minute, and the same silence.
+        {aa::CarPlayActivation::kUnknown, true, 22000, 59999, 60000, false},
+        {aa::CarPlayActivation::kUnknown, true, 900000, 902999, 903000, false},
+        {aa::CarPlayActivation::kUnknown, false, 900000, 900999, 901000, false},
+        {aa::CarPlayActivation::kOn, false, 22000, 59999, 60000, false},
+    };
+    for (const auto& c : silent) {
+        evo::CarPlaySource src;
+        FakePort port;
+        port.registerResult = 0;
+        src.setCarPlay(c.activation, c.wifi);
+        const std::string log = logOf([&] {
+            src.tick(c.readAt, port);
+            src.tick(c.silentUntil, port);
+            CHECK(ownerOf(src) == SourceOwner::kNobodyYet && port.blocks.empty());
+            src.tick(c.takenAt, port);
+            CHECK(ownerOf(src) == SourceOwner::kService && port.blocks == std::vector<bool>(1, true));
+            CHECK(port.shadows == std::vector<unsigned>({copyOn, copyOff, streamOn}));
+            // A request of the car, answered at the next tick, which is due at once.
+            const uint8_t activity[] = {2, 2};
+            evo::VmostMsgView m = view(0x103, 2, activity, 2);
+            port.sent.clear();
+            CHECK(src.wants(m));
+            src.onMessage(m);
+            CHECK(src.dueInMs(c.takenAt) == 0);
+            src.tick(c.takenAt + 10, port);
+            CHECK(port.sent.size() == 1 && port.sent[0].fkt == 0x103 && port.sent[0].op == 0xC &&
+                  port.sent[0].addr == 0x0100);
+            // While another peer waits at the stop, without a tick.
+            src.onMessage(m);
+            src.answer(c.takenAt + 20, port);
+            CHECK(port.sent.size() == 2);
+            src.finish(port);
+        });
+        CHECK(port.blocks == std::vector<bool>({true, false}));
+        CHECK(port.shadows == std::vector<unsigned>({copyOn, copyOff, streamOn, streamOff}));
+        CHECK(countOf(log, "[CarPlay] copy of CarPlay's source 24.70: given back, nobody answered there") == 1);
+        CHECK(countOf(log, " (CarPlay is not activated in this car): the source is ours\n") == (c.said ? 1u : 0u));
+        CHECK(countOf(log, "\n") == 2);
+    }
+    // CarPlay activated in a unit with Wi-Fi: CARPLAY's from the start, never taken, however long it stays silent.
+    {
+        evo::CarPlaySource src;
+        FakePort port;
+        port.registerResult = 0;
+        src.setCarPlay(aa::CarPlayActivation::kOn, true);
+        CHECK(ownerOf(src) == SourceOwner::kCarPlay);
+        logOf([&] {
+            for (uint32_t at = 22000; at < 4000000; at += 10000) {
+                src.tick(at, port);
+            }
+        });
+        CHECK(port.blocks.empty() && ownerOf(src) == SourceOwner::kCarPlay);
+    }
+    // Anything that comes from it, a status or an error, is CARPLAY's for the run, activated or not; a request is not.
+    for (const uint32_t op : {0xCu, 0xFu, 0x2u}) {
+        evo::CarPlaySource src;
+        FakePort port;
+        port.registerResult = 0;
+        src.setCarPlay(aa::CarPlayActivation::kOff, true);
+        logOf([&] {
+            src.tick(22000, port);
+            const uint8_t d[] = {0x07};
+            src.onMessage(view(0x434, op, d, 1));
+            for (uint32_t at = 22100; at < 200000; at += 700) {
+                src.tick(at, port);
+            }
+        });
+        CHECK(ownerOf(src) == (op == 2 ? SourceOwner::kService : SourceOwner::kCarPlay));
+        CHECK(port.blocks.empty() == (op != 2));
+    }
+    // vmostd refuses it, another program owns it: tried once, the copy taken again, and CARPLAY's as far as we know.
+    {
+        evo::CarPlaySource src;
+        FakePort port;
+        port.registerResult = 13;
+        src.setCarPlay(aa::CarPlayActivation::kOff, true);
+        src.showTrackDetails(true);
+        const std::string log = logOf([&] {
+            for (uint32_t at = 22000; at < 200000; at += 1000) {
+                src.tick(at, port);
+            }
+        });
+        CHECK(port.blocks.size() == 1 && ownerOf(src) == SourceOwner::kCarPlay);
+        CHECK(port.shadows == std::vector<unsigned>({copyOn, copyOff, streamOn, streamOff, copyOn}));
+        CHECK(countOf(log, "0xcc8 sent (0); nobody answered there, but it is not ours: registration refused (13)\n") ==
+              1);
+        CHECK(countOf(log, "the track's details on iDrive's CarPlay source: on") == 1);
+    }
+    // Nothing could be read: its silence says nothing, and it is CARPLAY's as before.
+    {
+        evo::CarPlaySource src;
+        FakePort port;
+        port.refuseShadow = true;
+        port.registerResult = 0;
+        src.setCarPlay(aa::CarPlayActivation::kOff, true);
+        logOf([&] {
+            src.tick(22000, port);
+            src.tick(90000, port);
+        });
+        CHECK(port.blocks.empty() && ownerOf(src) == SourceOwner::kCarPlay);
+    }
+    // The link lost with the source ours: nothing given back.
+    {
+        evo::CarPlaySource src;
+        FakePort port;
+        port.registerResult = 0;
+        src.setCarPlay(aa::CarPlayActivation::kOff, true);
+        logOf([&] {
+            src.tick(22000, port);
+            src.tick(25000, port);
+            port.gone = true;
+            src.connectionLost();
+            src.finish(port);
+        });
+        CHECK(port.blocks.size() == 1 && port.shadows.size() == 3);
+    }
+    puts(
+        "PASS CarPlay's source, who serves it: CARPLAY once it answered, and always with CarPlay activated and Wi-Fi; "
+        "the service within 3 s with CarPlay not activated, past the first minute otherwise; tried once, given back at "
+        "the stop");
+}
+
 }  // namespace
 
 int main() {
+    whoServesIt();
     deviceRecord();
     firstTick();
     logs();

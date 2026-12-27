@@ -51,7 +51,7 @@ public:
         shadows.push_back((on ? 0x10000 : 0) | (fblock << 8) | inst);
         return 0;
     }
-    int fblock(uint8_t fblock, uint8_t inst, bool on) override {
+    int registerBlock(uint8_t fblock, uint8_t inst, bool on) override {
         fblocks.push_back((on ? 0x10000 : 0) | (fblock << 8) | inst);
         return refuseFblock ? -1 : 0;
     }
