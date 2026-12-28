@@ -5,8 +5,7 @@ fix, it can read the existing SatellitePositioning SOME/IP stream on `vbr0.73` w
 (exp.)* is enabled. This switch is off by default. This supports a receiver whose fixes
 reach the head unit through telematics while BMW navigation and the shared-memory producer are inactive.
 
-See [GNSS tests on the car](GNSS-TESTS.md) for results on one EntryEvo and details of an unexpected restart
-during early research.
+See [GNSS tests on the car](GNSS-TESTS.md) for results on one EntryEvo.
 
 ## Reading the existing stream
 
@@ -81,8 +80,8 @@ car position and compass were declared, and `[AASession]` reports their subscrip
 lines do not contain coordinates or raw NMEA. They cannot distinguish every cause of a missing stream or prove on their
 own that a map used the car's position. Review all copied logs for personal information before sharing them.
 
-Use the project's GCC 4.7 toolchain and HU libraries. Before testing on a car, review the
-[open questions from earlier tests](GNSS-TESTS.md#limits). Keep each test short and run one operation at a time.
+Use the project's GCC 4.7 toolchain and HU libraries. For a cold start test, leave the car outside overnight if possible.
+With *Keep logs* enabled, check the first two minutes of `[GPS]` lines after startup.
 Keep packet captures and real coordinates out of the repository.
 
 `make test-gps-host` covers synthetic framing, every TCP split point, wraparound, duplication, gaps, resynchronizing,

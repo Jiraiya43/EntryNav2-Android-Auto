@@ -136,8 +136,6 @@ have no GPS antenna.
 
 If your car receives GPS through telematics, *Car GPS via telematics (exp.)* can use that signal when
 the usual car GPS data is missing or out of date. The option is off by default. *Use the phone's GPS* takes priority.
-Before enabling it, read about the [restart and loss of settings](GNSS-TESTS.md#restart-and-loss-of-settings)
-during early tests.
 
 If Android Auto's text and icons look small, on the 6.5" screen for instance, tick *Larger text and icons*: the phone
 then draws them larger.
