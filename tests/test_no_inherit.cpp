@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "car_inbox.hpp"
+#include "free_ports.hpp"
 #include "kombi_client.hpp"
 #include "kombi_fake_kombi.hpp"
 #include "kombi_test_util.hpp"
@@ -123,7 +124,8 @@ void endProgram(pid_t pid) {
 // listener runs, the listener made again (stop, start) while it still runs. Without close-on-exec it keeps the port:
 // the new listener cannot bind, and the phone's connection is queued on its copy, never handed over.
 void phoneListener(const char* self) {
-    const uint16_t port = static_cast<uint16_t>(40000 + getpid() % 20000);
+    const uint16_t port = tests::freePorts(1);
+    CHECK(port != 0);
     const std::vector<int> before = openDescriptors();
     aa::TcpServer server(port);
     server.setHotspotAddress("127.0.0.1");

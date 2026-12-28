@@ -330,8 +330,9 @@ bool onStopRow(void*, const bmw::Parcel&) {
     return true;
 }
 
-// Entry button "Android Auto" (iDrive Media menu): the app's menu, so Stop never requires Android Auto on screen;
-// its first row opens Android Auto. Android Auto starts if it is not running (it comes up by itself once connected).
+// Entry button "Android Auto" (iDrive Media menu): the app's menu and nothing else, so Stop never requires Android
+// Auto on screen and a setting can be changed without starting it (#455). Its first row starts or opens Android Auto;
+// "Start automatically" starts it with iDrive (serviceAutostart), never the menu.
 bool onEntry(void* self, const bmw::Parcel&) {
     try {
         if (!g_runApp || !self) {
@@ -341,10 +342,6 @@ bool onEntry(void* self, const bmw::Parcel&) {
         ServiceState d = readServiceState();
         alog("entry: Android Auto selected (service %s, pid %d)", d.state, d.pid);
         app->triggerEvent(kEvOpenMenu);
-        if (d.pid == 0 && !stopInProgress()) {
-            forgetBootGuard();
-            startServiceOrShow();
-        }
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {

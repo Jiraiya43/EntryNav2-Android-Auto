@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The car microphone (platform/evo_mic.cpp) on tests/fake_libasound.c: sound reaches the phone, and a silent or broken
 // microphone neither holds stop() nor reopens in a loop; a busy one is opened again while the phone wants it, for a
-// bounded time.
+// bounded time. How loud the capture was (platform/mic_level.hpp), as the close's line says it.
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -13,6 +13,7 @@
 
 #include "evo_log.hpp"
 #include "evo_mic.hpp"
+#include "mic_level.hpp"
 
 // _exit, not return: a microphone stuck in a read would also hold the stop() of EvoMic's destructor.
 #define CHECK(c)                                                 \
@@ -36,9 +37,14 @@ int (*opens)();
 int (*openNow)();
 int (*lastMode)();
 void (*busy)(int);
+void (*loud)(int);
 int (*busyAnswers)();
 
 volatile size_t g_bytes;
+volatile int g_told;
+void onBusy(void*) {
+    g_told = g_told + 1;
+}
 void onSound(const uint8_t*, size_t n, void*) {
     g_bytes = g_bytes + n;
 }
@@ -105,6 +111,74 @@ long numberAfter(const std::string& text, const std::string& before) {
     return at == std::string::npos ? -1 : strtol(text.c_str() + at + before.size(), nullptr, 10);
 }
 
+// `reads` reads of 20 ms whose samples go `size` up and down around `offset`.
+void hear(evo::MicLevel& level, int reads, int size, int offset = 0) {
+    int16_t samples[320];
+    for (int i = 0; i < 320; ++i) {
+        samples[i] = static_cast<int16_t>(offset + (i % 2 ? -size : size));
+    }
+    for (int i = 0; i < reads; ++i) {
+        level.add(samples, 320);
+    }
+}
+
+// 0 dB is the loudest a sample can be, half of it is 6 dB less.
+void checkLevels() {
+    {
+        evo::MicLevel none;
+        CHECK(!none.heard());
+        none.add(nullptr, 0);
+        CHECK(!none.heard());
+    }
+    {
+        // A sentence of 2 s in 10 s of a quiet cabin, with one click: the average would say -27 dB.
+        evo::MicLevel level;
+        hear(level, 200, 33);
+        hear(level, 100, 3277);
+        hear(level, 199, 33);
+        hear(level, 1, 16384);
+        CHECK(level.heard() && level.loudestTenthDb() == -20 && level.quietestTenthDb() == -60);
+        CHECK(level.peakDb() == -6);
+    }
+    {
+        // Too short to be the voice: a twentieth of the time stays out of the loudest tenth.
+        evo::MicLevel level;
+        hear(level, 95, 33);
+        hear(level, 5, 3277);
+        CHECK(level.loudestTenthDb() == -60 && level.quietestTenthDb() == -60 && level.peakDb() == -20);
+    }
+    {
+        // Digital silence, and the converter's constant offset, which is no sound.
+        evo::MicLevel silence, offset;
+        hear(silence, 10, 0);
+        CHECK(silence.heard() && silence.loudestTenthDb() == evo::MicLevel::kFloorDb);
+        CHECK(silence.quietestTenthDb() == evo::MicLevel::kFloorDb && silence.peakDb() == evo::MicLevel::kFloorDb);
+        hear(offset, 10, 33, 1000);
+        CHECK(offset.loudestTenthDb() == -60 && offset.quietestTenthDb() == -60);
+    }
+    {
+        // As loud as it gets, the lowest sample included, and a read of a single sample.
+        evo::MicLevel level;
+        const int16_t most[2] = {32767, -32768};
+        level.add(most, 2);
+        CHECK(level.loudestTenthDb() == 0 && level.quietestTenthDb() == 0 && level.peakDb() == 0);
+        evo::MicLevel one;
+        one.add(most, 1);
+        CHECK(one.heard() && one.loudestTenthDb() == evo::MicLevel::kFloorDb && one.peakDb() == 0);
+        evo::MicLevel below;
+        below.add(most + 1, 1);
+        CHECK(below.peakDb() == 0);
+    }
+    {
+        // A driver who speaks more than half of the time does not hide how quiet the cabin is.
+        evo::MicLevel level;
+        hear(level, 80, 3277);
+        hear(level, 20, 33);
+        CHECK(level.loudestTenthDb() == -20 && level.quietestTenthDb() == -60);
+    }
+    puts("PASS mic level: the voice and the cabin told apart by the time they last, the peak, no offset, no overflow");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -121,11 +195,15 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(&lastMode) = dlsym(fake, "fake_mic_last_mode");
     *reinterpret_cast<void**>(&busy) = dlsym(fake, "fake_mic_busy");
     *reinterpret_cast<void**>(&busyAnswers) = dlsym(fake, "fake_mic_busy_answers");
-    CHECK(behave && opens && openNow && lastMode && busy && busyAnswers);
+    *reinterpret_cast<void**>(&loud) = dlsym(fake, "fake_mic_loud");
+    CHECK(behave && opens && openNow && lastMode && busy && busyAnswers && loud);
+    checkLevels();
 
-    // A working microphone: opened non-blocking, its sound handed on, closed by stop().
+    // A working microphone: opened non-blocking, its sound handed on, closed by stop(), its level in the close's line.
     {
         behave(kSound);
+        loud(3277);
+        LogCapture log;
         evo::EvoMic mic;
         CHECK(mic.start(onSound, nullptr));
         mic.request(true);
@@ -133,12 +211,16 @@ int main(int argc, char** argv) {
         CHECK(opens() == 1 && openNow() == 1 && (lastMode() & kNonBlocking));
         CHECK(g_bytes >= 2 * 320);  // at least one 20 ms read of 16-bit samples
         CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
+        const std::string text = log.stop();
+        CHECK(text.find("0 error(s); loudest tenth -20 dB, quietest tenth -20 dB, peak -20 dB)") != std::string::npos);
+        loud(0);
     }
 
     // A microphone that gives nothing: 2 s of silence fail the capture, opened again only after the 1 s pause, and
     // stop() returns at once.
     {
         behave(kSilent);
+        LogCapture log;
         evo::EvoMic mic;
         CHECK(mic.start(onSound, nullptr));
         mic.request(true);
@@ -149,6 +231,7 @@ int main(int argc, char** argv) {
         sleepMs(900);  // 3.3 s: opened again
         CHECK(opens() == 2 && openNow() == 1);
         CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
+        CHECK(log.stop().find("closed (0 ms captured, 0 error(s))") != std::string::npos);  // no sound: no level
     }
 
     // A microphone that fails as soon as it is opened: reopened once a second, three times in all, then left alone
@@ -181,12 +264,14 @@ int main(int argc, char** argv) {
         g_bytes = 0;
         LogCapture log;
         evo::EvoMic mic;
-        CHECK(mic.start(onSound, nullptr));
+        g_told = 0;
+        CHECK(mic.start(onSound, nullptr, onBusy));
         mic.request(true);
         sleepMs(150);
         CHECK(opens() == 0 && busyAnswers() >= 1 && busyAnswers() <= 2);
         sleepMs(550);  // 0.7 s: free at the fourth open, about 300 ms after the first
         CHECK(busyAnswers() == 3 && opens() == 1 && openNow() == 1 && g_bytes > 0);
+        CHECK(g_told == 3);  // told at each busy open, not once it is open
         CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
         const std::string text = log.stop();
         const long waited = numberAfter(text, "open for the phone (mic1, after ");

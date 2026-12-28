@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -372,6 +373,52 @@ bool within(unsigned ms, Done done) {
     }
     return true;
 }
+
+// The kernel's log as /dev/kmsg gives it: one record per read, EAGAIN when there is nothing more. `reader` goes to a
+// KernelUsbLog, which closes it.
+struct Kernel {
+    int reader, writer;
+    Kernel() {
+        int fds[2];
+        CHECK(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, fds) == 0);
+        reader = fds[0];
+        writer = fds[1];
+    }
+    ~Kernel() { close(writer); }
+    void says(const std::string& message) {
+        const std::string record = "6,1234,5678901,-;" + message + "\n SUBSYSTEM=usb\n DEVICE=c189:300\n";
+        CHECK(send(writer, record.data(), record.size(), 0) == static_cast<ssize_t>(record.size()));
+    }
+};
+
+// What the code under test writes to its log (stdout) meanwhile.
+class LogCapture {
+public:
+    LogCapture() : file_(tmpfile()) {
+        CHECK(file_);
+        fflush(stdout);
+        saved_ = dup(STDOUT_FILENO);
+        CHECK(saved_ >= 0 && dup2(fileno(file_), STDOUT_FILENO) >= 0);
+    }
+    std::string stop() {
+        fflush(stdout);
+        CHECK(dup2(saved_, STDOUT_FILENO) >= 0);
+        close(saved_);
+        rewind(file_);
+        std::string text;
+        char part[4096];
+        size_t n;
+        while ((n = fread(part, 1, sizeof(part), file_)) > 0) {
+            text.append(part, n);
+        }
+        fclose(file_);
+        return text;
+    }
+
+private:
+    FILE* file_;
+    int saved_;
+};
 
 }  // namespace fake
 

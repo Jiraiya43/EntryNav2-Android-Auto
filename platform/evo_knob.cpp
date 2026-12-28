@@ -576,11 +576,14 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
         }
         // Its thumbwheel, on the same terms, unless iDrive has a list for it on the cluster.
         if (trackQuery_ && m.inst == kVolumeMflInstance && m.op == 0xC && m.data && m.len) {
-            const uint32_t turned = thumbwheel_.status(m.fkt, m.data[0], phoneToIdrive_, monoMs());
-            if (turned && !trackKeysOff()) {
+            const uint32_t key = thumbwheel_.status(m.fkt, m.data[0], phoneToIdrive_, monoMs());
+            if (key && !trackKeysOff()) {
                 uint32_t since = 0;
-                sendTrackKey(TrackKeyGate::kThumbwheel, turned,
-                             turned == aa::AAK_MEDIA_NEXT ? "THUMBWHEEL_NEXT" : "THUMBWHEEL_PREVIOUS", &since);
+                sendTrackKey(TrackKeyGate::kThumbwheel, key,
+                             key == aa::AAK_MEDIA_NEXT       ? "THUMBWHEEL_NEXT"
+                             : key == aa::AAK_MEDIA_PREVIOUS ? "THUMBWHEEL_PREVIOUS"
+                                                             : "THUMBWHEEL_PRESS",
+                             &since);
             }
         }
         // The steering wheel voice button stays with iDrive: it does not start Android Auto's Assistant.

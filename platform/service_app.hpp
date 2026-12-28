@@ -96,6 +96,7 @@ public:
     static void videoFocus(bool projected, uint32_t reason, void* user);
     static void micRequest(bool open, void* user);
     static void micData(const uint8_t* pcm, size_t len, void* user);
+    static void micBusy(void* user);
     static void navStatus(uint16_t msgId, const uint8_t* body, size_t len, void* user);
     static void mediaMetadata(const aa::MediaMetadata& m, void* user);  // the session thread: to CarPlay's source
     static bool bmwGuidanceStop(void* user);  // the phone starts guiding while the BMW navigation guides

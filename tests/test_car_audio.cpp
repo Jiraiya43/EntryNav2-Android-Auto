@@ -1086,6 +1086,39 @@ void checkVoice() {
         car.stop();
     }
     {
+        // The phone wants the microphone as the voice ends and the capture is busy: 0x319 goes back without its 1.5 s.
+        evo::CarAudio car;
+        FakePort port(car);
+        sessionReady(car, port);
+        const long long onTts = count(evo::kVoicePcm, kWritten);
+        car.microphone(true);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, voice.data(), voice.size(), &car);
+        tick(car, port);
+        port.grantLast();
+        tick(car, port);
+        CHECK(within(2000, [&] { return count(evo::kVoicePcm, kWritten) == onTts + 12800; }));
+        port.table({0x001, A::kSpeechConnection});
+        const size_t before = port.sent.size();
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStop, 0, nullptr, 0, &car);
+        const uint32_t stopped = evo::monoMs();
+        CHECK(within(4000, [&] {
+            car.microphoneBlocked();
+            tick(car, port);
+            if (port.lastIsGet()) {
+                port.table({0x001, A::kSpeechConnection});
+            }
+            return port.requests(before, A::kRemoveFkt, A::kSpeechConnection) == 1;
+        }));
+        CHECK(evo::monoMs() - stopped < A::kGuidanceTailMs);
+        CHECK(!port.sent.back().voiceOpen);  // its last words played, tts closed before it went back
+        port.car.assign(1, 0x001);
+        port.grantLast();
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    {
         // During a call: carplay_alt under 0x31A, 0x319 never asked.
         evo::CarAudio car;
         FakePort port(car);

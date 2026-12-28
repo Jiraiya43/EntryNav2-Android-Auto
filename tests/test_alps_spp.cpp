@@ -42,6 +42,7 @@ public:
     std::mutex mu;
     std::vector<uint8_t> sent, lastUuid;
     std::vector<uint64_t> connected;  // the functions of the connection requests, in order
+    std::string connectError;         // the error that answers them; none: connected
     std::thread worker;
     FakeAlps()
         : conn(0),
@@ -58,7 +59,10 @@ public:
         dbus_error_init(&e);
         conn = dbus_bus_get_private(DBUS_BUS_SYSTEM, &e);
         CHECK(conn);
+        // One daemon owns both names on the car (evo_genivi_bt).
         CHECK(dbus_bus_request_name(conn, "org.alps.evolution", DBUS_NAME_FLAG_DO_NOT_QUEUE, &e) ==
+              DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER);
+        CHECK(dbus_bus_request_name(conn, "org.bluez", DBUS_NAME_FLAG_DO_NOT_QUEUE, &e) ==
               DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER);
         worker = std::thread(&FakeAlps::loop, this);
     }
@@ -171,21 +175,23 @@ public:
             CHECK(dbus_message_append_args(r, DBUS_TYPE_BYTE, &statusCode, DBUS_TYPE_BYTE, &instance, DBUS_TYPE_UINT16,
                                            &id, DBUS_TYPE_INVALID));
             send(r);
-        } else if (!strcmp(member, "BtApplDeviceConnectReq")) {
-            dbus_uint64_t function;
-            CHECK(dbus_message_has_signature(m, "ayty"));
-            CHECK(dbus_message_get_args(m, 0, DBUS_TYPE_ARRAY, DBUS_TYPE_BYTE, &bytes, &n, DBUS_TYPE_UINT64, &function,
-                                        DBUS_TYPE_BYTE, &instance, DBUS_TYPE_INVALID));
-            CHECK(n == 6 && !memcmp(bytes, phone, 6) && instance == 0);
+        } else if (!strcmp(member, "Connect") || !strcmp(member, "ConnectProfile")) {
+            // As the car's daemon registers them, on the phone's object; the audio by the identifier of its source.
+            CHECK(dbus_message_has_path(m, "/org/bluez/hci1/dev_01_02_03_04_05_06"));
+            const bool calls = !strcmp(member, "Connect");
+            CHECK(dbus_message_has_interface(m, calls ? "org.bluez.HandsfreeGateway" : "org.bluez.Device"));
+            CHECK(dbus_message_has_signature(m, calls ? "" : "s"));
+            const char* profile = "";
+            CHECK(calls || dbus_message_get_args(m, 0, DBUS_TYPE_STRING, &profile, DBUS_TYPE_INVALID));
+            CHECK(calls || !strcmp(profile, "0000110a-0000-1000-8000-00805f9b34fb"));
+            std::string error;
             {
                 std::lock_guard<std::mutex> lock(mu);
-                connected.push_back(function);
+                connected.push_back(calls ? 2 : 4);
+                error = connectError;
             }
+            send(error.empty() ? dbus_message_new_method_return(m) : dbus_message_new_error(m, error.c_str(), ""));
             ++connectRequests;
-            uint8_t statusCode = 0;
-            DBusMessage* r = dbus_message_new_signal(path, dm, "BtApplDeviceConnectCfm");
-            CHECK(dbus_message_append_args(r, DBUS_TYPE_BYTE, &statusCode, DBUS_TYPE_INVALID));
-            send(r);
         } else if (!strcmp(member, "BtApplDeviceDisconnectReq")) {
             dbus_uint64_t function;
             CHECK(
@@ -538,8 +544,8 @@ int main() {
     }
     {
         // The phone's calls and audio dropped on their own while Android Auto runs (phone_audio_recall.hpp): the stack
-        // is asked to connect them again, the phone's address on instance 0, 15 s after the drop and only while a
-        // session runs. A drop the phone chose, or another device's, is left alone.
+        // is asked to connect them again, on the phone's object, 15 s after the drop and only while a session runs. A
+        // drop the phone chose, or another device's, is left alone.
         evo::AlpsSppLink link;
         CHECK(link.start(5));
         fake.device(true, 5);  // the phone opens its Android Auto link: its address is the phone's
@@ -610,6 +616,80 @@ int main() {
             std::lock_guard<std::mutex> lock(fake.mu);
             CHECK(fake.connected.size() == 3 && fake.connected[2] == 2);
         }
+        // The audio dropped, asked for by the identifier of its source. A refused request is made again 30 s later; the
+        // answer "already connected" (its connection was not seen) ends them.
+        fake.device(true, 0, 2);
+        sleepMs(50);
+        t0 = evo::monoMs();
+        fake.device(false, 0, 4, 0, 4);
+        sleepMs(50);
+        for (int i = 0; i < 2; ++i) {
+            {
+                std::lock_guard<std::mutex> lock(fake.mu);
+                fake.connectError = i ? "org.bluez.Error.AlreadyConnected" : "org.bluez.Error.Failed";
+            }
+            link.keepPhoneAudio(true, t0 + 16000 + 31000 * i);
+            CHECK(fake.awaitCount(fake.connectRequests, 4 + i));
+            sleepMs(50);
+        }
+        link.keepPhoneAudio(true, t0 + 200000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 5);
+        {
+            std::lock_guard<std::mutex> lock(fake.mu);
+            CHECK(fake.connected[3] == 4 && fake.connected[4] == 4);
+        }
+        link.closeLink();
+    }
+    {
+        // Before any session, the car refuses the phone's Android Auto link (status 4): the phone's audio is asked for
+        // 1 s later, again after a failure, no more once it is connected (phone_audio_start.hpp).
+        evo::AlpsSppLink link;
+        CHECK(link.start(5));
+        fake.connectRequests = 0;
+        {
+            std::lock_guard<std::mutex> lock(fake.mu);
+            fake.connected.clear();
+            fake.connectError = "org.bluez.Error.Failed";
+        }
+        link.keepPhoneAudio(false, evo::monoMs());
+        fake.device(true, 1, 1, 4);  // another serial link of the phone, refused too: not Android Auto's
+        sleepMs(50);
+        link.keepPhoneAudio(false, evo::monoMs() + 3000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 0);
+        fake.device(true, 5, 1, 4);
+        sleepMs(50);
+        const uint32_t refused = evo::monoMs();
+        link.keepPhoneAudio(false, refused + 500);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 0);
+        link.keepPhoneAudio(false, refused + 1000);
+        CHECK(fake.awaitCount(fake.connectRequests, 1));
+        sleepMs(50);
+        {
+            std::lock_guard<std::mutex> lock(fake.mu);
+            CHECK(fake.connected.size() == 1 && fake.connected[0] == 4);
+            fake.connectError.clear();
+        }
+        link.keepPhoneAudio(false, refused + 1250);  // 1.5 s after the failure, not before
+        sleepMs(30);
+        CHECK(fake.connectRequests == 1);
+        link.keepPhoneAudio(false, refused + 3000);
+        CHECK(fake.awaitCount(fake.connectRequests, 2));
+        sleepMs(50);
+        fake.device(true, 5, 1, 4);  // refused once more, the audio there: nothing
+        sleepMs(50);
+        link.keepPhoneAudio(false, refused + 9000);
+        sleepMs(30);
+        CHECK(fake.connectRequests == 2);
+        fake.device(false, 0, 4, 0, 4);  // the audio is lost: the next refused link asks for it
+        fake.device(true, 5, 1, 4);
+        sleepMs(50);
+        link.keepPhoneAudio(false, evo::monoMs() + 1000);
+        CHECK(fake.awaitCount(fake.connectRequests, 3));
+        fake.device(true, 5);  // the link opens: the rest is phone_audio_recall.hpp's
+        CHECK(link.waitLink(1000) >= 0);
         link.closeLink();
     }
     {

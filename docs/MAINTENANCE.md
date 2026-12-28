@@ -367,10 +367,11 @@ During a session the sound never ends or delays Android Auto:
 - The steering wheel's thumbwheel (`15.02` function `0xC30`), on the same terms: one turn changes one track, however
   long, the way iDrive does it with Bluetooth audio (a status below `7f` is the next track, one above the previous),
   and the next turn counts once the wheel has been still for 0.4 s. Each one sent gives a `[Knob] -> AA
-  THUMBWHEEL_NEXT code=87` (or `THUMBWHEEL_PREVIOUS code=88`) line. Pressing it does nothing in Android Auto. iDrive
-  scrolls the cluster's lists with it, and they open from the wheel's phone, MODE and voice buttons: for 12 s after
-  one of those, and after each turn or press meanwhile, the wheel changes no track; nor during a call. Not yet tried in
-  a car.
+  THUMBWHEEL_NEXT code=87` (or `THUMBWHEEL_PREVIOUS code=88`) line. A short press (`0xC31`) pauses the music or plays
+  it on, when the wheel is released (`THUMBWHEEL_PRESS code=85`); held a second or more, or pressed while turning, it
+  does nothing. iDrive scrolls the cluster's lists with it, and they open from the wheel's phone, MODE and voice
+  buttons: for 12 s after one of those, and after each turn or press meanwhile, the wheel leaves the music alone; so
+  it does during a call. The turns and the press were tried in an F20.
 - What `CARPLAY` tells iDrive while the music plays (CarPlay's source `0x24/0x70`), since iDrive sends its own skips
   there and the service cannot read them (a copy of a block only gives what the block says, never what is asked of
   it): one `[CarPlay]` line with its device record, which says how iDrive skips (`iAP2PlaybackControl 0xce0`, which
@@ -430,7 +431,8 @@ To be checked in a car first, in this order, car parked:
    when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
    (`hmi.graphicalContext`).
 9. The steering wheel's track buttons and thumbwheel with the phone's music: next and previous track, once each per
-   press or turn; the wheel's phone button, then a turn: the cluster's list moves and the track stays; with the box
+   press or turn; the thumbwheel pressed: the music pauses, and plays on at the next press; the wheel's phone button,
+   then a turn: the cluster's list moves and the track stays; with the box
    unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]` lines say what the
    wheel and the centre console sent, and the `[CarPlay]` lines whether iDrive's skip reached `CARPLAY`.
 10. An iPhone on CarPlay in the same car: CarPlay unchanged.
@@ -879,7 +881,7 @@ for it (released after 140 ms)
 | `went back to the track before` | The track's details (title, artist, album) are again those shown before the current ones |
 | `went to another track` | The track's details changed to others |
 | `went back in its track from 95 s to 0 s` | The position in the track went back 3 s or more. A previous track pressed late in a track restarts it; a track change also brings the position back, on a line of its own. Each of the two signs is told once per press |
-| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 87 and 88 next and previous track (the steering wheel's track buttons or thumbwheel, or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
+| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 85 pause or play (the steering wheel's thumbwheel pressed, Android Auto sound only), 87 and 88 next and previous track (the steering wheel's track buttons or thumbwheel, or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
 | `380 ms after`, `released after 140 ms` | How long after that key's press the sign came, and when its release went (`still held`: not yet) |
 
 It is a diagnostic for [#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298): pressing the
@@ -922,10 +924,11 @@ after finding the cause:
 
 ```sh
 rm -f /var/local/data/AA/app.disable /var/local/data/AA/app-guard
-reboot
+sync
+LD_LIBRARY_PATH=/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib /opt/aa/aa-supervisor --reboot || reboot
 ```
 
-## Restarting the unit (trial)
+## Restarting the unit
 
 With the car stopped, `aa-supervisor --reboot` restarts the unit as after an update from a USB stick: a reset
 asked of the unit's processor (Cortex-M4), as a BMW diagnostic tool does, else the restart from before

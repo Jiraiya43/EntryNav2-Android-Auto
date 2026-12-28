@@ -193,7 +193,8 @@ void thumbwheel() {
         CHECK(!w.status(opener, 0, false, 500) && w.status(steps, 0x7E, false, 1000) == next);  // released: no list
         CHECK(!w.status(opener, 1, false, 5000) && !w.status(opener, 0, false, 5100));
         CHECK(!w.status(steps, 0x7E, false, 5000 + T::kListMs - 1));
-        CHECK(!w.status(press, 1, false, 5000 + 2 * T::kListMs - 2) && !w.status(press, 0, false, 40000));
+        CHECK(!w.status(press, 1, false, 5000 + 2 * T::kListMs - 2) &&
+              !w.status(press, 0, false, 5100 + 2 * T::kListMs - 2) && !w.status(press, 0, false, 40000));
         CHECK(!w.status(steps, 0x7E, false, 5000 + 3 * T::kListMs - 3));
         CHECK(w.status(steps, 0x7E, false, 5000 + 4 * T::kListMs - 3) == next);
     }
@@ -204,7 +205,47 @@ void thumbwheel() {
         CHECK(!w.status(steps, 0x80, true, 3000) && !w.status(steps, 0x80, false, 5000));
         CHECK(w.status(steps, 0x80, false, 5000 + T::kListMs) == previous);
     }
-    puts("PASS thumbwheel: one track per turn, iDrive's way round; left to the cluster's lists and calls");
+    const uint32_t toggle = aa::AAK_MEDIA_PLAY_PAUSE;
+    {
+        // An F20's own presses: one key each, at the release, however often the car repeats a status.
+        T w;
+        CHECK(!w.status(press, 3, false, 41322) && !w.status(press, 0, false, 41400));
+        CHECK(!w.status(press, 1, false, 130405) && !w.status(press, 1, false, 130450) &&
+              w.status(press, 0, false, 130546) == toggle && !w.status(press, 0, false, 130600));
+        CHECK(!w.status(press, 1, false, 133794) && w.status(press, 0, false, 133956) == toggle);
+        CHECK(!w.status(press, 1, false, 134100) && w.status(press, 0, false, 134180) == toggle);
+        // Held kLongPressMs, repeated or not, or its release never known: nothing.
+        CHECK(!w.status(press, 1, false, 140000) && !w.status(press, 1, false, 140900) &&
+              !w.status(press, 0, false, 140000 + T::kLongPressMs));
+        CHECK(!w.status(press, 1, false, 150000) && !w.status(press, 3, false, 150050) &&
+              !w.status(press, 0, false, 150100));
+        CHECK(!w.status(press, 1, false, 160000) && w.status(press, 0, false, 160000 + T::kLongPressMs - 1) == toggle);
+    }
+    {
+        // The same F20's turns that press the wheel too: the track changes, the music plays on.
+        T w;
+        CHECK(w.status(steps, 0x7E, false, 132099) == next && !w.status(press, 1, false, 132100) &&
+              !w.status(steps, 0x7E, false, 132100) && !w.status(press, 0, false, 132260));
+        CHECK(w.status(steps, 0x7E, false, 134903) == next && !w.status(press, 1, false, 134943) &&
+              !w.status(press, 0, false, 135004));
+        CHECK(!w.status(press, 1, false, 136000) && w.status(steps, 0x80, false, 136040) == previous &&
+              !w.status(press, 1, false, 136600) && !w.status(press, 0, false, 136700));
+        CHECK(!w.status(press, 1, false, 136040 + T::kStillMs + 700) &&
+              w.status(press, 0, false, 136040 + T::kStillMs + 800) == toggle);
+    }
+    {
+        // A press during a call, or that a call or a list comes into, is the cluster's; so is one just after a call.
+        T w;
+        CHECK(!w.status(press, 1, true, 1000) && !w.status(press, 0, true, 1100));
+        CHECK(!w.status(press, 1, false, 5000) && !w.status(press, 0, false, 5100));
+        CHECK(!w.status(press, 1, false, 30000) && !w.status(press, 0, true, 30100));
+        CHECK(!w.status(press, 1, false, 50000) && !w.status(evo::kWheelPhoneFkt, 1, false, 50050) &&
+              !w.status(press, 0, false, 50100));
+        CHECK(!w.status(press, 1, false, 70000) && w.status(press, 0, false, 70100) == toggle);
+    }
+    puts(
+        "PASS thumbwheel: one track per turn, iDrive's way round; a short press alone pauses or plays; left to the "
+        "cluster's lists and calls");
 }
 
 }  // namespace

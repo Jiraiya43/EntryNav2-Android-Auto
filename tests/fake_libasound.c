@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 /* PC-only stand-in for the HU's libasound.so.2: the calls platform/evo_mic.cpp makes, on a microphone the test
- * chooses with fake_mic_behave() and makes busy for a number of opens with fake_mic_busy() (tests/test_evo_mic.cpp),
+ * chooses with fake_mic_behave(), makes busy for a number of opens with fake_mic_busy() and as loud as
+ * fake_mic_loud() says (tests/test_evo_mic.cpp),
  * and those of platform/evo_audio_out.cpp, on outputs that
  * take every frame but play only once started, as ALSA after snd_pcm_set_params (a whole buffer, 200 ms, written or
  * snd_pcm_start), refuse to open as many times as fake_play_refuse() says, or report one underrun
@@ -55,6 +56,7 @@ static int g_closeDelayMs; /* an output's close takes that long */
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_behaviour = kSound;
 static int g_opens, g_openNow, g_lastMode = -1;
+static int g_micSize;                  /* the sound of a capture: samples of that size, one up, one down */
 static int g_busyOpens, g_busyAnswers; /* capture opens still to answer busy (-1: every one), and those answered so */
 
 static long long nowMs(void) {
@@ -107,6 +109,11 @@ int fake_mic_last_mode(void) {
 }
 /* The next `opens` capture opens answer EBUSY, as mic1 does while another client holds the capture (-1: every one,
  * 0: none); the count of those answers starts again from zero. */
+void fake_mic_loud(int size) {
+    pthread_mutex_lock(&g_mu);
+    g_micSize = size;
+    pthread_mutex_unlock(&g_mu);
+}
 void fake_mic_busy(int opens) {
     pthread_mutex_lock(&g_mu);
     g_busyOpens = opens;
@@ -383,7 +390,13 @@ long snd_pcm_readi(void* pcm, void* buffer, unsigned long size) {
     if (n > (long long)size) {
         n = (long long)size;
     }
-    memset(buffer, 0, (size_t)n * 2);
+    short* const samples = buffer;
+    pthread_mutex_lock(&g_mu);
+    const int size16 = g_micSize;
+    pthread_mutex_unlock(&g_mu);
+    for (long long i = 0; i < n; ++i) {
+        samples[i] = (short)(i % 2 ? -size16 : size16);
+    }
     p->consumed += n;
     return (long)n;
 }

@@ -1368,17 +1368,53 @@ void checkSpeech() {
     back = routesDue(r, 28500 + A::kGuidanceTailMs, {kFm, A::kGuidanceConnection});
     CHECK(back.size() == 1 && starts(back[0], "remove 31a "));
     CHECK(givenBack(r, back[0], A::kOpResultAck, 30500, {kFm}).empty() && r.idle());
+    // The Assistant asks back: the phone wants the microphone as its voice ends, and the capture is busy as long as
+    // 0x319 is there. Nothing while the voice still comes or plays; then the route goes back at once, not 1.5 s later.
+    r.microphone(true, 30600);
+    r.microphone(false, 30610);
+    r.guidanceStarted(30620);
+    asked = due(r, 30620);
+    CHECK(asked.size() == 1 && starts(asked[0], "build 319 "));
+    answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(asked[0]), 30630);
+    r.microphone(true, 30640);
+    r.microphoneBlocked(30650);
+    CHECK(routesDue(r, 30650, {kFm, A::kSpeechConnection}).empty() && r.guidanceHeld());  // still speaking
+    r.guidanceStopped(30700);
+    CHECK(routesDue(r, 30700, {kFm, A::kSpeechConnection}).empty() && r.guidanceHeld());  // a capture that opens
+    r.guidanceDraining(true);
+    r.microphoneBlocked(30750);
+    CHECK(routesDue(r, 30750, {kFm, A::kSpeechConnection}).empty() && r.guidanceHeld());  // its end still plays
+    r.guidanceDraining(false);
+    CHECK(r.dueInMs(30800) == 0);
+    back = routesDue(r, 30800, {kFm, A::kSpeechConnection});
+    CHECK(back.size() == 1 && starts(back[0], "remove 319 "));
+    CHECK(givenBack(r, back[0], A::kOpResultAck, 30850, {kFm}).empty() && r.idle());
+    r.microphone(false, 30900);
+    // Only the Assistant's route, and only for a microphone the phone wants: a prompt's 0x31A keeps its tail.
+    r.guidanceStarted(36000);
+    asked = due(r, 36000);
+    CHECK(asked.size() == 1 && starts(asked[0], "build 31a "));
+    answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(asked[0]), 36050);
+    r.guidanceStopped(36100);
+    r.microphoneBlocked(36150);
+    r.microphone(true, 36200);
+    r.microphoneBlocked(36250);
+    CHECK(routesDue(r, 36250, {kFm, A::kGuidanceConnection}).empty() && r.guidanceHeld());
+    r.microphone(false, 36300);
+    back = routesDue(r, 36100 + A::kGuidanceTailMs, {kFm, A::kGuidanceConnection});
+    CHECK(givenBack(r, back[0], A::kOpResultAck, 38000, {kFm}).empty() && r.idle());
     // A session that ends forgets its microphone: the next one's first prompt is a prompt.
-    r.microphone(true, 31000);
-    r.sessionEnded(31100);
-    session(r, 31200, {kFm});
-    r.guidanceStarted(31300);
-    asked = due(r, 31300);
+    r.microphone(true, 41000);
+    r.sessionEnded(41100);
+    session(r, 41200, {kFm});
+    r.guidanceStarted(41300);
+    asked = due(r, 41300);
     CHECK(asked.size() == 1 && starts(asked[0], "build 31a "));
     CHECK(r.check() == AudioRoutes::kUsable && !r.speechRefusal());
     puts(
         "PASS audio routes, the Assistant's voice: 0x319 while the microphone is open and for the answer within 5 s "
-        "after, given back 1.5 s after it; 0x31A for every other prompt, a held route keeps the next prompt");
+        "after, given back 1.5 s after it, at once when it keeps the microphone busy; 0x31A for every other prompt, a "
+        "held route keeps the next prompt");
 }
 
 // 0x319 never during a call, nor while someone else holds it; refused, unanswered or its output not opening: not asked

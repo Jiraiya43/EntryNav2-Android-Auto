@@ -13,17 +13,20 @@
 
 namespace evo {
 
+class MicLevel;
+
 class EvoMic {
 public:
     using DataCallback = void (*)(const uint8_t*, size_t, void*);
+    using BusyCallback = void (*)(void*);
     static const uint32_t kBusyForMs = 10000;
     // busyForMs: how long a busy capture is opened again before it is left until the phone's next request (kBusyForMs
     // in the service, shorter in the tests).
     explicit EvoMic(uint32_t busyForMs = kBusyForMs);
     ~EvoMic();
     // Starts the worker thread (idle until request(true)). False when libasound or one of its functions is missing,
-    // or when the thread cannot be created.
-    bool start(DataCallback cb, void* user);
+    // or when the thread cannot be created. busy (may be null): called at each open that finds the capture busy.
+    bool start(DataCallback cb, void* user, BusyCallback busy = nullptr);
     // Phone opened/closed the mic. Never blocks (called on the AA session thread).
     void request(bool open);
     // Returns within about a wait slice (100 ms), whatever the microphone does.
@@ -35,12 +38,13 @@ private:
     bool load();
     void listen();
     void* openCapture(uint32_t& busyMs);
-    bool captureUntilClosed(void* pcm, unsigned long& frames, unsigned& errors);
+    bool captureUntilClosed(void* pcm, unsigned long& frames, unsigned& errors, MicLevel& level);
     bool wanted();
     bool pauseWhileWanted(unsigned ms);
     void restUntilAskedAgain(unsigned seen);
     const uint32_t busyForMs_;
     DataCallback cb_;
+    BusyCallback busy_;
     void* user_;
     void* lib_;
     pthread_t thread_;

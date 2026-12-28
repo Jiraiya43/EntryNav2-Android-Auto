@@ -35,6 +35,7 @@ public:
     Loop(const UsbLoopSetup& setup, UsbHost& host)
         : setup_(setup),
           host_(host),
+          kernel_(setup.kernelLog()),
           bridge_(nullptr),
           bridgeStart_(0),
           quietSince_(0),
@@ -208,7 +209,9 @@ private:
             delete device;
             return false;
         }
-        bridge_ = new UsbBridge(device, endpoints, fds[0]);
+        kernel_.gather(phone.port);
+        const std::string said = kernel_.take(false);  // since the last connection ended
+        bridge_ = new UsbBridge(device, endpoints, fds[0], &kernel_, phone.port);
         if (!bridge_->start()) {
             delete bridge_;
             bridge_ = nullptr;
@@ -217,8 +220,9 @@ private:
         }
         bridgePort_ = phone.port;
         bridgeStart_ = monoMs();
-        ELOG("UsbLoop", "phone on %s (bus %u, address %u) in accessory mode: starting Android Auto", phone.port.c_str(),
-             phone.bus, phone.address);
+        ELOG("UsbLoop", "phone on %s (bus %u, address %u) in accessory mode: starting Android Auto%s%s",
+             phone.port.c_str(), phone.bus, phone.address,
+             said.empty() ? "" : "; the kernel meanwhile: ", said.c_str());
         host_.usbPhoneReady(fds[1]);
         return false;
     }
@@ -351,6 +355,7 @@ private:
 
     const UsbLoopSetup& setup_;
     UsbHost& host_;
+    KernelUsbLog kernel_;  // the bridge's while there is one
     UsbBridge* bridge_;
     std::string bridgePort_;
     uint32_t bridgeStart_;

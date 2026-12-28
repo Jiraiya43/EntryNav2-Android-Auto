@@ -375,6 +375,12 @@ void CarAudio::microphone(bool open) {
     pthread_mutex_unlock(&mu_);
 }
 
+void CarAudio::microphoneBlocked() {
+    pthread_mutex_lock(&mu_);
+    routes_.microphoneBlocked(monoMs());
+    pthread_mutex_unlock(&mu_);
+}
+
 void CarAudio::callChanged(bool inCall) {
     pthread_mutex_lock(&mu_);
     routes_.callChanged(inCall);

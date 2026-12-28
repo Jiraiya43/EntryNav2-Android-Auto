@@ -12,12 +12,12 @@
 // (evo_config.xml, auto_reconnect_timeout_hfp and _avp = 0x46): the driver who left the car a moment finds Android Auto
 // on the screen and no sound.
 //
-// So while the session runs, the stack is asked to connect what dropped (BtApplDeviceConnectReq, the request btmbt and
-// the car's CarPlay make): 15 s after the drop if the car or the phone have not done it (they usually do within 10 s),
-// then every 30 s for 5 minutes, every 2 minutes after that. Calls and audio in turn while both are missing; once one
-// is back, the other gets 15 s to follow by itself. The phone showing up on Bluetooth after 30 s without a sign of it
-// (a connection of anything else, its Android Auto link for instance) brings the next request forward to 3 s, 10 s
-// after the previous one at the soonest. A request that fails is no sign of the phone.
+// So while the session runs, the stack is asked to connect what dropped (the requests btmbt makes, alps_spp.hpp): 15 s
+// after the drop if the car or the phone have not done it (they usually do within 10 s), then every 30 s for 5 minutes,
+// every 2 minutes after that. Calls and audio in turn while both are missing; once one is back, the other gets 15 s to
+// follow by itself. The phone showing up on Bluetooth after 30 s without a sign of it (a connection of anything else,
+// its Android Auto link for instance) brings the next request forward to 3 s, 10 s after the previous one at the
+// soonest. A request that fails is no sign of the phone.
 //
 // Bluetooth turned off on the phone drops calls and audio together, within a few tenths of a second: both with reason 2
 // (the phone closed them), or one with 2 and the other on its own (3). Turned on again, the phone does not always

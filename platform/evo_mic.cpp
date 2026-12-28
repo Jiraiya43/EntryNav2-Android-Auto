@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "evo_log.hpp"
+#include "mic_level.hpp"
 
 namespace evo {
 
@@ -52,6 +53,7 @@ struct timespec monotonicDeadline(unsigned ms) {
 EvoMic::EvoMic(uint32_t busyForMs)
     : busyForMs_(busyForMs),
       cb_(nullptr),
+      busy_(nullptr),
       user_(nullptr),
       lib_(nullptr),
       started_(false),
@@ -109,7 +111,7 @@ bool EvoMic::load() {
     return true;
 }
 
-bool EvoMic::start(DataCallback cb, void* user) {
+bool EvoMic::start(DataCallback cb, void* user, BusyCallback busy) {
     if (started_) {
         return true;
     }
@@ -117,6 +119,7 @@ bool EvoMic::start(DataCallback cb, void* user) {
         return false;
     }
     cb_ = cb;
+    busy_ = busy;
     user_ = user;
     quit_ = false;
     want_ = false;
@@ -205,6 +208,9 @@ void* EvoMic::openCapture(uint32_t& busyMs) {
             close_(pcm);
         }
         const bool busy = err == -EBUSY || err == -EAGAIN;
+        if (busy && busy_) {
+            busy_(user_);
+        }
         if (busy && busyMs < busyForMs_ && pauseWhileWanted(kBusyRetryMs)) {
             continue;
         }
@@ -219,7 +225,7 @@ void* EvoMic::openCapture(uint32_t& busyMs) {
 
 // Reads until the phone closes the mic or stop() (true), or until the capture fails (false): an error the stream
 // cannot recover from, or no frame for kSilenceMs.
-bool EvoMic::captureUntilClosed(void* pcm, unsigned long& frames, unsigned& errors) {
+bool EvoMic::captureUntilClosed(void* pcm, unsigned long& frames, unsigned& errors, MicLevel& level) {
     int16_t buf[kFrames];
     uint32_t lastFrameMs = monoMs();
     while (wanted()) {
@@ -229,6 +235,7 @@ bool EvoMic::captureUntilClosed(void* pcm, unsigned long& frames, unsigned& erro
             const unsigned long got = static_cast<unsigned long>(n) > kFrames ? kFrames : static_cast<unsigned long>(n);
             frames += got;
             lastFrameMs = monoMs();
+            level.add(buf, got);
             if (cb_) {
                 cb_(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(got) * 2, user_);
             }
@@ -276,9 +283,15 @@ void EvoMic::listen() {
         ELOG("Mic", "open for the phone (%s%s)", kPcm, busy);
         unsigned long frames = 0;
         unsigned errors = 0;
-        const bool closed = captureUntilClosed(pcm, frames, errors);
+        MicLevel level;
+        const bool closed = captureUntilClosed(pcm, frames, errors, level);
         close_(pcm);
-        ELOG("Mic", "closed (%lu ms captured, %u error(s))", frames / 16, errors);
+        char loud[96] = "";
+        if (level.heard()) {
+            snprintf(loud, sizeof(loud), "; loudest tenth %d dB, quietest tenth %d dB, peak %d dB",
+                     level.loudestTenthDb(), level.quietestTenthDb(), level.peakDb());
+        }
+        ELOG("Mic", "closed (%lu ms captured, %u error(s)%s)", frames / 16, errors, loud);
         if (closed) {
             return;
         }

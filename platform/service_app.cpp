@@ -608,6 +608,11 @@ void ServiceApp::micData(const uint8_t* pcm, size_t len, void* user) {
     static_cast<ServiceApp*>(user)->session.postMicData(pcm, len);
 }
 
+// The car's capture is busy while the phone wants it (microphone thread).
+void ServiceApp::micBusy(void* user) {
+    static_cast<ServiceApp*>(user)->carAudio.microphoneBlocked();
+}
+
 // AA navigation status (ch 10): next maneuver for the cluster/HUD. Session thread: non-blocking.
 void ServiceApp::navStatus(uint16_t msgId, const uint8_t* body, size_t len, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);

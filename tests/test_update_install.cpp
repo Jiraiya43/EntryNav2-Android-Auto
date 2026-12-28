@@ -599,6 +599,19 @@ void leftJournal(EVP_PKEY* key) {
     printf("PASS left journal\n");
 }
 
+// The figures of a real unit (discussion #486): 4932636 KB, 4871600 used, 0 available, the rest kept for root.
+void roomForRoot() {
+    struct statvfs fs;
+    memset(&fs, 0, sizeof(fs));
+    fs.f_bsize = fs.f_frsize = 4096;
+    fs.f_blocks = 4932636 / 4;
+    fs.f_bfree = (4932636 - 4871600) / 4;
+    fs.f_bavail = 0;
+    CHECK(evo::bytesForRoot(fs) == 61036LL * 1024);
+    fs.f_bfree = 3UL << 20;  // past 32 bits, on the car too
+    CHECK(evo::bytesForRoot(fs) == 12LL << 30);
+}
+
 }  // namespace
 
 int main() {
@@ -612,6 +625,7 @@ int main() {
     refusals(key);
     journal(key, stranger);
     carDecisions();
+    roomForRoot();
     exactArchive(key);
     notForThisCar(key);
     leftJournal(key);

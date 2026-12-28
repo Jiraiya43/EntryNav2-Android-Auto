@@ -10,7 +10,9 @@
 #include <stdint.h>
 
 #include <atomic>
+#include <string>
 
+#include "kernel_usb_log.hpp"
 #include "usb_accessory.hpp"
 #include "usb_device.hpp"
 
@@ -20,8 +22,10 @@ class UsbBridge {
 public:
     // Takes both: the phone, its interface 0 claimed, and the bridge's end of the socket pair. When the bridge ends
     // (the phone is unplugged or stops answering, or the session closed its end) the interface is released and both
-    // are closed, which the session sees as the phone leaving.
-    UsbBridge(UsbDevice* device, const AccessoryEndpoints& endpoints, int socketFd);
+    // are closed, which the session sees as the phone leaving. kernel: what the kernel says of that port, read by the
+    // bridge alone until it is finished; none when null.
+    UsbBridge(UsbDevice* device, const AccessoryEndpoints& endpoints, int socketFd, KernelUsbLog* kernel = nullptr,
+              const std::string& port = std::string());
     ~UsbBridge();  // ends the bridge and joins its thread
 
     bool start();
@@ -36,10 +40,13 @@ private:
     static void* threadMain(void* self);
     void run();
     const char* carry();  // why it ended
+    std::string kernelSaid();
 
     UsbDevice* device_;
     AccessoryEndpoints endpoints_;
     int socket_;
+    KernelUsbLog* kernel_;
+    const std::string port_;
     int wake_[2];  // written by the destructor: the thread leaves poll()
     pthread_t thread_;
     bool started_;

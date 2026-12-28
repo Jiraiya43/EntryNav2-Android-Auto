@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The USB bridge between a fake phone and a socket: frames both ways, the empty packet, and each way it ends.
+// The USB bridge between a fake phone and a socket: frames both ways, the empty packet, and each way it ends, with
+// what the kernel said of the port (platform/kernel_usb_log.hpp).
 #include <sys/socket.h>
 
 #include "aa_frame.hpp"
@@ -32,11 +33,11 @@ struct Link {
     fake::Phone phone;
     int session;  // the session's end of the socket pair
     evo::UsbBridge* bridge;
-    Link() {
+    explicit Link(evo::KernelUsbLog* kernel = nullptr) {
         int fds[2];
         CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
         session = fds[1];
-        bridge = new evo::UsbBridge(new fake::Device(phone), endpoints(), fds[0]);
+        bridge = new evo::UsbBridge(new fake::Device(phone), endpoints(), fds[0], kernel, "3-1");
         CHECK(bridge->start());
     }
     ~Link() {
@@ -182,6 +183,104 @@ void stopped() {
     close(fds[1]);
 }
 
+const char kGone[] = "usb 3-1: USB disconnect, device number 82";
+const char kEmi[] = "hub 3-0:1.0: port 1 disabled by hub (EMI?), re-enabling...";
+
+// Which messages are kept: the phone's port, its bus's hubs, the controller; never what a device says of itself.
+void kernelMessages() {
+    fake::Kernel kernel;
+    evo::KernelUsbLog log(kernel.reader);
+    log.gather("3-1");
+    CHECK(log.take(true).empty() && !log.left());
+    kernel.says("wlcore: down");
+    kernel.says("usb 3-10: USB disconnect, device number 9");
+    kernel.says("usb 1-1: device descriptor read/64, error -71");
+    kernel.says("hub 1-0:1.0: port 1 disabled by hub (EMI?), re-enabling...");
+    kernel.says("usb 3-1: new high-speed USB device number 83 using xhci_hcd");
+    kernel.says("usb 3-1: New USB device found, idVendor=18d1, idProduct=2d00");
+    kernel.says("usb 3-1: New USB device strings: Mfr=1, Product=2, SerialNumber=3");
+    kernel.says("usb 3-1: Product: a phone");
+    kernel.says("usb 3-1: Manufacturer: somebody");
+    kernel.says("usb 3-1: SerialNumber: 0123456789");
+    CHECK(send(kernel.writer, "no record", 9, 0) == 9);
+    log.gather("3-1");
+    CHECK(log.take(true).empty() && !log.left());
+    // The device behind a hub of the port leaves: a message, not the phone's departure.
+    kernel.says("usb 3-1.2: USB disconnect, device number 12");
+    log.gather("3-1");
+    CHECK(!log.left() && log.take(true) == "\"usb 3-1.2: USB disconnect, device number 12\"");
+    // The last three, each once, in their order; forgotten once taken.
+    kernel.says("xhci_hcd xhci-hcd: a first message, one too many");
+    kernel.says(kEmi);
+    kernel.says("usb 3-1: device descriptor read/64, error -71");
+    kernel.says(kEmi);
+    kernel.says(kEmi);
+    kernel.says(kGone);
+    log.gather("3-1");
+    CHECK(log.left());
+    CHECK(log.take(true) ==
+          "\"usb 3-1: device descriptor read/64, error -71\", \"" + std::string(kEmi) + "\", \"" + kGone + "\"");
+    CHECK(!log.left() && log.take(true).empty());
+    // As a connection begins: the phone left the bus once to come back as an accessory, no news.
+    kernel.says(kGone);
+    kernel.says("usb 3-1: device not accepting address 83, error -71");
+    log.gather("3-1");
+    CHECK(log.take(false) == "\"usb 3-1: device not accepting address 83, error -71\"");
+    kernel.says("usb 3-1: " + std::string(400, 'x'));
+    log.gather("3-1");
+    CHECK(log.take(true).size() == evo::KernelUsbLog::kLongest + 2);
+    // Without the kernel's log.
+    evo::KernelUsbLog none(-1);
+    none.gather("3-1");
+    CHECK(none.take(true).empty() && !none.left());
+}
+
+// The line that says how the connection ended has the kernel's word on it, even one that comes a moment later.
+void kernelInTheEndLine() {
+    fake::Kernel kernel;
+    evo::KernelUsbLog log(kernel.reader);
+    {
+        fake::LogCapture lines;
+        Link link(&log);
+        link.phone.say(Bytes(10, 1));
+        CHECK(link.sessionReads(10).size() == 10);
+        kernel.says(kEmi);
+        {
+            fake::Lock lock(link.phone.mu);
+            link.phone.readErrno = EPROTO;
+            link.phone.notify();
+        }
+        CHECK(link.sessionSeesEnd() && !link.bridge->finished());  // the session does not wait for the kernel
+        usleep(100000);
+        kernel.says(kGone);
+        CHECK(link.finished());
+        CHECK(
+            lines.stop().find("ended: read failed (Protocol error); 10 bytes from the phone, 0 to it; the kernel: \"" +
+                              std::string(kEmi) + "\", \"" + kGone + "\"\n") != std::string::npos);
+    }
+    {
+        // Nothing said: not waited for beyond half a second.
+        fake::LogCapture lines;
+        Link link(&log);
+        link.phone.say(Bytes(10, 1));
+        CHECK(link.sessionReads(10).size() == 10);
+        const uint32_t begin = fake::nowMs();
+        link.phone.set(&fake::Phone::unplugged, true);
+        CHECK(link.finished() && fake::nowMs() - begin < 1500);
+        CHECK(lines.stop().find("ended: phone unplugged; 10 bytes from the phone, 0 to it\n") != std::string::npos);
+    }
+    {
+        // The session ended it: the kernel is not asked.
+        kernel.says(kEmi);
+        fake::LogCapture lines;
+        Link link(&log);
+        close(link.session);
+        link.session = -1;
+        CHECK(link.finished());
+        CHECK(lines.stop().find("ended: session closed; 0 bytes from the phone, 0 to it\n") != std::string::npos);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -194,6 +293,8 @@ int main() {
     slowSession();
     phoneUnplugged();
     readFails();
+    kernelMessages();
+    kernelInTheEndLine();
     sessionCloses();
     stopped();
     phoneTakesNothing();
@@ -201,6 +302,6 @@ int main() {
     dup2(console, 1);
     puts(
         "PASS USB bridge: one frame per transfer, empty packet, both ways under load, unplug, a USB error, session "
-        "end, stop");
+        "end, stop; the kernel's messages about the port, no name or serial number, in the end's line");
     return 0;
 }

@@ -14,6 +14,7 @@
 
 #include <atomic>
 
+#include "free_ports.hpp"
 #include "tcp_server.hpp"
 
 #define CHECK(x)                                                \
@@ -75,7 +76,8 @@ int option(int fd, int level, int name) {
 }  // namespace
 
 int main() {
-    const uint16_t port = static_cast<uint16_t>(40000 + getpid() % 20000);
+    const uint16_t port = tests::freePorts(5);
+    CHECK(port != 0);
     {
         aa::TcpServer server(port);
         server.setHotspotAddress("127.0.0.1");

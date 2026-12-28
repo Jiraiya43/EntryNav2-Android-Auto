@@ -30,6 +30,8 @@
 #ifndef ENTRY_AAD_PLATFORM_UPDATE_INSTALL_HPP
 #define ENTRY_AAD_PLATFORM_UPDATE_INSTALL_HPP
 
+#include <sys/statvfs.h>
+
 #include <string>
 #include <vector>
 
@@ -56,6 +58,12 @@ enum class UpdateResult : int {
     kIncomplete = 21,    // part of the update is in place: run it again from the stick
 };
 const char* updateResultText(UpdateResult result);
+
+// The room this program, root on the car, has on a partition: Linux keeps a part of it for root, which "available"
+// (f_bavail, df's column) leaves out. A unit whose system partition came nearly full shows 0 there with 60 MB free.
+inline long long bytesForRoot(const struct statvfs& fs) {
+    return static_cast<long long>(fs.f_bfree) * static_cast<long long>(fs.f_frsize);
+}
 
 // What the engine needs from the car, so that the tests can stand in for it.
 class UpdateHost {

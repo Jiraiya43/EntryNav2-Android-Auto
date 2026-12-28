@@ -24,6 +24,7 @@ const size_t kReadSize = 16384;
 const uint32_t kWriteLimitMs = 5000;
 const int kPollMs = 500;
 const uint32_t kCancelMs = 300;
+const uint32_t kKernelMs = 500;
 const char kSessionClosed[] = "session closed";
 const char kStopped[] = "stopped";
 
@@ -40,10 +41,13 @@ size_t wholeFrame(const std::vector<uint8_t>& bytes) {
 
 }  // namespace
 
-UsbBridge::UsbBridge(UsbDevice* device, const AccessoryEndpoints& endpoints, int socketFd)
+UsbBridge::UsbBridge(UsbDevice* device, const AccessoryEndpoints& endpoints, int socketFd, KernelUsbLog* kernel,
+                     const std::string& port)
     : device_(device),
       endpoints_(endpoints),
       socket_(socketFd),
+      kernel_(kernel),
+      port_(port),
       thread_(0),
       started_(false),
       error_(0),
@@ -93,9 +97,6 @@ void UsbBridge::run() {
     ELOG("UsbBridge", "phone on USB: in 0x%02x, out 0x%02x, packets of %u", endpoints_.in, endpoints_.out,
          endpoints_.outPacket);
     const char* why = carry();
-    ELOG("UsbBridge", "ended: %s%s%s%s; %llu bytes from the phone, %llu to it", why, error_ ? " (" : "",
-         error_ ? strerror(error_) : "", error_ ? ")" : "", static_cast<unsigned long long>(fromPhone_.load()),
-         static_cast<unsigned long long>(toPhone_.load()));
     if (device_) {
         device_->releaseInterface(0);
         delete device_;
@@ -104,7 +105,27 @@ void UsbBridge::run() {
     shutdown(socket_, SHUT_RDWR);
     close(socket_);
     socket_ = -1;
+    // Once the session knows: the kernel's word on a failed transfer can come a moment after it.
+    ELOG("UsbBridge", "ended: %s%s%s%s; %llu bytes from the phone, %llu to it%s", why, error_ ? " (" : "",
+         error_ ? strerror(error_) : "", error_ ? ")" : "", static_cast<unsigned long long>(fromPhone_.load()),
+         static_cast<unsigned long long>(toPhone_.load()), kernelSaid().c_str());
     finished_ = true;
+}
+
+// What the kernel said of the port while the phone was there, waited for until it says that the phone left the bus, for
+// kKernelMs at most: after a transfer that failed, the port's own event comes later. Nothing when the session ended it.
+std::string UsbBridge::kernelSaid() {
+    if (!kernel_ || !phoneLeft_) {
+        return std::string();
+    }
+    const uint32_t begin = monoMs();
+    kernel_->gather(port_);
+    while (!kernel_->left() && !stop_ && monoMs() - begin < kKernelMs) {
+        usleep(20000);
+        kernel_->gather(port_);
+    }
+    const std::string said = kernel_->take(true);
+    return said.empty() ? said : "; the kernel: " + said;
 }
 
 const char* UsbBridge::carry() {

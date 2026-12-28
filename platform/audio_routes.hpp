@@ -57,7 +57,8 @@
 //   speech). A prompt that starts while the phone's microphone is open, or within kVoiceAnswerMs after it closed (the
 //   answer), is taken for it and asks 0x319 instead, given back the same way: CarPlay's route for Siri, speech class.
 //   Never during a call (iDrive's call status), nor while someone else holds 0x319: that voice takes 0x31A, as before.
-//   A route held or being asked keeps the prompt that follows within its tail, whichever it is. 0x319 refused, never
+//   A route held or being asked keeps the prompt that follows within its tail, whichever it is. The tail of 0x319 ends
+//   early when the microphone cannot open because of it (microphoneBlocked). 0x319 refused, never
 //   answered, or its output (pcm.tts) never opening: 0x319 is not asked again for the service's life, the voice of the
 //   moment goes on with 0x31A; sound through Android Auto is not refused for it. A 0x319 held when a call begins is
 //   given back after its prompt, as any.
@@ -365,6 +366,16 @@ public:
             micOpen_ = false;
             answering_ = true;
             answerUntil_ = nowMs + kVoiceAnswerMs;
+        }
+    }
+
+    // The phone wants the microphone and the car's capture is busy, told again as long as it is: the car keeps it so
+    // while 0x319 is in its table (seen on a G20, #415 and #496). The tail of the Assistant's voice ends at once, or
+    // the first words of the driver's answer are lost. A capture that opens leaves the tail alone: a conversation with
+    // the microphone open keeps its route from one sentence to the next.
+    void microphoneBlocked(uint32_t nowMs) {
+        if (micOpen_ && releasing_ && promptSpeech_ && !reached(releaseAt_, nowMs)) {
+            releaseAt_ = nowMs;
         }
     }
 

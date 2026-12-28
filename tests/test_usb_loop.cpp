@@ -13,6 +13,13 @@
 namespace {
 
 std::vector<fake::Phone*> g_phones;
+int g_kernelLog = -1;  // the next loop's, which takes it
+int kernelLog() {
+    const int fd = g_kernelLog;
+    g_kernelLog = -1;
+    return fd;
+}
+
 std::atomic<unsigned> g_refused(0);  // opens of a device that is no phone of the test
 
 evo::UsbDevice* openFake(unsigned bus, unsigned address) {
@@ -57,6 +64,7 @@ struct Run {
         setup.sysfs = bus.root.c_str();
         setup.port = port;
         setup.open = openFake;
+        setup.kernelLog = kernelLog;
         setup.heldRestMs = heldRestMs;
         setup.turnMs = turnMs;
         setup.afterResetMs = 100;
@@ -336,6 +344,25 @@ void busyService() {
     delete run;
 }
 
+// The kernel's errors while the phone comes back are in the line that starts Android Auto, its ordinary words are not.
+void kernelInTheStartLine() {
+    fake::Bus bus;
+    fake::Phone phone;
+    fake::Kernel kernel;
+    g_kernelLog = kernel.reader;
+    kernel.says("usb 1-2: USB disconnect, device number 7");
+    kernel.says("usb 1-2: device descriptor read/64, error -71");
+    kernel.says("usb 1-2: new high-speed USB device number 8 using xhci_hcd");
+    g_phones.assign(1, &phone);
+    phone.plug(bus, "1-2");
+    fake::LogCapture lines;
+    Run run(bus);
+    CHECK(run.handed(1));
+    run.end();
+    CHECK(lines.stop().find(") in accessory mode: starting Android Auto; the kernel meanwhile: "
+                            "\"usb 1-2: device descriptor read/64, error -71\"\n") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -358,10 +385,12 @@ int main() {
     quickReplugAfterResetLimit();
     resetLimitIsPerPort();
     busyService();
+    kernelInTheStartLine();
     fflush(stdout);
     dup2(console, 1);
     puts(
         "PASS USB loop: switch and hand-over, stale accessory reset, other devices untouched, one port, held "
-        "interface and its rests, a phone that never switches left alone, busy service");
+        "interface and its rests, a phone that never switches left alone, busy service, the kernel's errors "
+        "in the start's line");
     return 0;
 }

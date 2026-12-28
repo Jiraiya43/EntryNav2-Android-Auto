@@ -35,7 +35,7 @@ its own `INSTALLATION.md`: for an older version, follow the one in its archive (
 From the PC, in the archive's folder:
 
 ```sh
-scp entrynav2-android-auto-1.2.0-rc.8-armhf.tar root@169.254.1.0:/tmp/
+scp entrynav2-android-auto-1.2.0-rc.10-armhf.tar root@169.254.1.0:/tmp/
 ssh root@169.254.1.0
 ```
 
@@ -47,7 +47,7 @@ flash memory yet.
 Nothing is changed during this step.
 
 ```sh
-V=1.2.0-rc.8
+V=1.2.0-rc.10
 cd /tmp && rm -rf entrynav2-android-auto-$V && tar -xf entrynav2-android-auto-$V-armhf.tar && cd entrynav2-android-auto-$V
 md5sum -c MD5SUMS
 head -n 1 /etc/version
@@ -56,7 +56,8 @@ df -k /
 
 The `V=` line holds for the whole SSH session, step 3 included: after reconnecting, type it again.
 
-Every file must answer `OK`, and at least 16 MB must be free (`Available` column, in KB). Then the head unit's loader
+Every file must answer `OK`, and at least 16 MB must be free: `1K-blocks` minus `Used`, in KB. `Available` may be lower,
+even 0: it leaves out what Linux keeps for root, and the installation runs as root. Then the head unit's loader
 checks that every library and every function used exists, without running anything, and `aa-supervisor --compat`
 rehearses the start of Android Auto:
 
@@ -108,18 +109,26 @@ The car told to the phone comes from the car itself: the series coded in iDrive 
 "F56", "iDrive" if the coding does not say), the fuel of its engine type (petrol if the car says none), the driver's
 side coded in the car (Android Auto lays out its screen for that side) and the brand, BMW or MINI. Nothing to set.
 
-Then restart the head unit:
+Then, with the car stopped, restart the head unit:
 
 ```sh
 rm -rf /tmp/entrynav2-android-auto-$V /tmp/entrynav2-android-auto-$V-armhf.tar
-reboot
+sync
+LD_LIBRARY_PATH=/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib /opt/aa/aa-supervisor --reboot || reboot
 ```
+
+This is the restart an update from a USB stick uses. The unit goes down about a second later, and the SSH session
+stops answering: close it. A plain `reboot` waits for BMW's services, with a black screen for up to about 3 minutes; it
+still follows by itself when the unit does not take the request, after 2 minutes at most.
 
 ## 4. First start
 
 On iDrive: *Media*, then *Android Auto*, then *Start Android Auto*. The first time, pair the phone with the car over
 Bluetooth if it is not paired yet, and accept the car on the phone: Android Auto then joins the car's Wi-Fi by
-itself. The menu's *Start automatically* box starts Android Auto with iDrive.
+itself.
+
+Opening the menu never starts Android Auto by itself: press *Start Android Auto*, its first row. To have it start
+with the car instead, tick *Start automatically* in the same menu.
 
 Android Auto can also use a USB cable: tick *USB cable instead of wireless* in the same menu, see [USB](USB.md) (in
 French).
@@ -235,6 +244,9 @@ rm -rf /var/local/data/AA
 reboot
 ```
 
+`reboot` here, not the command of step 3: that one uses `aa-supervisor`, just removed. The screen may stay black for
+about 3 minutes.
+
 If `/opt/hmi/data/ro/Plugins` did not exist before the installation and is empty, `rmdir /opt/hmi/data/ro/Plugins`
 removes it too (before `sync`). Keeping `/var/local/data/AA` keeps the settings for a later installation, and the
 identity the phone knows the car by (`vehicle-id`): removed, the phone meets the car as a new car after a reinstallation.
@@ -243,12 +255,13 @@ identity the phone knows the car by (`vehicle-id`): removed, the phone meets the
 
 | Symptom | What to do |
 |---|---|
-| No Android Auto row in *Media* | Check step 3 (`md5sum -c`), then restart the head unit: iDrive reads its apps only at start. |
+| No Android Auto row in *Media* | Check step 3 (`md5sum -c`), then restart the head unit (last command of step 3): iDrive reads its apps only at start. |
 | Still no row after a real restart (`uptime` says a few minutes) | iDrive starts added apps only when BMW's own app system is switched on in the head unit's coding (`A4A`, `A4A_REMOTE_APPS`, `REMOTE_HMI`); a car sold without BMW Apps may have it off. To check, over SSH, nothing changed: `cat /proc/$(pidof HmiMain3D)/task/*/comm \| grep -i remot`. `tHMI_Remoting` listed: it is on, look elsewhere. Nothing: it is off, and no added app can load; one owner switched the three on with E-Sys and the row appeared ([#392](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/392)). |
 | Android Auto closes as soon as the car leaves P, its row greyed out, and comes back in P | iDrive's own driving lock for apps, a protection against distraction that BMW switches on for some cars or countries. The app cannot be exempted from it ([#387](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/387)). |
-| iDrive restarts several times right after loading it | The app no longer starts at the third try within 15 minutes and iDrive comes back without it; it starts again by itself at an iDrive start 15 minutes later. To enable it at once after a fix: `rm -f /var/local/data/AA/app.disable /var/local/data/AA/app-guard`, then restart. |
+| iDrive restarts several times right after loading it | The app no longer starts at the third try within 15 minutes and iDrive comes back without it; it starts again by itself at an iDrive start 15 minutes later. To enable it at once after a fix: `rm -f /var/local/data/AA/app.disable /var/local/data/AA/app-guard`, then restart the head unit (last command of step 3). |
 | Wireless: the phone, paired with the car, never starts Android Auto | Pair the phone again while Android Auto is running (*Start Android Auto* first). A phone paired while the service was not running keeps a list of the car's services without Android Auto ([#72](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/72)). |
+| Wireless: the phone is connected to the car, but Android Auto never comes | Check that the phone's Bluetooth audio is on: audio ticked for the phone in iDrive's Bluetooth settings, and media audio in the phone's own settings for the car. On the older iDrive 6 (NBT Evo), two owners [found](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/issues/480) that the car refuses Android Auto's Bluetooth link while it is off. Not tried on an EntryNav2 yet. |
 | Wireless: Android Auto drops now and then, and `service.log` shows `[WirelessLoop] Bluetooth link back while Android Auto runs` about every 12 s | In iDrive's Bluetooth settings for the phone, untick *Apps* and leave the rest ticked. The car then stops opening its BMW Apps link to the phone: each time that link closed, the car also closed Android Auto's Bluetooth link, and after a few rounds some phones end the session ([discussion #30](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/30)). |
 | Android Auto does not start | Tick *Keep logs* in the menu ([maintenance](MAINTENANCE.md)), reproduce, press *Copy logs to USB stick*, then open an [issue](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/new/choose) with the logs. |
 | The system stayed writable | `mount -o remount,ro /`, or restart the head unit. |
-| iDrive's screen no longer responds | Hold iDrive's on/off button for about 30 seconds to restart the head unit. On some MINIs the button does not restart it ([#431](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/431)): over SSH, `reboot`. |
+| iDrive's screen no longer responds | Hold iDrive's on/off button for about 30 seconds to restart the head unit. On some MINIs the button does not restart it ([#431](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/431)): over SSH, the last command of step 3. |

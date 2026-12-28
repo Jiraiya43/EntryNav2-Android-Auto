@@ -141,6 +141,9 @@ public:
     void microphone(bool open);
 
     // ---- any thread ----
+    // The car's capture is busy while the phone wants the microphone (EvoMic, at each try): the Assistant's route is
+    // not kept after its voice.
+    void microphoneBlocked();
     // iDrive's call status (ServiceApp's "call" command): no speech route during a call.
     void callChanged(bool inCall);
     // The driver did something iDrive takes: a key, the controller or a touch left to iDrive (EvoKnob, EvoTouch). A

@@ -263,6 +263,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	./tests/test-guard-file
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_phone_audio_recall.cpp -o tests/test-phone-audio-recall
 	./tests/test-phone-audio-recall
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_phone_audio_start.cpp -o tests/test-phone-audio-start
+	./tests/test-phone-audio-start
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_log_profile.cpp -o tests/test-log-profile
 	./tests/test-log-profile
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_kept_log.cpp -o tests/test-kept-log
@@ -376,6 +378,8 @@ test-unit-sanitizers:
 	./tests/test-guard-file
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_phone_audio_recall.cpp -o tests/test-phone-audio-recall
 	./tests/test-phone-audio-recall
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_phone_audio_start.cpp -o tests/test-phone-audio-start
+	./tests/test-phone-audio-start
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_log_profile.cpp -o tests/test-log-profile
 	./tests/test-log-profile
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_kept_log.cpp -o tests/test-kept-log

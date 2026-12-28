@@ -7,6 +7,7 @@
 
 #include <string>
 
+#include "kernel_usb_log.hpp"
 #include "usb_device.hpp"
 
 namespace evo {
@@ -28,6 +29,7 @@ struct UsbLoopSetup {
     std::string port;                                    // empty: every port; else the only one looked at
     const char* sysfs;                                   // where the kernel lists the devices
     UsbDevice* (*open)(unsigned bus, unsigned address);  // openUsbDevice; the tests have their own
+    int (*kernelLog)();                                  // openKernelLog, likewise; -1: none
     unsigned turnMs;                                     // between two looks at the bus
     unsigned afterResetMs;                               // a reset phone leaves the bus and comes back: not looked at
     unsigned returnMs;    // how long a phone asked to switch is watched closely for its return as an accessory
@@ -35,6 +37,7 @@ struct UsbLoopSetup {
     UsbLoopSetup()
         : sysfs("/sys/bus/usb/devices"),
           open(openUsbDevice),
+          kernelLog(openKernelLog),
           turnMs(500),
           afterResetMs(2000),
           returnMs(5000),

@@ -121,7 +121,7 @@ public:
         if (statvfs("/", &fs) != 0) {
             return -1;
         }
-        return static_cast<long long>(fs.f_bavail) * static_cast<long long>(fs.f_frsize);
+        return bytesForRoot(fs);
     }
     // The unit restarts a few seconds later, from a child of its own: the iDrive app reads this program's result
     // meanwhile. The child keeps this program's locks until the restart. It asks the M4 for its restart, and falls

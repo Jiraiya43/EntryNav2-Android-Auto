@@ -1375,15 +1375,29 @@ int main(int argc, char** argv) {
             usleep((evo::Thumbwheel::kStillMs + 350) * 1000);
             status(0xC30, 0x80);
             CHECK(tr.n == 6 && tr.e[4].keycode == aa::AAK_MEDIA_PREVIOUS);
-            status(0xC31, 1);  // pressing it stays iDrive's
+            status(0xC31, 1);  // pressed by the turn itself: the music plays on
             status(0xC31, 0);
             CHECK(tr.n == 6);
             usleep((evo::Thumbwheel::kStillMs + 50) * 1000);
+            status(0xC31, 1);  // alone: pause or play, at the release
+            CHECK(tr.n == 6);
+            status(0xC31, 0);
+            CHECK(tr.n == 8 && tr.e[6].keycode == aa::AAK_MEDIA_PLAY_PAUSE && tr.e[6].down == 1 &&
+                  tr.e[7].keycode == aa::AAK_MEDIA_PLAY_PAUSE && tr.e[7].down == 0);
+            g_musicPlays = false;  // Bluetooth audio: iDrive's
+            status(0xC31, 1);
+            status(0xC31, 0);
+            CHECK(tr.n == 8);
+            g_musicPlays = true;
             kt.setPhoneToIdrive(true);  // a call: accept or refuse on the cluster
             status(0xC30, 0x7E);
-            CHECK(tr.n == 6);
+            status(0xC31, 1);
+            status(0xC31, 0);
+            CHECK(tr.n == 8);
             kt.setTrackKeys(nullptr, nullptr);
-            puts("PASS thumbwheel: one track per turn while the car plays the phone's music, iDrive's during a call");
+            puts(
+                "PASS thumbwheel: one track per turn and a press to pause or play while the car plays the phone's "
+                "music, iDrive's during a call");
         }
         // iDrive's own skip decision ("skip next|prev" from the app's hook): on the rocker's terms, and
         // through the gate both share: the same press never sent twice, the rocker silent once iDrive's has sent one.
