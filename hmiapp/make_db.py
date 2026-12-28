@@ -207,7 +207,7 @@ LANG_TEXTS = {  # printable ASCII and accented Latin letters (allowed())
         19: "Telefonun GPS'ini kullan",
         28: "Android Auto sesi (deneysel)",
         29: "Daha büyük metin ve simgeler",
-        31: "Navigasyonsuz oklar (deneysel)",
+        31: "Navigasyon okları (deneysel)",
         40: "Günlükleri USB belleğe kopyala",
         41: "Günlükler kopyalanıyor...",
         42: "Günlükler USB belleğe kopyalandı",
