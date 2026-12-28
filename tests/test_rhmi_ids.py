@@ -39,9 +39,14 @@ def main():
     root = ET.parse(XML).getroot()
     kinds = ids_by_kind(root)
     errors = []
-    texts = runpy.run_path(str(ROOT / "hmiapp/make_db.py"))["TEXTS"]
+    db = runpy.run_path(str(ROOT / "hmiapp/make_db.py"))
+    texts = db["TEXTS"]
+    for lang, labels in (("en", texts), ("tr", db["LANG_TEXTS"]["tr"])):
+        label = labels.get(32)
+        if not label or len(label) > 36:
+            errors.append(f"{lang}: missing or long telematics GPS label (text 32)")
     for action, model, label in (
-        (104, 105, "Car GPS via telematics (experimental)"),
+        (104, 105, "Car GPS via telematics (exp.)"),
         (19, 49, "Larger text and icons"),
     ):
         boxes = [b for b in root.iter("checkbox") if b.get("action") == str(action)]

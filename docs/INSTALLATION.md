@@ -134,7 +134,7 @@ If the position moves by itself in Android Auto while the car is stopped, tick *
 keeps its own GPS instead of the car's. It is also the right choice for a car without BMW's factory navigation, which may
 have no GPS antenna.
 
-If your car receives GPS through telematics, *Car GPS via telematics (experimental)* can use that signal when
+If your car receives GPS through telematics, *Car GPS via telematics (exp.)* can use that signal when
 the usual car GPS data is missing or out of date. The option is off by default. *Use the phone's GPS* takes priority.
 Before enabling it, read about the [restart and loss of settings](GNSS-TESTS.md#restart-and-loss-of-settings)
 during early tests.

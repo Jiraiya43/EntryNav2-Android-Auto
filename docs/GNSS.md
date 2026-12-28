@@ -2,7 +2,7 @@
 
 The LOCATION sensor first uses the existing internal or external GNSS shared-memory reader. When it has no fresh
 fix, it can read the existing SatellitePositioning SOME/IP stream on `vbr0.73` when *Car GPS via telematics
-(experimental)* is enabled. This switch is off by default. This supports a receiver whose fixes
+(exp.)* is enabled. This switch is off by default. This supports a receiver whose fixes
 reach the head unit through telematics while BMW navigation and the shared-memory producer are inactive.
 
 See [GNSS tests on the car](GNSS-TESTS.md) for results on one EntryEvo and details of an unexpected restart
