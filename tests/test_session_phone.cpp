@@ -1951,13 +1951,15 @@ std::string phoneSound() {
     if (description[0].empty() || description[1] != description[0]) {
         return "the car's no changed the description of a session without the box";
     }
-    // The wheel's track rocker reaches the phone as next and previous track (EvoKnob, with the box): both key codes
-    // are on the input channel of every description, with the box or without, as the template has them.
+    // The wheel's track rocker and thumbwheel reach the phone as next and previous track, pause or play (EvoKnob, with
+    // the box): the key codes are on the input channel of every description, with the box or without, as the template
+    // has them.
     for (int run = 0; run < 3; run += 2) {
         if (!declared(description[run], channels, types, &keys[run]) ||
             std::count(keys[run].begin(), keys[run].end(), aa::AAK_MEDIA_NEXT) != 1 ||
-            std::count(keys[run].begin(), keys[run].end(), aa::AAK_MEDIA_PREVIOUS) != 1) {
-            return format("run %d: next and previous track not declared on the input channel", run);
+            std::count(keys[run].begin(), keys[run].end(), aa::AAK_MEDIA_PREVIOUS) != 1 ||
+            std::count(keys[run].begin(), keys[run].end(), aa::AAK_MEDIA_PLAY_PAUSE) != 1) {
+            return format("run %d: next, previous track or pause not declared on the input channel", run);
         }
     }
     if (keys[0] != keys[2]) {

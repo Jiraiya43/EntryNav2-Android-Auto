@@ -18,7 +18,9 @@ enum AndroidKey {
     AAK_DPAD_DOWN = 20,
     AAK_DPAD_LEFT = 21,
     AAK_DPAD_CENTER = 23,
-    // The phone's music: next and previous track; play, never the toggle (MusicResume, platform/music_resume.hpp).
+    // The phone's music: the toggle, only for the driver's own press (platform/thumbwheel.hpp); next and previous
+    // track; play, never the toggle, for what the service decides (MusicResume, platform/music_resume.hpp).
+    AAK_MEDIA_PLAY_PAUSE = 85,
     AAK_MEDIA_NEXT = 87,
     AAK_MEDIA_PREVIOUS = 88,
     AAK_MEDIA_PLAY = 126,

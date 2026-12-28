@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The steering wheel's thumbwheel for the phone's music the car plays: one turn, one track. Pressing it stays iDrive's.
+// The steering wheel's thumbwheel for the phone's music the car plays: one turn, one track; a short press pauses it or
+// plays it on.
 //
 // What the car's files show (HmiMain3D of software 202111011321) and what the reference car sends:
 //   - ControlElementsMFL 0x15.02 fkt 0xC30 RotarySteps, one byte: 0x7F at rest and 0xFF no information, both ignored;
@@ -15,6 +16,10 @@
 //     for kListMs after one of those, and again after each turn or press of the wheel meanwhile.
 //   - One turn of the wheel comes as several statuses, with rests between them (7d, 7f, 7e, 7f within 300 ms): the
 //     track changes at the first, and again only once the wheel has been still for kStillMs.
+//   - fkt 0xC31 RotaryPress, one byte: 1 pressed, 0 released, 3 no information. A press lasts 60 to 160 ms on an F20,
+//     and a turn may press the wheel too, 0 to 40 ms after its first step: a press within kStillMs of a turn, or with
+//     one before its release, is part of that turn. It counts at its release, before kLongPressMs. The press that
+//     picks from the cluster's list, or answers a call there, is iDrive's.
 // Pure, tested on the PC (tests/test_skip_hook.cpp). One thread; the clock is the caller's, in milliseconds (compared
 // with wrap-around).
 #ifndef ENTRY_AAD_PLATFORM_THUMBWHEEL_HPP
@@ -33,8 +38,9 @@ class Thumbwheel {
 public:
     static const uint32_t kStillMs = 400;
     static const uint32_t kListMs = 12000;  // the cluster's longest list, 10 s, and a margin
+    static const uint32_t kLongPressMs = 1000;
 
-    Thumbwheel() : turned_(false), list_(false), turnedMs_(0), listMs_(0) {}
+    Thumbwheel() : turned_(false), list_(false), down_(false), alone_(false), turnedMs_(0), listMs_(0), pressedMs_(0) {}
 
     // A status of the steering wheel (0x15.02), every one in order, call: a phone call runs. The key for the phone,
     // 0 for none.
@@ -49,9 +55,21 @@ public:
             list_ = true;
             listMs_ = nowMs;
         }
+        if (fkt == kWheelPressFkt) {
+            const bool plays = value == 0 && alone_ && !list_ && !call && nowMs - pressedMs_ < kLongPressMs;
+            if (!press) {
+                alone_ = false;
+            } else if (!down_) {
+                alone_ = !list_ && !(turned_ && nowMs - turnedMs_ < kStillMs);
+                pressedMs_ = nowMs;
+            }
+            down_ = press;
+            return plays ? aa::AAK_MEDIA_PLAY_PAUSE : 0;
+        }
         if (!turn) {
             return 0;
         }
+        alone_ = false;
         const bool sameTurn = turned_ && nowMs - turnedMs_ < kStillMs;
         turned_ = true;
         turnedMs_ = nowMs;
@@ -63,7 +81,9 @@ public:
 
 private:
     bool turned_, list_;
+    bool down_, alone_;           // the wheel is held down; that press is the music's so far: no turn, no list
     uint32_t turnedMs_, listMs_;  // the last turn's status; the last input to the cluster's list
+    uint32_t pressedMs_;
 };
 
 }  // namespace evo
