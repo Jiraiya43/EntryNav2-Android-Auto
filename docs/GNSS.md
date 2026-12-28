@@ -39,9 +39,10 @@ Other sentences are ignored.
 
 ## Freshness and values sent to Android Auto
 
-- The first source epoch establishes a baseline. A strictly newer GNSS UTC epoch is required before publishing.
-  Identical coordinates with advancing UTC are valid stationary measurements. Duplicate or backward epochs never
-  refresh the fix. Invalid RMC at the current epoch invalidates it and cannot be undone by replaying that epoch.
+- The first valid fix sets a UTC baseline. Only a valid fix with a later UTC time advances it. The car can
+  stay at the same position while UTC advances. An invalid fix at or after the baseline clears the position.
+  After 30 seconds without an advance, the next valid fix sets a new baseline. A second valid fix with a later
+  UTC time is required before sending a position again. This lets the receiver correct a wrong date.
 - The sample uses the local monotonic receive time, expires after five seconds, and retains its GNSS UTC date for
   the existing Android Auto encoder. GNSS UTC is never compared against the head unit's wall clock.
 - Kernel packet timestamps are compared with the same local wall clock only to reject a receive backlog over one
@@ -71,8 +72,7 @@ No SOME/IP Offer/Find/Subscribe, TCP/UDP connection, packet transmission, multic
 consumer must already maintain the subscription; this backend cannot create a GNSS stream when none exists.
 The upstream sound feature for cars without BMW CarPlay does not start a GNSS subscription. Sound and this GPS
 option can be enabled separately; neither option requires the other.
-Only the observed IPv4/TCP NMEA layout is supported; PPS and PearlChain are not used. If the receiver's UTC moves
-backward, fixes remain unavailable until it exceeds the retained high-water mark or the application restarts.
+Only the observed IPv4/TCP NMEA layout is supported; PPS and PearlChain are not used.
 
 For diagnosis, use the existing *Keep logs* and *Copy logs to USB stick* menu entries described in
 [Logs](MAINTENANCE.md#logs). Start a new Android Auto session after enabling logs. The existing `[GPS]` lines report

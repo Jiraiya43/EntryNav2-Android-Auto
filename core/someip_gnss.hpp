@@ -161,13 +161,14 @@ inline bool nmeaCoordinate(const std::string& s, const std::string& hemisphere, 
 
 class NmeaLocation {
     uint64_t highWater_;
+    uint64_t lastAcceptedMs_;
     CarLocation latest_;
     std::vector<std::string> gga_;
     uint32_t ggaTime_;
     uint64_t ggaSeen_;
 
 public:
-    NmeaLocation() : highWater_(0), ggaTime_(0), ggaSeen_(0) {}
+    NmeaLocation() : highWater_(0), lastAcceptedMs_(0), ggaTime_(0), ggaSeen_(0) {}
     // Drop transport state without allowing an old source epoch to become a new measurement.
     void invalidate() {
         latest_ = CarLocation();
@@ -216,7 +217,15 @@ private:
     void accept(const std::vector<std::string>& f, uint64_t now) {
         uint32_t time;
         uint64_t epoch;
-        if (!nmeaTime(f[1], time) || !nmeaEpoch(f[9], time, epoch) || epoch < highWater_) {
+        if (!nmeaTime(f[1], time) || !nmeaEpoch(f[9], time, epoch)) {
+            return;
+        }
+        // The receiver may correct a future date once it has satellites. After 30 s without
+        // progress, require two valid fixes with increasing UTC again, as at startup.
+        if (now >= lastAcceptedMs_ && now - lastAcceptedMs_ >= 30000) {
+            highWater_ = 0;
+        }
+        if (epoch < highWater_) {
             return;
         }
         CarLocation p;
@@ -241,20 +250,22 @@ private:
                 p.altitudeM += geoid;
             }
         }
+        if (!p.valid) {
+            latest_ = CarLocation();
+            return;
+        }
         if (epoch == highWater_) {
-            if (!p.valid) {
-                latest_ = CarLocation();
-            }
             return;
         }
         const bool warmed = highWater_ != 0;
         highWater_ = epoch;
+        lastAcceptedMs_ = now;
         p.sampledMs = now;
         p.utcSeconds = epoch / 1000;
         double knots;
         p.hasSpeed = nmeaNumber(f[7], knots) && (p.speedMps = knots * (1852.0 / 3600)) < 69.9995;
         p.hasBearing = p.hasSpeed && p.speedMps >= 0.5 && nmeaNumber(f[8], p.bearingDeg) && p.bearingDeg < 360;
-        p.valid = p.valid && warmed;
+        p.valid = warmed;
         latest_ = p;
     }
 };

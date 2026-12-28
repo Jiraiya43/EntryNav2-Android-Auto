@@ -151,6 +151,32 @@ void nmeaTests() {
         }
     }
 }
+void dateRecovery() {
+    aa::NmeaLocation decoder;
+    const auto feed = [&](const std::string& text, uint64_t now) {
+        decoder.bundle(reinterpret_cast<const uint8_t*>(text.data()), text.size(), now);
+        return decoder.latest(now);
+    };
+    // A receiver without a fix may report a future date. It cannot set even the first baseline.
+    assert(!feed(rmc("120000", "V", "0", "0", "101230"), 0).valid);
+    assert(!feed(rmc("120000"), 1000).valid);
+    assert(feed(rmc("120001"), 2000).valid);
+    // A matching GGA with no fix must also clear the result without advancing the date.
+    assert(!feed(gga("120002", "0") + rmc("120002", "A", "0", "0", "101230"), 3000).valid);
+    assert(feed(rmc("120003"), 4000).valid);
+
+    // Even a valid-looking future fix cannot block the corrected clock forever.
+    const std::string future = rmc("120004", "A", "0", "0", "101230");
+    assert(feed(future, 5000).valid);
+    decoder.invalidate();
+    assert(!feed(future, 15000).valid);
+    assert(!feed(rmc("120005", "V", "0", "0", "101230"), 25000).valid);
+    assert(!feed(rmc("120033"), 34999).valid);
+    assert(!feed(rmc("120034"), 35000).valid);  // new baseline after 30 s
+    assert(!feed(rmc("120034"), 35500).valid);
+    const aa::CarLocation recovered = feed(rmc("120035"), 36000);
+    assert(recovered.valid && recovered.utcSeconds == 1796904035);
+}
 void compassIntegration() {
     aa::NmeaLocation decoder;
     std::string text = rmc("120000");
@@ -303,6 +329,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     nmeaTests();
+    dateRecovery();
     compassIntegration();
     tcpTests();
     puts("PASS SOME/IP GPS: synthetic NMEA, UTC, validity, expiry, bounded TCP reassembly and malformed packets");
