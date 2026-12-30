@@ -145,8 +145,9 @@ it plays CarPlay's, instead of over Bluetooth. The sound then travels uncompress
 (about 1.5 Mbit/s): leave it unticked if the wireless picture already lags. It also works in cars without BMW's CarPlay,
 units without Wi-Fi included. The track is changed as with the car's own players: where the steering wheel's small
 wheel, or a MINI's track buttons, opens the previous, current and next tracks on the cluster or the head-up display,
-choose one, then press the wheel, or OK in a MINI. More in
-[maintenance](MAINTENANCE.md#android-auto-sound-experimental).
+choose one, then press the wheel, or OK in a MINI. A car without BMW's CarPlay has no such list for this music: there,
+one turn of the wheel, or one press of a MINI's track button, changes the track, and a press of the wheel, or OK, pauses
+the music or plays it on. More in [maintenance](MAINTENANCE.md#android-auto-sound-experimental).
 
 The *Arrows without navigation (exp.)* box, off by default, is for an F series coded without BMW's factory navigation,
 whose MOST cluster has no guidance fields: ticked, the service creates them on the cluster once Android Auto guides, as

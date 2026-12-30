@@ -554,7 +554,8 @@ int main(int argc, char** argv) {
             app.awaitsSound = carPlay == aa::CarPlayActivation::kOff ||
                               (carPlay == aa::CarPlayActivation::kUnknown && unitStartsCarPlay);
             knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
-            knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays
+            // The wheel's tracks, while it plays; its thumbwheel too where iDrive has no player for this music.
+            knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio, carPlay == aa::CarPlayActivation::kOff);
             // What CARPLAY tells iDrive while the music is on its route: which way iDrive skips, and its answers.
             app.carPlaySource.setMusicQuery(evo::CarAudio::musicOnRoute, &app.carAudio);
             app.carPlaySource.setRockerRelease(evo::EvoKnob::rockerRelease, &knob);
