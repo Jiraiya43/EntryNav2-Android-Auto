@@ -41,6 +41,7 @@ namespace A = evo::audio;
 
 void (*refuseOpens)(const char*, int);
 void (*closeDelay)(int);
+void (*openDelay)(int);
 void (*xrunOnce)();
 void (*realtime)(const char*);
 void (*buffer)(const char*, int);
@@ -1373,8 +1374,10 @@ void checkCarAudio() {
     CHECK(!port.shadowOn() && port.shadows() == 2);
     car.stop();
     CHECK(count(evo::kMediaPcm, kOpenNow) == 0 && count(evo::kGuidancePcm, kOpenNow) == 0);
-    // A session that ends: its music route goes back only once its output is closed.
-    {
+    // A session that ends: its music route goes back only once its output is closed, also when ALSA is still opening
+    // it.
+    for (int slow = 0; slow < 2; ++slow) {
+        openDelay(slow ? 100 : 0);
         evo::CarAudio held;
         FakePort heldPort(held);
         musicHeld(held, heldPort);
@@ -1385,6 +1388,7 @@ void checkCarAudio() {
             return heldPort.sent.back().fkt == A::kBuildFkt;
         }));
         CHECK(!heldPort.sent.back().mediaOpen && heldPort.lastConnection() == 0x001);
+        openDelay(0);
         heldPort.car.assign(1, 0x001);  // FM built again in its place
         heldPort.grantLast();
         heldPort.answerInPump();
@@ -1916,11 +1920,12 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(&refuseOpens) = dlsym(fake, "fake_play_refuse");
     *reinterpret_cast<void**>(&xrunOnce) = dlsym(fake, "fake_play_xrun_once");
     *reinterpret_cast<void**>(&closeDelay) = dlsym(fake, "fake_play_close_delay");
+    *reinterpret_cast<void**>(&openDelay) = dlsym(fake, "fake_play_open_delay");
     *reinterpret_cast<void**>(&count) = dlsym(fake, "fake_play_count");
     *reinterpret_cast<void**>(&realtime) = dlsym(fake, "fake_play_realtime");
     *reinterpret_cast<void**>(&buffer) = dlsym(fake, "fake_play_buffer");
     *reinterpret_cast<void**>(&stuck) = dlsym(fake, "fake_play_stuck");
-    CHECK(refuseOpens && xrunOnce && count && closeDelay && realtime && buffer && stuck);
+    CHECK(refuseOpens && xrunOnce && count && closeDelay && openDelay && realtime && buffer && stuck);
     checkOutput();
     checkWritingThread();
     checkPlayedCounts();

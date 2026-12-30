@@ -73,6 +73,7 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned
       largestPush_(0),
       cuts_(0),
       opened_(false),
+      opening_(false),
       lastWriteMs_(0),
       alsaBytes_(0),
       alsaAtMs_(0),
@@ -380,6 +381,13 @@ bool EvoAudioOut::isOpen() {
     return open;
 }
 
+bool EvoAudioOut::inUse() {
+    pthread_mutex_lock(&mu_);
+    const bool held = opened_ || opening_;
+    pthread_mutex_unlock(&mu_);
+    return held;
+}
+
 bool EvoAudioOut::busy(uint32_t nowMs) {
     pthread_mutex_lock(&mu_);
     bool waiting = !queue_.empty();
@@ -496,6 +504,7 @@ void EvoAudioOut::loop() {
             const unsigned rate = rate_, channels = channels_;
             const char* const name = name_;
             formatChanged_ = false;
+            opening_ = true;
             pthread_mutex_unlock(&mu_);
             void* pcm = openOutput(name, rate, channels);
             int priority = kPriorityNormal;
@@ -512,6 +521,7 @@ void EvoAudioOut::loop() {
                 }
             }
             pthread_mutex_lock(&mu_);
+            opening_ = false;
             if (pcm && realTimeWanted_) {
                 priority_ = priority;  // asked once: kept, refused or given up, for every later opening
             }

@@ -8,7 +8,7 @@
 // The output opens only while the car's route behind it is ours (allow(), platform/audio_routes.hpp): before, another
 // player may hold it (the Bluetooth or USB player on the same channels of the DSP), and what is written would not be
 // heard. It closes as soon as the route goes, and after 1.5 s without sound, so that the player the driver picks can
-// open it; the route is given back only once it is closed (isOpen()). Sound that comes before the route waits, up to
+// open it; the route is given back only once it is closed (inUse()). Sound that comes before the route waits, up to
 // the output's limit (the oldest dropped beyond it). The plug PCMs of the car convert rate, format and channels.
 //
 // Before it starts playing, the output gathers what it was built for (100 ms; the music a second, kMediaGatherMs, when
@@ -115,6 +115,8 @@ public:
     bool failing(uint32_t nowMs);
     // The ALSA output is open now.
     bool isOpen();
+    // The same, or it is being opened, which ALSA does outside the lock: the car's route may not go back yet.
+    bool inUse();
     // Sound waits (for a prompts output, sound young enough to be played), or the last write is still playing.
     bool busy(uint32_t nowMs);
     // Bytes written to the output since start(): for the tests.
@@ -186,6 +188,7 @@ private:
     size_t largestPush_;    // the largest push seen (roomFor)
     unsigned cuts_;         // ALSA ran dry with more sound to play, since takeCuts()
     bool opened_;           // the thread's output is open
+    bool opening_;          // ALSA is opening it
     uint32_t lastWriteMs_;  // the last write, or the opening
     // When the sound of now would be heard (pushAt()): what ALSA held after the last write and when, and what of the
     // chunk in hand is not written yet.

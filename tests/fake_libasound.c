@@ -52,6 +52,7 @@ struct fake_output {
 static struct fake_output g_outputs[kOutputs];
 static int g_xrunOnce;
 static int g_closeDelayMs; /* an output's close takes that long */
+static int g_openDelayMs;  /* an output is held that long before its open returns */
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_behaviour = kSound;
@@ -157,6 +158,11 @@ void fake_play_close_delay(int ms) {
     g_closeDelayMs = ms;
     pthread_mutex_unlock(&g_mu);
 }
+void fake_play_open_delay(int ms) {
+    pthread_mutex_lock(&g_mu);
+    g_openDelayMs = ms;
+    pthread_mutex_unlock(&g_mu);
+}
 void fake_play_realtime(const char* name) {
     pthread_mutex_lock(&g_mu);
     const int i = outputSlot(name);
@@ -240,7 +246,11 @@ int snd_pcm_open(void** pcm, const char* name, int stream, int mode) {
         pthread_mutex_lock(&g_mu);
         ++g_outputs[output].opens;
         ++g_outputs[output].openNow;
+        const int delay = g_openDelayMs;
         pthread_mutex_unlock(&g_mu);
+        if (delay > 0) {
+            sleepMs(delay);
+        }
         *pcm = p;
         return 0;
     }

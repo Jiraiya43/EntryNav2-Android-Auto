@@ -486,10 +486,10 @@ void CarAudio::sync(uint32_t nowMs) {
     guidance_.allow(guidanceHeld);
     // A route goes back only once its output is closed (the thread closes within its wait slice): the player the car
     // connects next must be able to open it.
-    const bool mediaOpen = media_.isOpen(), guidanceOpen = guidance_.isOpen();
+    const bool mediaInUse = media_.inUse(), guidanceInUse = guidance_.inUse();
     const bool draining = guidance_.busy(nowMs);
     pthread_mutex_lock(&mu_);
-    routes_.outputsClosed(!mediaOpen, !guidanceOpen);
+    routes_.outputsClosed(!mediaInUse, !guidanceInUse);
     routes_.guidanceDraining(draining);
     pthread_mutex_unlock(&mu_);
 }
@@ -595,7 +595,7 @@ void CarAudio::finish(VmostPort& port) {
     guidance_.allow(false);
     // The outputs closed first, then the routes given back: a few seconds at most, the car answers within one. A send
     // vmostd refuses is tried again (AudioRoutes::notSent) while the connection holds; once it is gone, nothing more.
-    while ((media_.isOpen() || guidance_.isOpen()) && monoMs() - start < kCloseWaitMs) {
+    while ((media_.inUse() || guidance_.inUse()) && monoMs() - start < kCloseWaitMs) {
         if (port.linked()) {
             port.pump(20);
         } else {
