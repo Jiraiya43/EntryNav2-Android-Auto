@@ -160,10 +160,13 @@ iDrive numbers its languages: 1 German, 2 English (UK), 3 English (US), 4 Spanis
 15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish, 20 Turkish; `other` in the lines for the rest.
 
 On the F series' MOST cluster, where the service draws the arrow itself, the exit's arrow leaves the ring where the exit
-is, to the nearest 45 degrees, and the way to it is white. Until then every roundabout showed an exit straight ahead
-([#508](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/508)). When the phone doesn't give the exit's angle,
-the ring shows only the way round it, and no exit. The line `[KombiMost] maneuver: direction 15 (exit at 90), …` has the
-angle: 90 is the right in right-hand traffic, 180 ahead, 270 the left; without `(exit at …)`, the phone gave none.
+is, to the nearest 45 degrees, and the way to it is thick on the ring: seen on an F20's cluster on the way in
+([#508](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/508)). Once on the ring, the phone only says to leave
+it, without the exit's angle: the arrow of the way in stays until then (tested on PC only; in 1.2.0-rc.12 it went, and
+three triangles took its place). When the phone never gave the angle, the picture on the way in has three arrows round
+the ring and no exit, and on the ring an arrow off it. The line `[KombiMost] maneuver: direction 15 (exit at 90), …` has
+the angle: 90 is the right in right-hand traffic, 180 ahead, 270 the left; `(leave it)` is the arrow off the ring, and
+without either the phone gave none on the way in.
 
 To be checked in a car, with *Keep logs* ticked: the `CDS vehicle.language` line in `app.log` with iDrive's language;
 a roundabout during a Google Maps guidance, its exit in that language on the cluster; iDrive's language changed during

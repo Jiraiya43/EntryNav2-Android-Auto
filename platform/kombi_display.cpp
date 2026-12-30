@@ -213,6 +213,10 @@ int roundaboutExit(const Maneuver& m) {
     return m.exitNumber >= 2 && m.exitNumber <= kHighestExit ? m.exitNumber : 0;
 }
 
+bool leavesRoundabout(int maneuverType) {
+    return maneuverType == 31 || maneuverType == 44 || maneuverType == 46;  // the last two clockwise and anticlockwise
+}
+
 int roundaboutExitDegrees(const Maneuver& m) {
     if (!isRoundabout(m.type) || !m.hasExitAngle || m.exitAngle < 1 || m.exitAngle > 360) {
         return 0;

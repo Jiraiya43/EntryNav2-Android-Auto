@@ -210,19 +210,35 @@ P onRing(P centre, double radius, double travelled) {
     return P{centre.x + radius * std::cos(a), centre.y + radius * std::sin(a)};
 }
 
-// A roundabout driven anticlockwise, entered from below. With its exit's place: the way to it white on the grey ring,
-// then an arrow out. Without: heads on the ring that say which way round, as on the road sign, and no exit.
+// The ring in eight pieces, those driven after the entry thick, the rest of it a line.
+void ring(Glyph& g, P centre, int driven) {
+    for (int i = 0; i < 8; ++i) {
+        const bool thick = i < driven;
+        add(g, ringPiece(centre, thick ? 14 : 16.5, thick ? 23 : 20.5, 45.0 - 45.0 * i, 90.0 - 45.0 * i));
+    }
+}
+
+// A roundabout driven anticlockwise, entered from below. With its exit's place: the way to it thick on the ring, then
+// an arrow out. Without: three arrows round it, as on the road sign, and no exit.
 Glyph roundabout(int exitDegrees) {
     Glyph g;
+    if (exitDegrees == kLeaveRing) {  // on it already: no way in, the exit on the right
+        const P centre = {34, 50};
+        ring(g, centre, 2);
+        add(g, shaft(P{55, 50}, P{68, 50}));
+        add(g, head(P{68, 50}, P{96, 50}));
+        return g;
+    }
     const P centre = {50, 46};
     const int pieces = exitDegrees / 45;  // of the ring's eight, driven
-    for (int i = 7; i >= 0; --i) {        // the grey ones first
-        add(g, ringPiece(centre, 14, 23, 45.0 - 45.0 * i, 90.0 - 45.0 * i), i < pieces ? kHudWhite : kHudGrey);
-    }
-    if (!pieces) {
+    if (pieces) {
+        ring(g, centre, pieces);
+    } else {
         for (int i = 0; i < 3; ++i) {
-            const double at = 50.0 + 120.0 * i;
-            add(g, head(onRing(centre, 19, at), onRing(centre, 19, at + 85), 7.5));
+            const double at = 10.0 + 120.0 * i;  // degrees after the entry
+            add(g, ringPiece(centre, 16, 22, 90.0 - at - 28, 90.0 - at));
+            add(g, ringPiece(centre, 16, 22, 90.0 - at - 56, 90.0 - at - 28));
+            add(g, head(onRing(centre, 19, at + 54), onRing(centre, 20, at + 100), 10));
         }
     }
     const bool back = pieces == 8;  // out where it came in: the two side by side
@@ -534,21 +550,49 @@ void clearCalls(const HudLayout& layout, HudCalls& out) {
 HudPresenter::HudPresenter(const GuideSettings& settings)
     : settings_(settings),
       showing_(false),
+      ringExit_(0),
+      ringDirection_(0),
+      onRing_(false),
       gapOn_(false),
       noDistanceOn_(false),
       gapAt_(0),
       noDistanceAt_(0),
       distanceAt_(0) {}
 
-void HudPresenter::reset() {
+void HudPresenter::hide() {
     zero_.forget();
     showing_ = false;
     gapOn_ = false;
     noDistanceOn_ = false;
 }
 
+void HudPresenter::reset() {
+    hide();
+    ringExit_ = 0;
+}
+
+// Where the roundabout's exit is: what the phone says, else, on the step that leaves the ring, what it said on the way
+// in. That step for another road is another exit.
+int HudPresenter::exitPlace(const Maneuver& m) {
+    const int said = roundaboutExitDegrees(m), direction = clusterDirection(m.type);
+    if (said || !leavesRoundabout(m.type)) {
+        ringExit_ = said;
+        ringDirection_ = direction;
+        onRing_ = false;
+        return said;
+    }
+    if (!ringExit_ || ringDirection_ != direction || (onRing_ && ringRoad_ != m.road)) {
+        ringExit_ = 0;
+        return kLeaveRing;
+    }
+    onRing_ = true;
+    ringRoad_ = m.road;
+    return ringExit_;
+}
+
 bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     if (!next) {
+        ringExit_ = 0;  // a new route may leave the ring elsewhere
         if (!showing_) {
             return false;
         }
@@ -565,6 +609,7 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     }
     gapOn_ = false;
     Maneuver m = *next;
+    const int exitDegrees = exitPlace(m);
     if (zero_.holds(m, now, settings_.firstDistanceS)) {
         view = view_;
         return showing_;  // what shows stays
@@ -573,7 +618,7 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     if (settings_.approachMiles > 0 && metresToManeuver(m, metres)) {
         const bool same = showing_ && m.sameTurn(turn_);
         if (metres > settings_.approachMiles * kMetresPerMile * (same ? settings_.hysteresis : 1.0)) {
-            reset();
+            hide();
             return false;
         }
     }
@@ -586,7 +631,7 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     }
     HudView v;
     v.direction = clusterDirection(m.type);
-    v.exitDegrees = roundaboutExitDegrees(m);
+    v.exitDegrees = exitDegrees;
     if (m.distanceText.empty()) {
         if (!noDistanceOn_) {
             noDistanceOn_ = true;
@@ -1595,7 +1640,9 @@ void MostHud::decide(uint32_t now) {
     }
     if ((!shown_ || !view.samePicture(shownView_)) && drawn_ < kManeuversLogged) {
         char exitAt[24] = "";
-        if (view.exitDegrees) {
+        if (view.exitDegrees == kLeaveRing) {
+            snprintf(exitAt, sizeof(exitAt), " (leave it)");
+        } else if (view.exitDegrees) {
             snprintf(exitAt, sizeof(exitAt), " (exit at %d)", view.exitDegrees);
         }
         ELOG(kTag, "maneuver: direction %d%s, %s %s, street of %u byte(s)", view.direction, exitAt,

@@ -125,8 +125,9 @@ HudCall hudText(uint16_t field, const std::string& utf8);  // code points past U
 HudCall hudEmpty(uint16_t field);
 HudCall hudSize(uint16_t field);
 
-// The picture: convex filled polygons, as the stock arrows are drawn. Colours of the 6WA palette.
-const uint8_t kHudWhite = 4, kHudGrey = 3;
+// The picture: convex filled polygons, as the stock arrows are drawn. White in the 6WA palette; its grey (3) can hardly
+// be seen on an F20's cluster (#508).
+const uint8_t kHudWhite = 4;
 struct HudPoint {
     int16_t x, y;
 };
@@ -136,7 +137,9 @@ struct HudShape {
 };
 // The arrow for a cluster direction (kombi_display.hpp Direction) in a w x h picture field, within the part left
 // clear of the shade. Empty for a direction without a picture. exitDegrees: where a roundabout's exit is
-// (roundaboutExitDegrees), its arrow drawn there; 0, not known: the ring with the way round it, and no exit.
+// (roundaboutExitDegrees), its arrow drawn there; 0, not known: the ring with the way round it, and no exit;
+// kLeaveRing, not known on the ring itself: an arrow off it on the outer side, as every exit is.
+const int kLeaveRing = -1;
 std::vector<HudShape> hudPicture(int direction, uint16_t w, uint16_t h, int exitDegrees = 0);
 bool convex(const std::vector<HudPoint>& points);
 // The calls that draw the shapes into a buffer, from empty.
@@ -145,7 +148,7 @@ void pictureCalls(const std::vector<HudShape>& shapes, uint16_t buffer, HudCalls
 // What the fields show.
 struct HudView {
     int direction;    // 0: no picture
-    int exitDegrees;  // a roundabout's exit (roundaboutExitDegrees), 0 for any other maneuver
+    int exitDegrees;  // a roundabout's exit (roundaboutExitDegrees or kLeaveRing), 0 for any other maneuver
     std::string distance, unit, street;
     HudView() : direction(0), exitDegrees(0) {}
     bool samePicture(const HudView& o) const { return direction == o.direction && exitDegrees == o.exitDegrees; }
@@ -162,7 +165,8 @@ void clearCalls(const HudLayout& layout, HudCalls& out);
 
 // The phone's next maneuver as the fields show it, with the Ethernet guide's settings: only within approachMiles
 // (hysteresis once shown), a first maneuver waits up to firstDistanceS for its distance, the view stays graceS after
-// the guidance stops, the distance text changes at most every distanceEveryS. Single-threaded.
+// the guidance stops, the distance text changes at most every distanceEveryS. The step that says to leave a
+// roundabout keeps the exit's place given on the way in. Single-threaded.
 class HudPresenter {
 public:
     explicit HudPresenter(const GuideSettings& settings);
@@ -171,11 +175,17 @@ public:
     void reset();
 
 private:
+    void hide();
+    int exitPlace(const Maneuver& m);
+
     const GuideSettings settings_;
     bool showing_;
     HudView view_;
     Maneuver turn_;  // the maneuver shown
     BareZero zero_;
+    int ringExit_, ringDirection_;  // the last roundabout's exit and way round, on the way in; 0: none to keep
+    bool onRing_;                   // the step that leaves it has come, for the road ringRoad_
+    std::string ringRoad_;
     bool gapOn_, noDistanceOn_;
     double gapAt_, noDistanceAt_, distanceAt_;
 };
