@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -149,9 +150,66 @@ void pictures() {
         CHECK(r0 + l1 >= 2 * middle - 2 && r0 + l1 <= 2 * middle + 2 && r1 + l0 >= 2 * middle - 2 &&
               r1 + l0 <= 2 * middle + 2 && ry0 == ly0 && ry1 == ly1);
     }
-    // The roundabout's ring is grey, its arrow white.
+    // The roundabout, all white (an F20's cluster hardly shows the palette's grey). Its exit where the phone says it
+    // is: the arrow's point there, the ring thick up to it and a line after it.
     const std::vector<HudShape> ring = hudPicture(kRoundaboutCounterClockwise, 176, 126);
-    CHECK(ring.front().colour == kHudGrey && ring.back().colour == kHudWhite);
+    const double line = winding(hudPicture(kRoundaboutCounterClockwise, 176, 126, 180)[7].points);
+    for (int at = 45; at <= 360; at += 45) {
+        for (int mirrored = 0; mirrored < 2; ++mirrored) {
+            const std::vector<HudShape> shapes =
+                hudPicture(mirrored ? kRoundaboutClockwise : kRoundaboutCounterClockwise, 176, 126, at);
+            int driven = 0, x0 = 999, x1 = -1, y0 = 999, y1 = -1;
+            for (size_t s = 0; s < shapes.size(); ++s) {
+                CHECK(convex(shapes[s].points) && winding(shapes[s].points) > 0 && shapes[s].points.size() <= 8);
+                for (size_t k = 0; k < shapes[s].points.size(); ++k) {
+                    const HudPoint& p = shapes[s].points[k];
+                    CHECK(p.x >= 176 * 0.24 - 1 && p.x <= 176 * 0.92 + 1 && p.y >= 0 && p.y < 126);
+                }
+                CHECK(shapes[s].colour == kHudWhite);
+            }
+            CHECK(shapes.size() == 10);
+            for (int s = 0; s < 8; ++s) {  // the ring's pieces, from the entry
+                const double size = winding(shapes[s].points);
+                driven += size > 1.7 * line;
+                CHECK((s < at / 45) == (size > 1.7 * line));
+            }
+            CHECK(driven == at / 45);
+            extent(shapes.back().points, x0, x1, y0, y1);  // the way out
+            const int side = mirrored ? -1 : 1;            // driven the other way round, seen in a mirror
+            const double across = side * ((x0 + x1) / 2.0 - middle);
+            CHECK(at < 180 ? across > 15 : at > 180 ? across < -8 : (across > -2 && across < 2));
+            CHECK(at == 180 ? y0 < 12 : at == 360 ? y1 > 105 : true);
+        }
+    }
+    // On the ring, its exit not known: an arrow off it on the outer side, and no way in below.
+    for (int mirrored = 0; mirrored < 2; ++mirrored) {
+        for (size_t f = 0; f < sizeof(fields) / sizeof(fields[0]); ++f) {
+            const uint16_t w = fields[f].w, h = fields[f].h;
+            const std::vector<HudShape> leaving =
+                hudPicture(mirrored ? kRoundaboutClockwise : kRoundaboutCounterClockwise, w, h, kLeaveRing);
+            const double centre = (w * 0.24 + w * 0.92) / 2;
+            int lowest = 0;
+            CHECK(leaving.size() == 10);
+            for (size_t s = 0; s < leaving.size(); ++s) {
+                CHECK(convex(leaving[s].points) && winding(leaving[s].points) > 0);
+                int x0, x1, y0, y1;
+                extent(leaving[s].points, x0, x1, y0, y1);
+                CHECK(x0 >= w * 0.24 - 1 && x1 <= w * 0.92 + 1 && y0 >= 0 && y1 < h);
+                lowest = std::max(lowest, y1);
+                if (s + 1 == leaving.size()) {  // the head
+                    CHECK(mirrored ? x1 < centre : x0 > centre);
+                }
+            }
+            CHECK(lowest < h * 0.8);
+        }
+    }
+    // The phone doesn't say where it is on the way in: the way round only (three arrows round the ring), no arrow out.
+    CHECK(ring.size() == 10 && hudPicture(kRoundaboutClockwise, 176, 126).size() == 10);
+    for (size_t s = 0; s + 1 < ring.size(); ++s) {
+        int x0, x1, y0, y1;
+        extent(ring[s].points, x0, x1, y0, y1);
+        CHECK(x0 > middle - 34 && x1 < middle + 34 && y0 > 24);
+    }
     std::vector<HudPoint> concave;
     const HudPoint pts[] = {{0, 0}, {10, 0}, {5, 2}, {10, 10}, {0, 10}};
     concave.assign(pts, pts + 5);
@@ -160,7 +218,7 @@ void pictures() {
     HudCalls out;
     pictureCalls(ring, 5, out);
     CHECK(out[0] == hudEmpty(5) && out[1].fkt == 0x219 && out[1].data == Bytes({0x00, 0x05, 0x00}));
-    CHECK(out[2].fkt == 0x21B && out[2].data == Bytes({0x00, 0x05, kHudGrey}));
+    CHECK(out[2].fkt == 0x21B && out[2].data == Bytes({0x00, 0x05, kHudWhite}));
     CHECK(out[3].fkt == 0x21D && out[3].data[2] == 0 && out[3].data[3] == 0 && out[3].data[4] == 3);
     CHECK(out[3].data[5] == ring[0].points.size() && out[3].data.size() == 6 + 4 * ring[0].points.size());
     size_t colours = 0, polygons = 0;
@@ -168,7 +226,7 @@ void pictures() {
         colours += out[i].fkt == 0x21B;
         polygons += out[i].fkt == 0x21D;
     }
-    CHECK(colours == 2 && polygons == ring.size());
+    CHECK(colours == 1 && polygons == ring.size());
     CHECK(out.back().data[2] == 0 && out.back().data[3] == ring.size() - 1);  // indices follow the shapes
 }
 
@@ -214,6 +272,20 @@ void views() {
         swapped |= out[k] == hudSwap(l.pictureA, l.pictureB);
     }
     CHECK(swapped && out.back() == hudText(l.street, "Rue B"));
+    // Two roundabouts in a row with other exits: the picture is drawn again, and only then.
+    HudView ring = next, ringNext;
+    ring.direction = kRoundaboutCounterClockwise;
+    ring.exitDegrees = 90;
+    ringNext = ring;
+    CHECK(ringNext == ring);
+    ringNext.exitDegrees = 270;
+    CHECK(ringNext != ring);
+    HudCalls wanted;
+    pictureCalls(hudPicture(kRoundaboutCounterClockwise, picture.w, picture.h, 270), l.pictureA, wanted);
+    out.clear();
+    viewCalls(ringNext, &ring, l, picture, visible, out);
+    CHECK(visible == l.pictureA && out.size() == wanted.size() + 2 &&
+          std::equal(wanted.begin(), wanted.end(), out.begin()));
 
     out.clear();
     clearCalls(l, out);
@@ -272,7 +344,40 @@ void presenter() {
     Maneuver exitTwo = miles;
     exitTwo.cue = "Take the 2nd exit";
     CHECK(p.step(&exitTwo, 40, v) && v.unit == "mi" && v.distance == "0.4" && v.street == "Exit 2 - Main St" &&
-          v.direction == kRoundaboutCounterClockwise);
+          v.direction == kRoundaboutCounterClockwise && v.exitDegrees == 0);
+    // Where that exit is, once the phone gives its angle.
+    Maneuver onTheLeft = exitTwo;
+    onTheLeft.hasExitAngle = true;
+    onTheLeft.exitAngle = 268;
+    CHECK(p.step(&onTheLeft, 40.5, v) && v.exitDegrees == 270 && v.street == "Exit 2 - Main St");
+    // On the ring the phone only says to leave it: the exit stays where it was on the way in (#508).
+    Maneuver leave = maneuverOf(46, "Side St", 70, "70", kUnitMetres);
+    CHECK(p.step(&leave, 40.6, v) && v.exitDegrees == 270 && v.direction == kRoundaboutCounterClockwise);
+    CHECK(p.step(&leave, 45, v) && v.exitDegrees == 270);
+    // Not for another road's exit, nor after a new route, nor the other way round, nor with nothing said on the way in:
+    // off the ring then, wherever that is.
+    Maneuver other = leave;
+    other.road = "Back St";
+    CHECK(p.step(&other, 46, v) && v.exitDegrees == kLeaveRing);
+    CHECK(p.step(&leave, 47, v) && v.exitDegrees == kLeaveRing);
+    CHECK(p.step(&onTheLeft, 48, v) && p.step(nullptr, 49, v) && v.exitDegrees == 270);
+    CHECK(p.step(&leave, 50, v) && v.exitDegrees == kLeaveRing);
+    Maneuver clockwise = leave;
+    clockwise.type = 44;
+    CHECK(p.step(&onTheLeft, 51, v) && p.step(&clockwise, 52, v) && v.exitDegrees == kLeaveRing &&
+          v.direction == kRoundaboutClockwise);
+    CHECK(p.step(&exitTwo, 53, v) && v.exitDegrees == 0 && p.step(&leave, 54, v) && v.exitDegrees == kLeaveRing);
+    CHECK(p.step(&onTheLeft, 55, v) && p.step(&close, 56, v) && v.exitDegrees == 0 && p.step(&leave, 57, v) &&
+          v.exitDegrees == kLeaveRing);
+    // Kept although the way in was still too far to show, forgotten at the session's end.
+    Maneuver farRing = onTheLeft;
+    farRing.metres = 5000;
+    farRing.distanceText = "3.1";
+    CHECK(!p.step(&farRing, 58, v) && p.step(&leave, 59, v) && v.exitDegrees == 270);
+    CHECK(p.step(&onTheLeft, 60, v));
+    p.reset();
+    CHECK(p.step(&leave, 61, v) && v.exitDegrees == kLeaveRing);
+    p.reset();
     // In iDrive's language once the iDrive app told it (English before), changed at the next step while it shows.
     setIdriveLanguage(aa::kLanguagePolish);
     CHECK(p.step(&exitTwo, 41, v) && v.street == "Zjazd 2 - Main St" && v.distance == "0.4");
@@ -2446,7 +2551,8 @@ int main() {
     packetsAfterRefusal();
     packetsOnlyWhereTheyMayHelp();
     printf(
-        "PASS kombi most: registry, sizes, calls, pictures, views, presenter, neighbours, drawing and clearing, "
+        "PASS kombi most: registry, sizes, calls, pictures, a roundabout's exit where it is, views, presenter, "
+        "neighbours, drawing and clearing, "
         "pacing, Ethernet and BMW navigation first, cold cluster, late answers, silent cluster, head-up display, "
         "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields deduced from "
         "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation, "

@@ -13,6 +13,69 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.12] - 2026-12-30 · PC
+
+Release candidate: 1.2.0-rc.11 with the steering wheel's thumbwheel, and a MINI's track buttons, given back to iDrive.
+It replaces 1.2.0-rc.11, where a press of that wheel would pause the phone's music and change the track at once. Tested
+on PC only. 1.2.0-alpha.4 is the test build of [#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381) with
+this fix, published from a side branch and not part of this version. Installs from a USB stick on a car that runs
+0.13.0-rc.10 or later.
+
+### Fixed
+
+- With *Android Auto sound*, the steering wheel's thumbwheel and a MINI's track buttons work as with the car's own
+  players again: iDrive opens the previous, current and next tracks on the cluster or the head-up display, and a press
+  confirms. Since 1.2.0-rc.7 the service changed the track at each turn as well, before the driver had chosen, and in
+  1.2.0-rc.11 a press would also pause the music; both are taken back, the pause contributed by oguzkarcan included.
+  Shown by rahsaanrees-star's logs of an X2 F39
+  ([#391](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/391)), where iDrive's selection already worked in
+  1.1.0, as it does in the reference G20. The installation guide says how to use it. Tested on PC only
+  ([#514](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/514)).
+
+## [1.2.0-rc.11] - 2026-12-29 · PC
+
+Release candidate. For a driver, with *Android Auto sound*: the phone's music pauses while the car is muted and plays on
+when the sound comes back, and a short press of the steering wheel's thumbwheel pauses it too. On the F series' cluster,
+a roundabout shows its exit where it is. Opening the menu no longer starts Android Auto by itself. The thumbwheel's
+press was tried in an F20; the rest was tested on PC only. 1.2.0-alpha.3 was a test build of
+[#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381), published from a side branch and not part of this
+version. Installs from a USB stick on a car that runs 0.13.0-rc.10 or later.
+
+### Added
+
+- With *Android Auto sound*, the phone's music pauses while the car is muted, and plays on when the sound comes back, as
+  with the car's own Bluetooth audio. The mute is read in the car, not guessed from the volume knob, and only a pause it
+  caused is undone. Proposed by xexu059, co-author, and asked for by emrecann59
+  ([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393)). Tested on PC only
+  ([#512](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/512)).
+- With *Android Auto sound*, a short press of the steering wheel's thumbwheel pauses the phone's music, and the next one
+  plays it on. Not during a call, nor for 12 seconds after the wheel's phone, MODE or voice button, whose list on the
+  cluster it moves through. Contributed by oguzkarcan, who tried it in an F20
+  ([#504](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/504)).
+
+### Changed
+
+- Opening the Android Auto menu never starts Android Auto: *Start automatically* starts it with the car, and without
+  that box *Start Android Auto* in the menu does. Selecting the row used to start it, which switched a two-in-one USB
+  adapter over to Android Auto. Reported by oguzkarcan
+  ([#455](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/455)). Tested on PC only
+  ([#506](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/506)).
+- The installation guide restarts the unit as the update from a USB stick does: at once, instead of after a black screen
+  of up to three minutes; the plain restart follows by itself if the unit refuses
+  ([#501](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/501)).
+- The log no longer quotes a BMW program's refused read when a USB connection ends: it comes every tenth of a second and
+  was never the cause ([discussion #463](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/463))
+  ([#509](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/509)).
+- The compatibility page has four more F20s, an X1 F48 LCI of 2020 made more precise, and the thumbwheel seen working in
+  an X2 F39.
+
+### Fixed
+
+- On the F series' MOST cluster, every roundabout showed an exit straight ahead. The arrow now leaves the ring where the
+  phone says the exit is; when it doesn't say, the ring shows which way round it goes and no exit. Reported by emagt00
+  ([#508](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/508)). Tested on PC only
+  ([#511](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/511)).
+
 ## [1.2.0-rc.10] - 2026-12-28 · PC
 
 Release candidate. For a driver: wireless Android Auto should come about 5 seconds sooner on the starts where the phone
@@ -1455,7 +1518,9 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.10...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.12...HEAD
+[1.2.0-rc.12]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.12
+[1.2.0-rc.11]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.11
 [1.2.0-rc.10]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.10
 [1.2.0-rc.9]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.9
 [1.2.0-rc.8]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.8

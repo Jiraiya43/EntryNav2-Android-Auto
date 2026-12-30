@@ -527,18 +527,21 @@ int main() {
           sub(guidanceService, 3, sink) && value(sink, 2) == 2);
     CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, same, nullptr,
                                        aa::DriverPosition::kLeft, nullptr, false) == unversioned);
-    // The key that plays the music on after the switch from Bluetooth (AAK_MEDIA_PLAY, platform/music_resume.hpp) is
-    // one the template always declared: nothing new told to the phone, with the box or without.
+    // The keys that play the music on after the switch from Bluetooth (AAK_MEDIA_PLAY, platform/music_resume.hpp) and
+    // pause it while the car is muted (AAK_MEDIA_PAUSE, platform/mute_pause.hpp) are ones the template always declared:
+    // nothing new told to the phone, with the box or without.
     for (int box = 0; box < 2; ++box) {
         std::vector<uint8_t> input, source, keys;
         CHECK(service(box ? overAa : unversioned, 7, input) && sub(input, 4, source) && sub(source, 1, keys));
-        bool play = false;
+        bool play = false, pause = false;
         for (size_t i = 0; i < keys.size();) {
             uint64_t key = 0;
             varint(keys, i, key);
             play = play || key == aa::AAK_MEDIA_PLAY;
+            pause = pause || key == aa::AAK_MEDIA_PAUSE;
         }
         CHECK(play && aa::AAK_MEDIA_PLAY == 126);
+        CHECK(pause && aa::AAK_MEDIA_PAUSE == 127);
     }
     // Its music is the template's own media service, byte for byte: one configuration, 48 kHz 16-bit stereo
     // (aa::kMediaRate). A phone offered 44.1 kHz first closed every session before setting its sound up. The prompts

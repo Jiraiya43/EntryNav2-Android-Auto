@@ -225,6 +225,7 @@ bool CarAudio::pathQuery(void* self) {
     }
     if (ok) {
         a->resume_.sessionStarted(now);
+        a->mute_.sessionStarted();
     }
     pthread_mutex_unlock(&a->mu_);
     if (runWhy) {
@@ -346,6 +347,7 @@ void CarAudio::onPlaybackState(uint32_t state, void* self) {
     CarAudio* a = static_cast<CarAudio*>(self);
     pthread_mutex_lock(&a->mu_);
     a->resume_.phoneState(state, monoMs());
+    a->mute_.phoneState(state);
     pthread_mutex_unlock(&a->mu_);
 }
 
@@ -362,6 +364,7 @@ void CarAudio::sessionEnded() {
     pthread_mutex_lock(&mu_);
     routes_.sessionEnded(monoMs());
     resume_.sessionEnded();
+    mute_.sessionEnded();
     pthread_mutex_unlock(&mu_);
     media_.clear();
     guidance_.clear();
@@ -372,6 +375,7 @@ void CarAudio::microphone(bool open) {
     pthread_mutex_lock(&mu_);
     routes_.microphone(open, now);
     resume_.microphone(open, now);
+    mute_.microphone(open, now);
     pthread_mutex_unlock(&mu_);
 }
 
@@ -385,6 +389,7 @@ void CarAudio::callChanged(bool inCall) {
     pthread_mutex_lock(&mu_);
     routes_.callChanged(inCall);
     resume_.callChanged(inCall, monoMs());
+    mute_.callChanged(inCall);
     pthread_mutex_unlock(&mu_);
 }
 
@@ -492,7 +497,13 @@ void CarAudio::sync(uint32_t nowMs) {
 void CarAudio::report(uint32_t nowMs) {
     pthread_mutex_lock(&mu_);
     const bool lost = routes_.takeLost();
-    resume_.route(routes_.musicSwitch(), nowMs);
+    const audio::MusicSwitch music = routes_.musicSwitch();
+    resume_.route(music, nowMs);
+    mute_.route(music, nowMs);
+    const audio::MutePause::Key key = mute_.take(nowMs);
+    if (key == audio::MutePause::kPauseKey) {
+        resume_.driverInput();  // the pause that follows is the mute's, not the switch's
+    }
     const bool play = resume_.takePlay(nowMs);
     const bool refused = routes_.check() == audio::AudioRoutes::kRefused;
     const char* why = routes_.refusal();
@@ -502,7 +513,9 @@ void CarAudio::report(uint32_t nowMs) {
     }
     if (play && play_) {
         ++resumed_;
-        play_(playUser_);
+        play_(true, playUser_);
+    } else if (key != audio::MutePause::kNoKey && play_) {
+        play_(key == audio::MutePause::kPlayKey, playUser_);
     }
     logDetails();
     if (refused) {

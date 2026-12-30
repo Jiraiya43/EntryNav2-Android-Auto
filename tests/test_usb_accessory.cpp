@@ -60,6 +60,13 @@ void endpoints() {
     evo::AccessoryEndpoints found;
     CHECK(evo::readAccessoryEndpoints(bus.root.c_str(), "1-1", found));
     CHECK(found.in == 0x81 && found.out == 0x01 && found.outPacket == 512);
+    // No usable OUT packet size yet, even if bits above the low 11 are set.
+    bus.put("1-1:1.0/ep_01", "wMaxPacketSize", "0000");
+    CHECK(!evo::readAccessoryEndpoints(bus.root.c_str(), "1-1", found));
+    bus.put("1-1:1.0/ep_01", "wMaxPacketSize", "0800");
+    CHECK(!evo::readAccessoryEndpoints(bus.root.c_str(), "1-1", found));
+    bus.put("1-1:1.0/ep_01", "wMaxPacketSize", "0040");
+    CHECK(evo::readAccessoryEndpoints(bus.root.c_str(), "1-1", found) && found.outPacket == 64);
     // Not yet set up by the kernel, not the accessory interface, an endpoint that is not bulk.
     CHECK(!evo::readAccessoryEndpoints(bus.root.c_str(), "1-2", found));
     bus.device("1-2", 1, 4, 0x18d1, 0x2d01, 0, 6);

@@ -631,10 +631,11 @@ void ServiceApp::audioLoss(void* user) {
 }
 
 // Not through knobEvent: nothing the driver did.
-void ServiceApp::playMusic(void* user) {
+void ServiceApp::playMusic(bool play, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
-    a->session.postKeyEvent(aa::AAK_MEDIA_PLAY, true);
-    a->session.postKeyEvent(aa::AAK_MEDIA_PLAY, false);
+    const uint32_t key = play ? aa::AAK_MEDIA_PLAY : aa::AAK_MEDIA_PAUSE;
+    a->session.postKeyEvent(key, true);
+    a->session.postKeyEvent(key, false);
 }
 
 void ServiceApp::mediaMetadata(const aa::MediaMetadata& m, void* user) {

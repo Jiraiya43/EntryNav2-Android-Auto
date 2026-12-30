@@ -92,13 +92,19 @@ private:
                has(message, ": Manufacturer:") || has(message, ": SerialNumber:");
     }
 
+    // BMW Apps' thread tries to read the phone ten times a second for as long as it is an accessory. The kernel turns
+    // it away while our connection holds the interface, and says so each time: it has no part in how a connection ends.
+    static bool isTurnedAwayReader(const std::string& message) {
+        return has(message, "(AndrChkOpSes) did not claim interface");
+    }
+
     void keep(const std::string& record, const std::string& port) {
         const size_t at = record.find(';');
         if (at == std::string::npos) {
             return;
         }
         std::string message = record.substr(at + 1, record.find('\n') - at - 1);
-        if (!isAbout(message, port) || isArrival(message)) {
+        if (!isAbout(message, port) || isArrival(message) || isTurnedAwayReader(message)) {
             return;
         }
         if (isLeaving(message) && starts(message, "usb " + port + ":")) {

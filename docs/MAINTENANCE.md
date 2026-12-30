@@ -160,6 +160,15 @@ language changed in iDrive's settings shows at the next drawing of the arrow, on
 iDrive numbers its languages: 1 German, 2 English (UK), 3 English (US), 4 Spanish, 5 Italian, 6 French, 14 Russian,
 15 French (Canada), 16 Spanish (US), 17 Portuguese, 18 Polish, 20 Turkish; `other` in the lines for the rest.
 
+On the F series' MOST cluster, where the service draws the arrow itself, the exit's arrow leaves the ring where the exit
+is, to the nearest 45 degrees, and the way to it is thick on the ring: seen on an F20's cluster on the way in
+([#508](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/508)). Once on the ring, the phone only says to leave
+it, without the exit's angle: the arrow of the way in stays until then (tested on PC only; in 1.2.0-rc.12 it went, and
+three triangles took its place). When the phone never gave the angle, the picture on the way in has three arrows round
+the ring and no exit, and on the ring an arrow off it. The line `[KombiMost] maneuver: direction 15 (exit at 90), …` has
+the angle: 90 is the right in right-hand traffic, 180 ahead, 270 the left; `(leave it)` is the arrow off the ring, and
+without either the phone gave none on the way in.
+
 To be checked in a car, with *Keep logs* ticked: the `CDS vehicle.language` line in `app.log` with iDrive's language;
 a roundabout during a Google Maps guidance, its exit in that language on the cluster; iDrive's language changed during
 the guidance, the next arrow in the new one.
@@ -299,8 +308,17 @@ During a session the sound never ends or delays Android Auto:
   since, in Android Auto or in iDrive, no call (nor in the last 10 s), no Assistant, the route not refused, taken or
   lost. A phone that was not playing, or says nothing of it, is sent nothing. When iDrive brings its Bluetooth audio
   back (above), the second switch may pause the phone too: once per switch then, twice a session at most. In the log,
-  the session's `key -> phone: key=126 down (sent)`, which nothing else sends, and with *Keep logs* `played on after
+  the session's `key -> phone: key=126 down (sent)`, and with *Keep logs* `played on after
   Bluetooth` on the next `[Session]` line. Not tried in a car yet.
+- The music pauses while the car is muted, and plays on when the sound comes back, as iDrive does with its own Bluetooth
+  audio ([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393), `platform/mute_pause.hpp`). The mute is
+  read, not guessed from the audio knob: it is connection `0x008` in the car's table, beside `0x315`, 0.2 to 0.5 s after
+  the press (21 presses out of 21 in the logs of two G20s). The phone is sent the "pause" key
+  (`KEYCODE_MEDIA_PAUSE`, 127), then the "play" key once `0x008` has left, by a second press or a volume step. Only if
+  the phone said it was playing, and only what the mute did is undone: played on, stopped or changed by the driver
+  meanwhile, a call, another source picked in iDrive or the end of the session, and nothing is sent. A car already muted
+  when the music comes is left alone. While the Assistant listens or answers, the play waits. In the log: `table
+  changed: 008 …`, then `key -> phone: key=127 down (sent)` and `key=126`. Not tried in a car yet.
 - The phone's music is acked as the car plays it, not as it arrives: a message is acked once what the car's output
   still has to take, up to the end of that message, is the music's base latency (below) less 100 ms or less: 700 ms over
   the unit's own Wi-Fi, 100 ms over USB (in bytes of the music's format). What the music clock's latency is above its
@@ -364,14 +382,13 @@ During a session the sound never ends or delays Android Auto:
   the other skip inputs, read (Get) ...` line), so that a car whose track buttons are not `0x511` shows which they
   are: the wheel's `0x512` (voice), `0x513`, `0xC30` and `0xC31` (its thumbwheel) among its other functions, and the
   centre console's skip buttons (`centre console skip buttons 15.0c function 0xc07: status 2 (right), op 0xc`).
-- The steering wheel's thumbwheel (`15.02` function `0xC30`), on the same terms: one turn changes one track, however
-  long, the way iDrive does it with Bluetooth audio (a status below `7f` is the next track, one above the previous),
-  and the next turn counts once the wheel has been still for 0.4 s. Each one sent gives a `[Knob] -> AA
-  THUMBWHEEL_NEXT code=87` (or `THUMBWHEEL_PREVIOUS code=88`) line. A short press (`0xC31`) pauses the music or plays
-  it on, when the wheel is released (`THUMBWHEEL_PRESS code=85`); held a second or more, or pressed while turning, it
-  does nothing. iDrive scrolls the cluster's lists with it, and they open from the wheel's phone, MODE and voice
-  buttons: for 12 s after one of those, and after each turn or press meanwhile, the wheel leaves the music alone; so
-  it does during a call. The turns and the press were tried in an F20.
+- The steering wheel's thumbwheel, and the track buttons of a MINI, which send the same (`0xC30`, below `7f` one way,
+  above it the other; `0xC31`, `01` pressed), are iDrive's: they open its own track selection on the cluster or the
+  head-up display, a press confirms, and [iDrive's skip decision](#idrives-own-skip-decision) reaches the phone. The
+  service sends nothing for them. Seen with the phone's music in a G20 and an X2 F39; on a MINI F56 the selection
+  opens too, no log has its press yet. How it opens depends on the car: on an F20, with Bluetooth audio, a press opens
+  it and a turn chooses. Where BMW's CarPlay is not activated, iDrive has no player for this music and may offer the
+  list of the source heard before (read in its program, not seen in a car).
 - What `CARPLAY` tells iDrive while the music plays (CarPlay's source `0x24/0x70`), since iDrive sends its own skips
   there and the service cannot read them (a copy of a block only gives what the block says, never what is asked of
   it): one `[CarPlay]` line with its device record, which says how iDrive skips (`iAP2PlaybackControl 0xce0`, which
@@ -430,9 +447,8 @@ To be checked in a car first, in this order, car parked:
 8. The music's first sound with Android Auto on screen: Android Auto stays. Should iDrive raise its own media screen
    when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
    (`hmi.graphicalContext`).
-9. The steering wheel's track buttons and thumbwheel with the phone's music: next and previous track, once each per
-   press or turn; the thumbwheel pressed: the music pauses, and plays on at the next press; the wheel's phone button,
-   then a turn: the cluster's list moves and the track stays; with the box
+9. The steering wheel's track buttons with the phone's music: next and previous track, once each per press; its
+   thumbwheel, or a MINI's track buttons: iDrive's track selection opens, a press confirms, one track. With the box
    unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]` lines say what the
    wheel and the centre console sent, and the `[CarPlay]` lines whether iDrive's skip reached `CARPLAY`.
 10. An iPhone on CarPlay in the same car: CarPlay unchanged.
@@ -474,8 +490,8 @@ What it logs:
   or `5`: a long push or its end, not sent).
 - The service's log: `[Knob] -> AA IDRIVE_NEXT code=87 down=1 delta=0 (iDrive's own skip decision)` (or
   `IDRIVE_PREVIOUS code=88`) for each one sent, 50 at most; `[Knob] iDrive's skip: IDRIVE_NEXT not sent, …` with why,
-  16 at most (`sound through Android Auto is off`, `the phone's music is not on the car's sound route`, `the steering
-  wheel sent it N ms before`); `track rocker: WHEEL_NEXT not sent, iDrive's own skip sent it N ms before`, and once
+  16 at most (`sound through Android Auto is off`, `the phone's music is not on the car's sound route`, `the track
+  rocker sent it N ms before`); `track rocker: WHEEL_NEXT not sent, iDrive's own skip sent it N ms before`, and once
   `track rocker: … not sent, nor any rocker key from now on: iDrive's own skip decision reaches the phone (this run)`.
 
 What to check in a car, the box ticked and the phone's music playing: the `registered` line; one track per press of
@@ -510,8 +526,8 @@ The app asks iDrive for that dispatcher (`CHmiProcUnit::getDispatcher`), and use
 iDrive's `CHmiDispatcher`. Its place in the proc unit depends on the iDrive software: `+0xCC` on `202111011321`,
 `+0x1AC` on `201811150004`. 1.0.0 read it at `+0xCC` on every software: on an F22 with `201811150004` that was other
 memory, and iDrive froze at the press of the voice key with Android Auto on screen and had to be restarted by hand.
-1.1.0 then left the key to iDrive on that software and older ones. Asking iDrive for the dispatcher has not been tried
-in a car with that software yet.
+1.1.0 then left the key to iDrive on that software and older ones. Asking iDrive for the dispatcher, since 1.2.0-rc.2,
+opens the Assistant without a freeze on an F20 and an F22 with that software.
 
 What it logs:
 
@@ -881,7 +897,7 @@ for it (released after 140 ms)
 | `went back to the track before` | The track's details (title, artist, album) are again those shown before the current ones |
 | `went to another track` | The track's details changed to others |
 | `went back in its track from 95 s to 0 s` | The position in the track went back 3 s or more. A previous track pressed late in a track restarts it; a track change also brings the position back, on a line of its own. Each of the two signs is told once per press |
-| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 85 pause or play (the steering wheel's thumbwheel pressed, Android Auto sound only), 87 and 88 next and previous track (the steering wheel's track buttons or thumbwheel, or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
+| `key 23` | The key sent last: 23 the controller's push (`KEYCODE_DPAD_CENTER`), 19 to 22 its tilts, 4 BACK, 84 the voice key, 87 and 88 next and previous track (the steering wheel's track buttons or iDrive's own skip, Android Auto sound only), 65537 MEDIA, 65538 NAV, 65540 COM or the steering wheel's phone button |
 | `380 ms after`, `released after 140 ms` | How long after that key's press the sign came, and when its release went (`still held`: not yet) |
 
 It is a diagnostic for [#298](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/298): pressing the

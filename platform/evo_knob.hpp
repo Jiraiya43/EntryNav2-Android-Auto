@@ -35,7 +35,6 @@
 
 #include "evo_ccs.hpp"
 #include "input_mode.hpp"
-#include "thumbwheel.hpp"
 #include "track_key_gate.hpp"
 #include "vmost_client.hpp"
 #include "volume_state.hpp"
@@ -61,7 +60,7 @@ void normalizePushButtons(const uint8_t* in, size_t n, uint8_t* prev, uint8_t* o
 // Steering wheel telephone button, ControlElementsMFL 0x15.02 (libhmil6services CPxyControlElementsMFL::init:
 // 0x400 TelephoneButton, 0x401 AudioVolumeButton, 0x511 SearchSwitch1, 0x512 PTTButton1, 0x513 SpecialFunction).
 // Status = 1 byte: 0 released, 1 pressed, 3 no information. Returns 1 / 0, or -1 otherwise.
-const uint16_t kMflTelephoneFkt = kWheelPhoneFkt;
+const uint16_t kMflTelephoneFkt = 0x400;
 int decodeTelephoneButton(const VmostMsgView& m);
 
 // Steering wheel track rocker, ControlElementsMFL 0x15.02 fkt 0x511 SearchSwitch1. Status = one byte read in 0..3
@@ -74,9 +73,13 @@ int decodeSearchSwitch(const VmostMsgView& m);
 // The other inputs iDrive's skip service and its steering wheel controller read (HmiMain3D CEntSkipService::init,
 // CHmiControlElementsMFLController::init), read once with the track keys only, so that a car whose track buttons are
 // not 0x511 shows what they are: on the wheel 0x512 PTTButton1, 0x513 SpecialFunctionButton, 0xC30 RotarySteps and
-// 0xC31 RotaryPress (its thumbwheel, thumbwheel.hpp); on the centre console 0x15.0C 0xC07 PushButtonSkip, one byte 0..3
-// as the rocker (CPxyCECenterStack::CPushButtonSkip::onIncomingMessage, same maximum of 3), 1 and 2 its two buttons.
-const uint16_t kMflOtherFkts[] = {kWheelVoiceFkt, kWheelModeFkt, kWheelStepsFkt, kWheelPressFkt};
+// 0xC31 RotaryPress (its thumbwheel, and the track buttons of a MINI); on the centre console 0x15.0C 0xC07
+// PushButtonSkip, one byte 0..3 as the rocker (CPxyCECenterStack::CPushButtonSkip::onIncomingMessage, same maximum of
+// 3), 1 and 2 its two buttons. The thumbwheel is only logged, never the phone's: iDrive opens its own track selection
+// with it on the cluster or the head-up display, a press confirms, and that choice comes by idriveSkip. A key sent here
+// as well would skip twice, or skip before the driver has chosen.
+const uint16_t kMflStepsFkt = 0xC30;
+const uint16_t kMflOtherFkts[] = {0x512, 0x513, kMflStepsFkt, 0xC31};
 const uint16_t kSkipButtonFkt = 0xC07;
 
 // The track rocker as iDrive's skip service reads it (HmiMain3D CEntSkipService::onSearchSwitch1): the track changes
@@ -236,9 +239,9 @@ public:
         appKeyCb_ = cb;
         appKeyUser_ = user;
     }
-    // The wheel's track rocker and thumbwheel for the phone's music, while `playing` says the car plays it (sound
-    // through Android Auto: then iDrive's own skip goes to CarPlay's source, which has no phone). Not set, or false:
-    // both stay with iDrive (Bluetooth audio: it skips there). Before start(): their status is read only then.
+    // The wheel's track rocker for the phone's music, while `playing` says the car plays it (sound through Android
+    // Auto: then iDrive's own skip goes to CarPlay's source, which has no phone). Not set, or false: the rocker stays
+    // with iDrive (Bluetooth audio: it skips there). Before start(): its status is read only then.
     using TrackKeysQuery = bool (*)(void*);
     void setTrackKeys(TrackKeysQuery playing, void* user) {
         trackQuery_ = playing;
@@ -356,23 +359,18 @@ private:
     bool telDown_;
     TrackKeysQuery trackQuery_;
     void* trackUser_;
-    TrackRocker rocker_;     // knob thread only
-    Thumbwheel thumbwheel_;  // likewise
+    TrackRocker rocker_;  // knob thread only
     // With the track keys only, capped per run: the rocker's statuses, the wheel's errors, its other functions, the
     // keys held back and the centre console's skip buttons. Knob thread only.
     unsigned rockerStatuses_, wheelErrors_, wheelOthers_, rockerUnsent_, skipButtons_;
     bool rockerMuteLogged_;  // knob thread only
-    // The track keys' sources (the wheel on this thread, iDrive's decision on the control thread): the gate,
+    // The track keys' two sources (the rocker on this thread, iDrive's decision on the control thread): the gate,
     // and the keys sent to the phone, under gateMu_; mode_, cb_ and user_ set under it too.
     pthread_mutex_t gateMu_;
     TrackKeyGate gate_;
     unsigned idriveSent_, idriveUnsent_;  // the control thread's lines, capped per run
     unsigned voiceLogs_;                  // likewise, for the voice key
     void logWheel(const VmostMsgView& m);
-    // Why the wheel's track keys are not the phone's now, nullptr when they are.
-    const char* trackKeysOff() const;
-    // A track key from the wheel, through the gate; sinceMs: how long ago iDrive's decision sent the same.
-    TrackKeyGate::Verdict sendTrackKey(TrackKeyGate::Source source, uint32_t key, const char* what, uint32_t* sinceMs);
     // The other skip inputs' reads (kMflOtherFkts, kSkipButtonFkt), with the track keys only: one line.
     void readOtherSkipInputs();
     uint8_t pushPrev_[8];

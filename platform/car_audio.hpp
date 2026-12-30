@@ -44,6 +44,7 @@
 #include "evo_audio_out.hpp"
 #include "music_clock.hpp"
 #include "music_resume.hpp"
+#include "mute_pause.hpp"
 #include "played_acks.hpp"
 #include "rate_converter.hpp"
 #include "vmost_client.hpp"
@@ -89,8 +90,8 @@ class CarAudio : public VmostPeer {
 public:
     // The phone is to be told it lost the sound (it pauses its media): AASession::postAudioLoss.
     using LossCallback = void (*)(void* user);
-    // The phone is to be told to play its music on (the "play" key, never the toggle).
-    using PlayCallback = void (*)(void* user);
+    // The phone is to be told to play its music on, or to pause it (the "play" and "pause" keys, never the toggle).
+    using PlayCallback = void (*)(bool play, void* user);
     using SourceQuery = audio::SourceOwner (*)(void* user);  // CarPlaySource::owner
 
     CarAudio();
@@ -104,7 +105,8 @@ public:
     // At the service's start, with the box ticked: the car's libasound loaded, and the outputs' threads started. False
     // otherwise, the reason kept for the session's question.
     bool start(LossCallback loss, void* user);
-    // The music paused by the switch from the car's Bluetooth audio plays on (music_resume.hpp). Before start().
+    // The music paused by the switch from the car's Bluetooth audio plays on (music_resume.hpp); it pauses while the
+    // car is muted (mute_pause.hpp). Before start().
     void setPlay(PlayCallback play, void* user) {
         play_ = play;
         playUser_ = user;
@@ -193,12 +195,13 @@ private:
     void logSessionRefusal(const char* why);
     bool send(uint32_t nowMs, VmostPort& port);  // what the routes ask; false when vmostd took one not
     void sync(uint32_t nowMs);                   // the outputs follow the routes, the routes know the outputs
-    void report(uint32_t nowMs);  // the phone told of a loss, or to play on; a refusal said, the steps logged
+    void report(uint32_t nowMs);  // the phone told of a loss, to play on or to pause; a refusal said, the steps logged
     void logDetails();            // the routes' notes and the outputs' changes (maintenance profile)
 
     mutable pthread_mutex_t mu_;
     audio::AudioRoutes routes_;  // under mu_
     audio::MusicResume resume_;  // under mu_
+    audio::MutePause mute_;      // under mu_
     EvoAudioOut media_;
     EvoAudioOut guidance_;  // the prompts': on carplay_alt, or tts while the prompt of the moment is on 0x319
     LossCallback loss_;

@@ -249,19 +249,55 @@ Glyph destination() {  // a map pin
     return g;
 }
 
-Glyph roundabout() {  // grey ring, entry from below, exit ahead
-    Glyph g;
-    const P centre = {50, 46};
+// The point at a radius from the centre, degrees of travel after the entry, which is below: 90 is on the right.
+P onRing(P centre, double radius, double travelled) {
+    const double a = (90.0 - travelled) * kPi / 180.0;
+    return P{centre.x + radius * std::cos(a), centre.y + radius * std::sin(a)};
+}
+
+// The ring in eight pieces, those driven after the entry thick, the rest of it a line.
+void ring(Glyph& g, P centre, int driven) {
     for (int i = 0; i < 8; ++i) {
-        add(g, ringPiece(centre, 14, 23, 45.0 * i, 45.0 * (i + 1)), kHudGrey);
+        const bool thick = i < driven;
+        add(g, ringPiece(centre, thick ? 14 : 16.5, thick ? 23 : 20.5, 45.0 - 45.0 * i, 90.0 - 45.0 * i));
     }
-    add(g, shaft(P{50, 94}, P{50, 66}, 7));
-    add(g, head(P{50, 25}, P{50, 3}, 17));
+}
+
+// A roundabout driven anticlockwise, entered from below. With its exit's place: the way to it thick on the ring, then
+// an arrow out. Without: three arrows round it, as on the road sign, and no exit.
+Glyph roundabout(int exitDegrees) {
+    Glyph g;
+    if (exitDegrees == kLeaveRing) {  // on it already: no way in, the exit on the right
+        const P centre = {34, 50};
+        ring(g, centre, 2);
+        add(g, shaft(P{55, 50}, P{68, 50}));
+        add(g, head(P{68, 50}, P{96, 50}));
+        return g;
+    }
+    const P centre = {50, 46};
+    const int pieces = exitDegrees / 45;  // of the ring's eight, driven
+    if (pieces) {
+        ring(g, centre, pieces);
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            const double at = 10.0 + 120.0 * i;  // degrees after the entry
+            add(g, ringPiece(centre, 16, 22, 90.0 - at - 28, 90.0 - at));
+            add(g, ringPiece(centre, 16, 22, 90.0 - at - 56, 90.0 - at - 28));
+            add(g, head(onRing(centre, 19, at + 54), onRing(centre, 20, at + 100), 10));
+        }
+    }
+    const bool back = pieces == 8;  // out where it came in: the two side by side
+    add(g, shaft(P{back ? 61.0 : 50.0, 94}, P{back ? 61.0 : 50.0, 66}, 7));
+    if (back) {
+        add(g, head(P{37, 64}, P{37, 90}, 15));
+    } else if (pieces) {
+        add(g, head(onRing(centre, 21, exitDegrees), onRing(centre, 43, exitDegrees), 17));
+    }
     return g;
 }
 
 // The glyph for a direction and whether it is mirrored.
-bool glyphFor(int direction, Glyph& g, bool& left) {
+bool glyphFor(int direction, int exitDegrees, Glyph& g, bool& left) {
     left = false;
     switch (direction) {
         case kStraightOn:
@@ -307,8 +343,11 @@ bool glyphFor(int direction, Glyph& g, bool& left) {
             g = destination();
             return true;
         case kRoundaboutClockwise:
+            left = true;
+            g = roundabout(exitDegrees);
+            return true;
         case kRoundaboutCounterClockwise:
-            g = roundabout();
+            g = roundabout(exitDegrees);
             return true;
         default:
             return false;
@@ -428,11 +467,11 @@ HudCall hudSize(uint16_t field) {
     return fieldByteCall(kHudSize, field, 1);
 }
 
-std::vector<HudShape> hudPicture(int direction, uint16_t w, uint16_t h) {
+std::vector<HudShape> hudPicture(int direction, uint16_t w, uint16_t h, int exitDegrees) {
     std::vector<HudShape> shapes;
     Glyph g;
     bool left;
-    if (!glyphFor(direction, g, left) || w < 2 || h < 2) {
+    if (!glyphFor(direction, exitDegrees, g, left) || w < 2 || h < 2) {
         return shapes;
     }
     // The part of the field left clear of the shade on the right, as seen on the 6WA (176 x 126: x 42-162, y 6-124).
@@ -505,9 +544,9 @@ void pictureCalls(const std::vector<HudShape>& shapes, uint16_t buffer, HudCalls
 
 void viewCalls(const HudView& view, const HudView* shown, const HudLayout& layout, FieldSize picture, uint16_t& visible,
                HudCalls& out) {
-    if (!shown || shown->direction != view.direction) {
+    if (!shown || !shown->samePicture(view)) {
         const uint16_t hidden = visible == layout.pictureA ? layout.pictureB : layout.pictureA;
-        pictureCalls(hudPicture(view.direction, picture.w, picture.h), hidden, out);
+        pictureCalls(hudPicture(view.direction, picture.w, picture.h, view.exitDegrees), hidden, out);
         out.push_back(hudSwap(visible, hidden));
         out.push_back(hudEmpty(visible));
         visible = hidden;
@@ -556,21 +595,49 @@ void clearCalls(const HudLayout& layout, HudCalls& out) {
 HudPresenter::HudPresenter(const GuideSettings& settings)
     : settings_(settings),
       showing_(false),
+      ringExit_(0),
+      ringDirection_(0),
+      onRing_(false),
       gapOn_(false),
       noDistanceOn_(false),
       gapAt_(0),
       noDistanceAt_(0),
       distanceAt_(0) {}
 
-void HudPresenter::reset() {
+void HudPresenter::hide() {
     zero_.forget();
     showing_ = false;
     gapOn_ = false;
     noDistanceOn_ = false;
 }
 
+void HudPresenter::reset() {
+    hide();
+    ringExit_ = 0;
+}
+
+// Where the roundabout's exit is: what the phone says, else, on the step that leaves the ring, what it said on the way
+// in. That step for another road is another exit.
+int HudPresenter::exitPlace(const Maneuver& m) {
+    const int said = roundaboutExitDegrees(m), direction = clusterDirection(m.type);
+    if (said || !leavesRoundabout(m.type)) {
+        ringExit_ = said;
+        ringDirection_ = direction;
+        onRing_ = false;
+        return said;
+    }
+    if (!ringExit_ || ringDirection_ != direction || (onRing_ && ringRoad_ != m.road)) {
+        ringExit_ = 0;
+        return kLeaveRing;
+    }
+    onRing_ = true;
+    ringRoad_ = m.road;
+    return ringExit_;
+}
+
 bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     if (!next) {
+        ringExit_ = 0;  // a new route may leave the ring elsewhere
         if (!showing_) {
             return false;
         }
@@ -587,6 +654,7 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     }
     gapOn_ = false;
     Maneuver m = *next;
+    const int exitDegrees = exitPlace(m);
     if (zero_.holds(m, now, settings_.firstDistanceS)) {
         view = view_;
         return showing_;  // what shows stays
@@ -595,7 +663,7 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     if (settings_.approachMiles > 0 && metresToManeuver(m, metres)) {
         const bool same = showing_ && m.sameTurn(turn_);
         if (metres > settings_.approachMiles * kMetresPerMile * (same ? settings_.hysteresis : 1.0)) {
-            reset();
+            hide();
             return false;
         }
     }
@@ -608,6 +676,7 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     }
     HudView v;
     v.direction = clusterDirection(m.type);
+    v.exitDegrees = exitDegrees;
     if (m.distanceText.empty()) {
         if (!noDistanceOn_) {
             noDistanceOn_ = true;
@@ -640,7 +709,7 @@ bool HudPresenter::step(const Maneuver* next, double now, HudView& view) {
     }
     v.street = utf8Prefix(v.street, kStreetChars);
     // The distance changes at most every distanceEveryS on the same maneuver.
-    if (showing_ && v.direction == view_.direction && v.street == view_.street && v.distance != view_.distance &&
+    if (showing_ && v.samePicture(view_) && v.street == view_.street && v.distance != view_.distance &&
         now - distanceAt_ < settings_.distanceEveryS) {
         v.distance = view_.distance;
         v.unit = view_.unit;
@@ -1905,9 +1974,16 @@ void MostHud::decide(uint32_t now) {
         shownView_ = view;
         return;
     }
-    if ((!shown_ || view.direction != shownView_.direction) && drawn_ < kManeuversLogged) {
-        ELOG(kTag, "maneuver: direction %d, %s %s, street of %u byte(s)", view.direction, view.distance.c_str(),
-             view.unit.c_str(), static_cast<unsigned>(view.street.size()));  // no street name in the log
+    if ((!shown_ || !view.samePicture(shownView_)) && drawn_ < kManeuversLogged) {
+        char exitAt[24] = "";
+        if (view.exitDegrees == kLeaveRing) {
+            snprintf(exitAt, sizeof(exitAt), " (leave it)");
+        } else if (view.exitDegrees) {
+            snprintf(exitAt, sizeof(exitAt), " (exit at %d)", view.exitDegrees);
+        }
+        ELOG(kTag, "maneuver: direction %d%s, %s %s, street of %u byte(s)", view.direction, exitAt,
+             view.distance.c_str(), view.unit.c_str(),
+             static_cast<unsigned>(view.street.size()));  // no street name in the log
     }
     mark(true);
     visible_ = visible;
