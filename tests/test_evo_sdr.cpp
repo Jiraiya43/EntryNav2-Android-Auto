@@ -373,17 +373,19 @@ int main() {
     aa::DisplayPlan same;
     CHECK(aa::planDisplay(1280, 480, same) && same.reference() && same.canvasHeight == 720 && same.resolution == 2 &&
           same.bottomInset() == 240 && same.rightInset() == 0);
-    aa::DisplayPlan small, exact, wide, tall, full;
+    aa::DisplayPlan small, exact, wide, widest, tall, full;
     CHECK(aa::planDisplay(800, 480, small) && small.resolution == 1 && small.canvasWidth == 800 &&
           small.bottomInset() == 0 && small.rightInset() == 0 && !small.reference());
     CHECK(aa::planDisplay(1280, 720, exact) && exact.resolution == 2 && exact.bottomInset() == 0);
     CHECK(aa::planDisplay(1440, 540, wide) && wide.resolution == 3 && wide.canvasWidth == 1920 &&
           wide.bottomInset() == 540 && wide.rightInset() == 480);
+    CHECK(aa::planDisplay(1920, 720, widest) && widest.resolution == 3 && widest.canvasWidth == 1920 &&
+          widest.bottomInset() == 360 && widest.rightInset() == 0 && !widest.scaled());
     CHECK(aa::planDisplay(800, 600, tall) && tall.resolution == 2 && tall.rightInset() == 480 &&
           tall.bottomInset() == 120);  // one pixel too tall for the small canvas
     CHECK(aa::planDisplay(1920, 1080, full) && full.resolution == 3 && full.bottomInset() == 0);
     // Sizes already run in a car pass the check without a warning; any other size gets one.
-    CHECK(plan.triedInCar() && same.triedInCar() && small.triedInCar() && wide.triedInCar());
+    CHECK(plan.triedInCar() && same.triedInCar() && small.triedInCar() && wide.triedInCar() && widest.triedInCar());
     CHECK(!exact.triedInCar() && !tall.triedInCar() && !full.triedInCar());
     aa::DisplayPlan refused;
     CHECK(!aa::planDisplay(1921, 720, refused) && !aa::planDisplay(1280, 1081, refused) &&
@@ -394,13 +396,16 @@ int main() {
     // Wireless: the 1280x720 canvas at most; over the car's 2.4 GHz access point a phone asked for 1920x1080 closed
     // the session at the video setup (#180). A panel that canvas does not hold shows its top part stretched, both
     // axes equally; the phone is told what the reference car tells it.
-    aa::DisplayPlan capped, capSame, capSmall, capFull;
+    aa::DisplayPlan capped, capWidest, capSame, capSmall, capFull;
     CHECK(aa::planDisplay(1440, 540, capped, 2) && capped.resolution == 2 && capped.canvasWidth == 1280 &&
           capped.canvasHeight == 720 && capped.width == 1440 && capped.height == 540 && capped.shownWidth == 1280 &&
           capped.shownHeight == 480 && capped.bottomInset() == 240 && capped.rightInset() == 0 && capped.scaled() &&
           capped.phoneWidth() == 1280 && capped.phoneHeight() == 480);
     CHECK(capped.touchScale() > 0.888 && capped.touchScale() < 0.889);
     CHECK(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, nullptr, capped) == unversioned);
+    CHECK(aa::planDisplay(1920, 720, capWidest, 2) && capWidest.resolution == 2 && capWidest.shownWidth == 1280 &&
+          capWidest.shownHeight == 480 && capWidest.bottomInset() == 240 && capWidest.rightInset() == 0 &&
+          capWidest.scaled() && capWidest.triedInCar());
     CHECK(aa::planDisplay(1280, 480, capSame, 2) && capSame.reference() && !capSame.scaled() &&
           capSame.touchScale() == 1.0);
     CHECK(aa::planDisplay(800, 480, capSmall, 2) && capSmall.resolution == 1 && !capSmall.scaled());

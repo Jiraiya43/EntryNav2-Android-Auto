@@ -82,8 +82,8 @@ switches the app off if iDrive crashes several times in a row after loading it.
 
 ## Quick start
 
-1. **Check your car.** It needs an EntryNav2 head unit, a 1280×480, 800×480 or 1440×540 screen, and the root
-   password; see [Requirements](#requirements).
+1. **Check your car.** It needs an EntryNav2 head unit, a 1280×480, 800×480, 1440×540 or 1920×720 screen, and the
+   root password; see [Requirements](#requirements).
 2. **Download** the latest archive from [Releases](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases).
 3. **Install once over SSH**, following the [installation guide](docs/INSTALLATION.md). Its step 2 checks the car
    without writing anything.
@@ -122,8 +122,8 @@ the most.
 
 ## Requirements
 
-- A BMW or MINI with an **EntryNav2** head unit (called *EntryEVO* inside its system), with a **1280×480**, **800×480**
-  or **1440×540** screen ([screens](docs/COMPATIBILITY.md#other-screen-sizes)). Wireless needs the unit's
+- A BMW or MINI with an **EntryNav2** head unit (called *EntryEVO* inside its system), with a **1280×480**, **800×480**,
+  **1440×540** or **1920×720** screen ([screens](docs/COMPATIBILITY.md#other-screen-sizes)). Wireless needs the unit's
   **CarPlay Wi-Fi**; without it, a [USB cable](docs/USB.md) works too.
   NBT Evo, ID7 and MGU units run other systems: this project cannot run on them. The first-generation EntryNav, on
   older cars, is not supported either: [check which one you have](docs/COMPATIBILITY.md#entrynav-or-entrynav2) before

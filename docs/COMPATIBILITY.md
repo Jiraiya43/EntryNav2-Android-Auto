@@ -4,7 +4,7 @@
 
 A BMW or a MINI with an **EntryNav2 head unit** (called EntryEVO inside its system). Wireless goes through the unit's
 **CarPlay Wi-Fi**; without it, the [USB cable](USB.md) works too. Screens tried in a car: **1280x480**,
-**800x480** and **1440x540** (see [below](#other-screen-sizes)).
+**800x480**, **1440x540** and **1920x720** (see [below](#other-screen-sizes)).
 
 NBT Evo, ID7 and MGU units run other systems: this program cannot run on them. Installation also needs an SSH
 connection to the unit, with its root password.
@@ -118,7 +118,7 @@ programs stay in `/tmp`, in memory.
 | `vmost` | Functions of the controller and keys, loaded at run time | Blocking |
 | `mic` | Microphone functions | Doubtful |
 | `video`, `order` | **Dry run:** screen size, position of the picture, stacking of the layers; `order` only shows when the stacking check fails | Blocking |
-| `screen` | Screen of a size other than 1280x480, 800x480 and 1440x540: accepted, but never tried in a car | Doubtful |
+| `screen` | Screen of a size other than 1280x480, 800x480, 1440x540 and 1920x720: accepted, but never tried in a car | Doubtful |
 | `alps`, `uuid`, `spp` | **Dry run:** Bluetooth library of the same structure, profile recognised, state readable, on the slot Android Auto would take (detail of `alps`: `SPP 5`, or `SPP 0` where 5 is not available) | Blocking for wireless only; Bluetooth busy: doubtful. In USB mode: information |
 | `usb` | USB mode chosen: file `/var/local/data/AA/usb` present ([USB](USB.md)) | Information; file that holds anything other than a socket name: blocking |
 | `running` | Android Auto already running: the screen and Bluetooth are not checked | Information |
@@ -165,8 +165,8 @@ picture's pixels.
 |---|---|---|---|
 | 1280x480 | 1280x720 | the top 480 lines | tried in a car (reference): nothing changes |
 | 800x480 | 800x480 | all of it | tried in a car over the cable on an i3 ([#19](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/19)) and an F20 ([#45](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/45)), also wireless on an X1 F48 ([#72](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/72)) and a MINI F57 ([#56](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/56)) |
-| wider than 1280, up to 1920x1080, over the cable | 1920x1080 | the screen's area, at the top left | tried at 1440x540 on an F52 ([#180](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/180)) |
-| wider than 1280, up to 1920x1080, wireless | 1280x720 | the top of the picture, stretched to the whole screen (1280x480 stretched to 1440x540) | tried at 1440x540 on an F52 ([#190](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/190)) |
+| wider than 1280, up to 1920x1080, over the cable | 1920x1080 | the screen's area, at the top left | tried at 1440x540 on an F52 ([#180](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/180)) and at 1920x720 on an F44 ([#520](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/520)) |
+| wider than 1280, up to 1920x1080, wireless | 1280x720 | the top of the picture, stretched to the whole screen (1280x480 stretched to 1440x540 or 1920x720) | tried at 1440x540 on an F52 ([#190](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/190)) and at 1920x720 on an F44 ([#520](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/520)) |
 
 The check's `@ok|video|` line gives the size read. A screen larger than 1920x1080 is refused. At 800x480,
 the picture, the iDrive app's menu and the volume overlay were seen in a car.

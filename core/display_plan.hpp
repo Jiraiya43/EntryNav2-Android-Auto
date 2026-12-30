@@ -54,9 +54,10 @@ struct DisplayPlan {
     // The 6.5" 800x480 panel measured 145x80 mm lit: (145 / 80) / (800 / 480) = 1.0875.
     uint32_t pixelAspectE4() const { return (width == 800 && height == 480) ? 10875 : 10000; }
     bool reference() const { return width == 1280 && height == 480; }
-    // A panel size already run in a car: the reference one, 800x480 and 1440x540 (docs/COMPATIBILITY.md).
+    // A panel size already run in a car: the reference one, 800x480, 1440x540 and 1920x720 (docs/COMPATIBILITY.md).
     bool triedInCar() const {
-        return reference() || (width == 800 && height == 480) || (width == 1440 && height == 540);
+        return reference() || (width == 800 && height == 480) || (width == 1440 && height == 540) ||
+               (width == 1920 && height == 720);
     }
 };
 
