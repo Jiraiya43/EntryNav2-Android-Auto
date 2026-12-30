@@ -13,6 +13,57 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.14] - 2026-12-30 · PC
+
+Release candidate. For a driver: a new box, off by default, draws Android Auto's arrows on the cluster of an F-series
+car without BMW navigation. With *Android Auto sound*, the steering wheel's track buttons work again in the cars whose
+BMW CarPlay is not activated, and in the others iDrive's track selection shows the tracks from the first music on. On
+the F series' cluster, a roundabout keeps its exit until the car has left it. The arrows without navigation were tried
+in an F20; the rest was tested on PC only. 1.2.0-rc.13 was a car test build, not published. Installs from a USB stick on
+a car that runs 0.13.0-rc.10 or later.
+
+### Added
+
+- *Arrows without navigation (exp.)* box in the Android Auto menu, off by default: on an F-series car coded without BMW
+  navigation, Android Auto's arrow, street and distance on the cluster. The service creates there what BMW's navigation
+  would have created, and gives everything back when the session ends or the box is unticked. Experimental: the head
+  unit restarted by itself four times during the first two days of trials, cause not found, and not since. Contributed
+  by oguzkarcan, who tried it in an F20 ([#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)).
+
+### Changed
+
+- The compatibility check no longer warns about a 1920x720 screen: MGD4096 runs one, fitted in an F44, over Wi-Fi and
+  over the cable ([#520](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/520))
+  ([#528](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/528)).
+- The compatibility page has two more cars, an F31 and a MINI F56 without Wi-Fi, both of 2019, and seven lines made more
+  precise.
+
+### Fixed
+
+- With *Android Auto sound* in a car whose BMW CarPlay is not activated, the steering wheel's thumbwheel and a MINI's
+  track buttons did nothing in 1.2.0-rc.12, which left them to iDrive: it has no track selection for the phone's music
+  there. The app takes them again in those cars: one turn, or one press of a MINI's button, is one track, and a short
+  press of the wheel, or OK, pauses the music or plays it on. With BMW's CarPlay they stay iDrive's. Reported by RubanZ
+  ([#516](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/516)). Tested on PC only
+  ([#524](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/524)).
+- With *Android Auto sound* in a car with BMW's CarPlay, iDrive's track selection on the cluster or the head-up display
+  could stay empty for a whole drive, when the drive before had ended on the phone's music: seen on the reference G20.
+  The first music of a start is now handed to the car twice in a row, about 0.6 s, which tells iDrive about it; it may
+  lose a fraction of a second at its start. The cause was read in iDrive's program. Tested on PC only
+  ([#526](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/526)).
+- With *Android Auto sound*, after a crash of the service while the music played, the car kept the music's route and the
+  next start took it for an iPhone's: no sound through Android Auto until the unit restarted. The next start now gives
+  that route back first. An iPhone that took over CarPlay's sound in between has it cut once. Reported by oguzkarcan
+  ([#521](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/521)), whose idea the fix is, co-author. Tested on
+  PC only ([#527](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/527)).
+- With *Android Auto sound*, a session that ended in the few milliseconds while the car's sound output was being opened
+  gave the car's route back too early. Found by the PC tests, never seen in a car
+  ([#525](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/525)).
+- On the F series' MOST cluster, a roundabout's exit went once the car was on the ring: three triangles took its place.
+  The arrow of the way in now stays until the car has left the roundabout, and the ring, hardly visible on that cluster,
+  is drawn in white. Reported by emagt00 ([#508](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/508)).
+  Tested on PC only ([#519](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/519)).
+
 ## [1.2.0-rc.12] - 2026-12-30 · PC
 
 Release candidate: 1.2.0-rc.11 with the steering wheel's thumbwheel, and a MINI's track buttons, given back to iDrive.
@@ -1518,7 +1569,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.12...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.14...HEAD
+[1.2.0-rc.14]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.14
 [1.2.0-rc.12]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.12
 [1.2.0-rc.11]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.11
 [1.2.0-rc.10]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.10
