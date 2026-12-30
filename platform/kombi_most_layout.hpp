@@ -135,6 +135,8 @@ struct KeptLayout {
     uint16_t cluster;  // HUD_Terminal's MOST address; 0: not known
     bool hasLayout;
     LearnedLayout learned;
+    bool hasCreated;
+    uint16_t created[6];  // handles of the fields created by us: frame, street, distance, unit, pictureA, pictureB
     KeptLayout();
 };
 // A newer layout over the kept one: the newer wins; with the same two pictures, a field it does not name keeps the

@@ -49,7 +49,7 @@ reports: they say what the owners saw, with the version they had then.
 | F20 116d LCI, 2017 | not given | not recorded | USB | 1.2.0-rc.10 | works, with *Android Auto sound* and YouTube Music, and the steering wheel's voice key ([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393)) |
 | F20 120d LCI, 01/2018 | `202207190806` | 800x480 | USB | 1.2.0-rc.8 | works with a Pixel 9, factory navigation, older controller: arrows on the 6WA cluster, the Assistant; the phone left the USB bus again and again until the cable was plugged in again, a Galaxy S23 worked at the first attempt ([#508](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/508)) |
 | F20 120i LCI, 2018 | `201808301636` | not recorded | wireless | 1.1.0 | works ([discussion #507](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/507)) |
-| F20 118i LCI, 2018 | `202402191339` | 800x480 | USB; also wireless, without CarPlay enabled or a Wi-Fi antenna, phone near the console | 0.12.1-rc.4 | works, older controller; volume overlay seen after a restart; MEDIA, COM and double MEDIA ([#45](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/45), [#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)) |
+| F20 118i LCI, 2018 | `202402191339` | 800x480 | USB; also wireless, without CarPlay enabled or a Wi-Fi antenna, phone near the console | 0.12.1-rc.4 | works, older controller; volume overlay seen after a restart; MEDIA, COM and double MEDIA ([#45](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/45), [#55](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/55)); Google Maps arrow on the 6WA cluster over MOST without BMW navigation ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370), [#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)) |
 | F20 125i LCI, 2018 | `201806271558` | 1280x480 (8.8-inch touchscreen fitted afterwards) | USB (unit without Wi-Fi) | 1.1.0 | works with a Galaxy S24, *Apps* off for the phone in the car: touch, controller, Waze, calls, voice messages, sound over Bluetooth; *Android Auto sound* refused without Wi-Fi ([#472](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/472)) |
 | F20 120i LCI, 2019 | `201811150004` | 1280x480 (8.8-inch screen fitted afterwards) | USB (unit without Wi-Fi) | 1.2.0-rc.2 | works; the steering wheel's voice key opens the Assistant since 1.2.0-rc.2; its track buttons change the track once *Bluetooth AVRCP version* is set to 1.4 in the phone's developer options ([discussion #28](https://github.com/Jiraiya43/EntryNav2-Android-Auto/discussions/28)) |
 | F20, 07/2018 | `201907031456` | 800x480 | USB; slow wireless | 0.13.0-rc.10 | works; Google Maps guidance on the 6WA cluster over MOST, which came after turning the navigation setting in iDrive off and back on, gone for a few minutes at each route change ([#101](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/101)) |
@@ -296,8 +296,8 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
 ([#417](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/417), no log).
 
 - Only where no Ethernet cluster answers: a G series is not concerned.
-- Nothing is created on the cluster. If its fields do not exist or do not have the 6WA cluster's sizes, nothing is
-  drawn and the log gives the sizes read.
+- On a car with the BMW navigation, nothing is created on the cluster. If its fields do not exist or do not have the
+  6WA cluster's sizes, nothing is drawn and the log gives the sizes read. Without the navigation, see below.
 - Not every car answers the six size reads: a MINI F56
   ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)), a MINI F60
   ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316)) and a MINI Cooper SE
@@ -330,12 +330,36 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
   unit; then the six sizes answered ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)). The MINI
   F56 above has no navigation, and the F20 left them unanswered even with the navigation coded in its cluster
   ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). In the head unit's software, the BMW
-  navigation sets the cluster's guidance fields up itself, after an exchange with the cluster. On a car whose coding
-  has no BMW navigation, the log says so once the six reads have failed.
+  navigation sets the cluster's guidance fields up itself, after an exchange with the cluster.
+- With the menu's *Arrows without navigation (exp.)* box ticked (experimental, off by default), on a car coded without
+  the BMW navigation (an unknown coding counts as a car with it), whose MOST registry has no navigation (`0x52`, any
+  instance) and whose six size reads fail when Android Auto guides, the service sets the fields up as the navigation
+  does: it re-reads the MOST registry right before registering `0x52/00` (with one retry on a
+  timeout, giving up if any `0x52` appeared), registers `0x52/00`, answers the cluster's offer (`0xCFF`, `[00]` or
+  `[01]` when the offer's display byte is 4 or more), opens the packet connection (function block `0xF1` instance 5 of
+  the head unit), creates `TopFrame`, `ComingStreet`, `Distance`, `Unit`, `1.GuidingIcon` and `2.GuidingIcon` (`0x200`),
+  adds them to the frame (`0x22B`), keeps their handles in `kombi-most-layout` and draws on them, keeping `0x52/00`
+  registered meanwhile: given back right after the creation, the cluster kept the objects but showed nothing on them.
+  Tried on an F20 with the 6WA cluster, including a drive with turns: arrows and distances worked and the clock did not
+  drift. The head unit rebooted by itself four times over two days of tests, three times with the arrows on and once
+  about 5 min after `kombi-off` had turned them off (`0x52/00` had been registered earlier in that run); the cause is
+  unknown, and these arrows are neither shown to cause it nor ruled out
+  ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370),
+  [#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)). It did not on a 15-minute drive with
+  `kombi-off` from the start (December 17), on a drive with the arrows on (December 20), nor parked with a route showing
+  (December 30: service killed, box unticked then ticked, phone unplugged). A step that fails, objects whose sizes do
+  not fit, or a drawing call refused later undo it all; the next Android Auto session tries again. When the Android Auto
+  session ends (after a 45 s grace period without a new guiding session: 46 s after the phone was unplugged on the F20)
+  or the service stops (three stop and start rounds there), the objects are released, the connection closed and
+  `0x52/00` given back. Its cluster takes the releases but keeps the objects, so the next session finds them and, when
+  their handles match `kombi-most-layout`, uses them again (`0x52/00` registered, nothing created). A killed service's
+  arrow goes away by itself, and comes back about 15 s after Android Auto is started again. With the box unticked,
+  nothing is sent to objects left there.
 - The `kombi-off` file also turns these arrows off.
 
 The service log's `[KombiMost]` lines say what happened: MOST registry, field sizes (read, late, refused), first
-picture sent without a refused call, refusals, and why no picture goes to the cluster when the six sizes are not given.
+picture sent without a refused call, refusals, and why no picture goes to the cluster when the six sizes are not given;
+on a car without the navigation, one line when the fields are created and one when they are removed, with why.
 The service cannot know whether the picture shows: if the cluster accepts everything without showing anything, it is
 its navigation coding that must be looked at (see above). An answer from the cluster that matches nothing (a refused
 size read, for example) is written once, with its first bytes.
