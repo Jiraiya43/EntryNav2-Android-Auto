@@ -1979,7 +1979,8 @@ void createsOnlyWithTheBox() {
               std::string::npos);
     }
     {
-        // Fields kept from a run with the box ticked: with the box unticked they are not taken as ours (no 52/00).
+        // Fields kept from a run with the box ticked: with the box unticked, nothing but the six size reads goes to
+        // them (no 52/00: the cluster would show nothing), for the whole run, a killed service's marker included.
         NoNavigation c;
         c.car.keepObjects = true;
         {
@@ -1990,15 +1991,33 @@ void createsOnlyWithTheBox() {
             first.finish(c.port);
         }
         unlink(c.place.create.c_str());
+        c.place.touch(c.place.marker);
         FakePort next;
         c.car.fblocksSeen = 0;
         Capture log(std::string(c.place.dir) + "/log");
         MostHud hud(c.place.config());
         tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
         run(hud, next, c.car, c.now, 15000);
-        CHECK(next.fblocks.empty() && countSent(next, kHudFblock, 0x200) == 0 && countSent(next, 0xF1, 0x000) == 0);
+        CHECK(hud.phase() == MostHud::kAbsent && !hud.showing() && !c.place.marked());
+        tell(hud, 8, "Rue B", 200, "200", kUnitMetres);
+        run(hud, next, c.car, c.now, 60000);
+        CHECK(countFkt(next, kHudSize) == 6 && next.sent.size() == 7 && next.fblocks.empty() && next.flushes.empty());
+        CHECK(!shadowOn(next, kHudFblock) && !shadowOn(next, kGuidanceFblock));
         hud.finish(next);
-        CHECK(log.stop().find("with the menu's box unticked: using channel 0 without 52/00") != std::string::npos);
+        CHECK(next.sent.size() == 7);
+        CHECK(occurrences(log.stop(), "the menu's box unticked: nothing sent to them") == 1);
+    }
+    {
+        // The box unticked, but a navigation of the car's own in the registry: its fields drawn on as before.
+        NoNavigation c;
+        unlink(c.place.create.c_str());
+        c.car.objects = true;
+        c.car.guidanceInRegistry = true;
+        MostHud hud(c.place.config());
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, c.port, c.car, c.now, 6000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing() && c.port.fblocks.empty());
+        hud.finish(c.port);
     }
     {
         // Unticked while the created fields are drawn on: released, the connection closed, 52/00 given back.

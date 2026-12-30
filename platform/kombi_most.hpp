@@ -70,6 +70,7 @@
 // their sizes read fine on a car that cannot have them. Only handles matching those kept from an earlier creation in
 // kombi-most-layout are taken as ours (mayAdopt(), after re-reading the registry for any 0x52): 52/00 registered, the
 // offer answered, the packet connection opened, nothing created, released again after the session ends or at the stop.
+// With the box unticked, fields that answer there are not drawn on, whoever created them: nothing shows without 52/00.
 //
 // Seen on F-series cars (F20/F30 with the 6WA cluster): for minutes after a cold iDrive
 // start the cluster answers every call, but 1.1 to 7.5 s late. So a call waits 10 s for its answer, and one that came

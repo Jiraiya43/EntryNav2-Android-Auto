@@ -345,12 +345,16 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
   about 5 min after `kombi-off` had turned them off (`0x52/00` had been registered earlier in that run); the cause is
   unknown, and these arrows are neither shown to cause it nor ruled out
   ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370),
-  [#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)). A subsequent 15-minute drive with `kombi-off` from the start (December 17) and a drive after rebasing onto `main` with the arrows enabled (December 20) did not reboot. A step that fails, objects whose sizes do not
-  fit, or a drawing call refused later undo it all; the next Android Auto session tries again. When the Android Auto
-  session ends (after a 45 s grace period without a new guiding session, tested on PC) or the service stops (tried on
-  the F20 over three stop and start rounds), the objects are released, the connection closed and `0x52/00` given back.
-  Its cluster takes the releases but keeps the objects, so the next session finds them and, when their handles match
-  `kombi-most-layout`, uses them again (`0x52/00` registered, nothing created).
+  [#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)). It did not on a 15-minute drive with
+  `kombi-off` from the start (December 17), on a drive with the arrows on (December 20), nor parked with a route showing
+  (December 30: service killed, box unticked then ticked, phone unplugged). A step that fails, objects whose sizes do
+  not fit, or a drawing call refused later undo it all; the next Android Auto session tries again. When the Android Auto
+  session ends (after a 45 s grace period without a new guiding session: 46 s after the phone was unplugged on the F20)
+  or the service stops (three stop and start rounds there), the objects are released, the connection closed and
+  `0x52/00` given back. Its cluster takes the releases but keeps the objects, so the next session finds them and, when
+  their handles match `kombi-most-layout`, uses them again (`0x52/00` registered, nothing created). A killed service's
+  arrow goes away by itself, and comes back about 15 s after Android Auto is started again. With the box unticked,
+  nothing is sent to objects left there.
 - The `kombi-off` file also turns these arrows off.
 
 The service log's `[KombiMost]` lines say what happened: MOST registry, field sizes (read, late, refused), first

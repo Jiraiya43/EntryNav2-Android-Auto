@@ -1724,16 +1724,26 @@ void MostHud::onSizes(uint32_t now) {
         phase_ = kIdle;
         return;
     }
+    if (why.empty() && !createOn_ && withoutNavigation() && !registryGuidance_ && !fieldsCreated_) {
+        // An earlier run created them with the box ticked, or another program did: the cluster shows nothing on them
+        // while nobody holds 52/00 (#381). Ticking the box restarts Android Auto, so this holds for the whole run.
+        ELOG(kTag,
+             "guidance fields answered on a car without BMW navigation (coding variant %d), the menu's box unticked: "
+             "nothing sent to them",
+             navigationVariant_);
+        staleMarker_ = false;
+        mark(false);
+        phase_ = kAbsent;
+        return;
+    }
     if (why.empty()) {
         if (withoutNavigation() && !registryGuidance_ && !fieldsCreated_) {
             if (!unrecognizedFieldsLogged_) {
                 unrecognizedFieldsLogged_ = true;
                 ELOG(kTag,
-                     "guidance fields answered on a car without BMW navigation (coding variant %d) %s: using channel "
-                     "0 without 52/00",
-                     navigationVariant_,
-                     createOn_ ? "and without matching created= handles in kombi-most-layout"
-                               : "with the menu's box unticked");
+                     "guidance fields answered on a car without BMW navigation (coding variant %d) and without "
+                     "matching created= handles in kombi-most-layout: using channel 0 without 52/00",
+                     navigationVariant_);
             }
         } else if (!firstLookupDone_) {
             ELOG(kTag, "guidance fields ready: Android Auto's next maneuver goes to the cluster when the phone guides");
