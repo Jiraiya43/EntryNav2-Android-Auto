@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -152,6 +153,36 @@ void pictures() {
     // The roundabout's ring is grey, its arrow white.
     const std::vector<HudShape> ring = hudPicture(kRoundaboutCounterClockwise, 176, 126);
     CHECK(ring.front().colour == kHudGrey && ring.back().colour == kHudWhite);
+    // Its exit where the phone says it is: the arrow's point there, the ring white up to it.
+    for (int at = 45; at <= 360; at += 45) {
+        for (int mirrored = 0; mirrored < 2; ++mirrored) {
+            const std::vector<HudShape> shapes =
+                hudPicture(mirrored ? kRoundaboutClockwise : kRoundaboutCounterClockwise, 176, 126, at);
+            int grey = 0, x0 = 999, x1 = -1, y0 = 999, y1 = -1;
+            for (size_t s = 0; s < shapes.size(); ++s) {
+                CHECK(convex(shapes[s].points) && winding(shapes[s].points) > 0 && shapes[s].points.size() <= 8);
+                for (size_t k = 0; k < shapes[s].points.size(); ++k) {
+                    const HudPoint& p = shapes[s].points[k];
+                    CHECK(p.x >= 176 * 0.24 - 1 && p.x <= 176 * 0.92 + 1 && p.y >= 0 && p.y < 126);
+                }
+                grey += shapes[s].colour == kHudGrey;
+            }
+            CHECK(grey == 8 - at / 45 && shapes.size() == 10);
+            CHECK(!grey || shapes.front().colour == kHudGrey);  // one change of colour: the grey pieces first
+            extent(shapes.back().points, x0, x1, y0, y1);       // the way out
+            const int side = mirrored ? -1 : 1;                 // driven the other way round, seen in a mirror
+            const double across = side * ((x0 + x1) / 2.0 - middle);
+            CHECK(at < 180 ? across > 15 : at > 180 ? across < -8 : (across > -2 && across < 2));
+            CHECK(at == 180 ? y0 < 12 : at == 360 ? y1 > 105 : true);
+        }
+    }
+    // The phone doesn't say where it is: the way round only (three heads on the ring), no arrow out of it.
+    CHECK(ring.size() == 12 && hudPicture(kRoundaboutClockwise, 176, 126).size() == 12);
+    for (size_t s = 0; s + 1 < ring.size(); ++s) {
+        int x0, x1, y0, y1;
+        extent(ring[s].points, x0, x1, y0, y1);
+        CHECK(x0 > middle - 34 && x1 < middle + 34 && y0 > 24);
+    }
     std::vector<HudPoint> concave;
     const HudPoint pts[] = {{0, 0}, {10, 0}, {5, 2}, {10, 10}, {0, 10}};
     concave.assign(pts, pts + 5);
@@ -214,6 +245,20 @@ void views() {
         swapped |= out[k] == hudSwap(l.pictureA, l.pictureB);
     }
     CHECK(swapped && out.back() == hudText(l.street, "Rue B"));
+    // Two roundabouts in a row with other exits: the picture is drawn again, and only then.
+    HudView ring = next, ringNext;
+    ring.direction = kRoundaboutCounterClockwise;
+    ring.exitDegrees = 90;
+    ringNext = ring;
+    CHECK(ringNext == ring);
+    ringNext.exitDegrees = 270;
+    CHECK(ringNext != ring);
+    HudCalls wanted;
+    pictureCalls(hudPicture(kRoundaboutCounterClockwise, picture.w, picture.h, 270), l.pictureA, wanted);
+    out.clear();
+    viewCalls(ringNext, &ring, l, picture, visible, out);
+    CHECK(visible == l.pictureA && out.size() == wanted.size() + 2 &&
+          std::equal(wanted.begin(), wanted.end(), out.begin()));
 
     out.clear();
     clearCalls(l, out);
@@ -272,7 +317,12 @@ void presenter() {
     Maneuver exitTwo = miles;
     exitTwo.cue = "Take the 2nd exit";
     CHECK(p.step(&exitTwo, 40, v) && v.unit == "mi" && v.distance == "0.4" && v.street == "Exit 2 - Main St" &&
-          v.direction == kRoundaboutCounterClockwise);
+          v.direction == kRoundaboutCounterClockwise && v.exitDegrees == 0);
+    // Where that exit is, once the phone gives its angle.
+    Maneuver onTheLeft = exitTwo;
+    onTheLeft.hasExitAngle = true;
+    onTheLeft.exitAngle = 268;
+    CHECK(p.step(&onTheLeft, 40.5, v) && v.exitDegrees == 270 && v.street == "Exit 2 - Main St");
     // In iDrive's language once the iDrive app told it (English before), changed at the next step while it shows.
     setIdriveLanguage(aa::kLanguagePolish);
     CHECK(p.step(&exitTwo, 41, v) && v.street == "Zjazd 2 - Main St" && v.distance == "0.4");
@@ -2446,7 +2496,8 @@ int main() {
     packetsAfterRefusal();
     packetsOnlyWhereTheyMayHelp();
     printf(
-        "PASS kombi most: registry, sizes, calls, pictures, views, presenter, neighbours, drawing and clearing, "
+        "PASS kombi most: registry, sizes, calls, pictures, a roundabout's exit where it is, views, presenter, "
+        "neighbours, drawing and clearing, "
         "pacing, Ethernet and BMW navigation first, cold cluster, late answers, silent cluster, head-up display, "
         "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields deduced from "
         "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation, "

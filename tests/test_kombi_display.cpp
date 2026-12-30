@@ -120,6 +120,25 @@ void roundaboutExits() {
     CHECK(!isRoundabout(29) && !isRoundabout(36) && !isRoundabout(42) && !isRoundabout(47));
 }
 
+void roundaboutExitPlaces() {
+    Maneuver m;
+    m.type = 35;
+    CHECK(roundaboutExitDegrees(m) == 0);  // the phone gave no angle
+    m.hasExitAngle = true;
+    const int angles[][2] = {{1, 45},    {40, 45},   {67, 45},   {68, 90},   {90, 90},
+                             {180, 180}, {200, 180}, {270, 270}, {315, 315}, {337, 315},
+                             {338, 360}, {360, 360}, {0, 0},     {-90, 0},   {361, 0}};
+    for (size_t i = 0; i < sizeof(angles) / sizeof(angles[0]); ++i) {
+        m.exitAngle = angles[i][0];
+        CHECK(roundaboutExitDegrees(m) == angles[i][1]);
+    }
+    m.exitAngle = int64_t(1) << 40;
+    CHECK(roundaboutExitDegrees(m) == 0);
+    m.exitAngle = 90;
+    m.type = 8;
+    CHECK(roundaboutExitDegrees(m) == 0);  // only at a roundabout
+}
+
 struct Shown {
     double metres;
     const char* text;
@@ -387,6 +406,7 @@ int main() {
     units();
     lanes();
     roundaboutExits();
+    roundaboutExitPlaces();
     distanceTexts();
     metresFromText();
     shortTexts();
@@ -395,7 +415,8 @@ int main() {
     languageHolder();
     languageLines();
     puts(
-        "PASS kombi display: directions, units, lanes, roundabout exits, distance texts, exit labels in iDrive's "
+        "PASS kombi display: directions, units, lanes, roundabout exits and where they are, distance texts, exit "
+        "labels in iDrive's "
         "language");
     return 0;
 }

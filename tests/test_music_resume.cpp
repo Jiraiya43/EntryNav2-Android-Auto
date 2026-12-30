@@ -72,7 +72,7 @@ const Start kStarts[] = {
 };
 
 MusicSwitch at(unsigned asked, bool bluetooth, bool listed, bool wanted) {
-    MusicSwitch s;
+    MusicSwitch s = MusicSwitch();
     s.asked = asked;
     s.fromBluetooth = bluetooth;
     s.listed = listed;

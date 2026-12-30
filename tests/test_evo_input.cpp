@@ -1255,6 +1255,15 @@ int main(int argc, char** argv) {
             wv.fkt = 0x401;
             wv.len = 1;
             kw.onMessage(wv);  // volume: not an other function
+            uint8_t steps[1] = {0x7F};
+            wv.fkt = 0xC30;
+            wv.data = steps;
+            for (int i = 0; i < 40; ++i) {
+                kw.onMessage(wv);  // the thumbwheel at rest: not logged, nor counted
+            }
+            steps[0] = 0x7E;
+            kw.onMessage(wv);
+            wv.data = other;
             wv.fkt = 0x511;
             wv.inst = 0x0C;
             kw.onMessage(wv);  // centre console: not the wheel
@@ -1304,6 +1313,8 @@ int main(int argc, char** argv) {
             CHECK(all.find("steering wheel 15.02 function 0x514: op 0xc, 5 byte(s): 01 02 03 04\n") !=
                   std::string::npos);
             CHECK(all.find("function 0x401") == std::string::npos && all.find("-> AA") == std::string::npos);
+            CHECK(countOf(all, "function 0xc30") == 1 &&
+                  all.find("function 0xc30: op 0xc, 1 byte(s): 7e\n") != std::string::npos);
             CHECK(statuses == 16 && unsent == 16 && wr.n == 0);
             CHECK(countOf(all, "centre console skip buttons 15.0c function 0xc07: status 2 (right), op 0xc\n") == 1);
             CHECK(countOf(all, "centre console skip buttons 15.0c function 0xc07: error 3 (-), op 0xf\n") == 1);
@@ -1332,72 +1343,35 @@ int main(int argc, char** argv) {
             kv.voiceKey();
             CHECK(vr.n == 2);
         }
-        // The thumbwheel 15.02.C30: one track per turn, on the rocker's terms, the statuses as the reference car sent
-        // them (7d, 7f, 7e, 7f for one turn); left to iDrive after its phone button and during a call.
+        // The thumbwheel 15.02.C30 and C31, which a MINI's track buttons send too: iDrive's, also while the phone's
+        // music plays. The statuses of an X2 F39's log: turns both ways in iDrive's track selection, then the press
+        // that confirms. The phone gets one key, iDrive's decision, 8 ms after the release in that log.
         {
-            Rec tr;
-            memset(&tr, 0, sizeof(tr));
-            evo::EvoKnob kt;
-            kt.attachForTest(evo::INPUT_FORWARD, &Rec::ev, &tr);
-            kt.setOwned(false);  // iDrive's screen shows, the phone's music plays
-            evo::VmostMsgView wv = sv;
-            uint8_t v = 0;
-            wv.data = &v;
-            wv.len = 1;
-            const auto status = [&](uint16_t fkt, uint8_t value) {
-                wv.fkt = fkt;
-                v = value;
-                kt.onMessage(wv);
-            };
-            const uint8_t turn[] = {0x7F, 0x7D, 0x7F, 0x7E, 0x7F};
+            const uint8_t turns[] = {0xFF, 0x7E, 0x7E, 0x80, 0x7E, 0x80, 0x80, 0x7E, 0x7F}, press[] = {3, 0, 1, 0};
             g_musicPlays = true;
-            for (uint8_t b : turn) {
-                status(0xC30, b);
+            for (int part = 0; part < 2; ++part) {
+                Rec tr;
+                memset(&tr, 0, sizeof(tr));
+                evo::EvoKnob kt;
+                kt.attachForTest(evo::INPUT_FORWARD, &Rec::ev, &tr);
+                kt.setOwned(true);
+                kt.setTrackKeys(&musicPlays, nullptr);
+                evo::VmostMsgView wv = sv;
+                wv.fkt = part ? 0xC31 : 0xC30;
+                wv.len = 1;
+                for (size_t i = 0; i < (part ? sizeof(press) : sizeof(turns)); ++i) {
+                    wv.data = (part ? press : turns) + i;
+                    kt.onMessage(wv);
+                }
+                CHECK(tr.n == 0);
+                kt.idriveSkip(true);
+                CHECK(tr.n == 2 && tr.e[0].keycode == aa::AAK_MEDIA_NEXT && tr.e[0].down == 1 &&
+                      tr.e[1].keycode == aa::AAK_MEDIA_NEXT && tr.e[1].down == 0);
+                kt.setTrackKeys(nullptr, nullptr);
             }
-            CHECK(tr.n == 0);  // the box unticked
-            kt.setTrackKeys(&musicPlays, nullptr);
-            g_musicPlays = false;
-            for (uint8_t b : turn) {
-                status(0xC30, b);
-            }
-            CHECK(tr.n == 0);  // Bluetooth audio: iDrive skips there
-            g_musicPlays = true;
-            usleep((evo::Thumbwheel::kStillMs + 50) * 1000);
-            for (uint8_t b : turn) {
-                status(0xC30, b);
-            }
-            CHECK(tr.n == 2 && tr.e[0].keycode == aa::AAK_MEDIA_NEXT && tr.e[0].down == 1 &&
-                  tr.e[1].keycode == aa::AAK_MEDIA_NEXT && tr.e[1].down == 0);
-            kt.idriveSkip(true);  // iDrive's decision for the same turn: one key; for another: the wheel goes on
-            CHECK(tr.n == 2);
-            kt.idriveSkip(false);
-            CHECK(tr.n == 4);
-            usleep((evo::Thumbwheel::kStillMs + 350) * 1000);
-            status(0xC30, 0x80);
-            CHECK(tr.n == 6 && tr.e[4].keycode == aa::AAK_MEDIA_PREVIOUS);
-            status(0xC31, 1);  // pressed by the turn itself: the music plays on
-            status(0xC31, 0);
-            CHECK(tr.n == 6);
-            usleep((evo::Thumbwheel::kStillMs + 50) * 1000);
-            status(0xC31, 1);  // alone: pause or play, at the release
-            CHECK(tr.n == 6);
-            status(0xC31, 0);
-            CHECK(tr.n == 8 && tr.e[6].keycode == aa::AAK_MEDIA_PLAY_PAUSE && tr.e[6].down == 1 &&
-                  tr.e[7].keycode == aa::AAK_MEDIA_PLAY_PAUSE && tr.e[7].down == 0);
-            g_musicPlays = false;  // Bluetooth audio: iDrive's
-            status(0xC31, 1);
-            status(0xC31, 0);
-            CHECK(tr.n == 8);
-            g_musicPlays = true;
-            kt.setPhoneToIdrive(true);  // a call: accept or refuse on the cluster
-            status(0xC30, 0x7E);
-            status(0xC31, 1);
-            status(0xC31, 0);
-            CHECK(tr.n == 8);
-            kt.setTrackKeys(nullptr, nullptr);
             puts(
-                "PASS thumbwheel: one track per turn and a press to pause or play while the car plays the phone's "
-                "music, iDrive's during a call");
+                "PASS thumbwheel: iDrive's own, one key for the track chosen in its selection, none for a turn or a "
+                "press");
         }
         // iDrive's own skip decision ("skip next|prev" from the app's hook): on the rocker's terms, and
         // through the gate both share: the same press never sent twice, the rocker silent once iDrive's has sent one.
@@ -1462,7 +1436,7 @@ int main(int argc, char** argv) {
             CHECK(countOf(all,
                           "iDrive's skip: IDRIVE_NEXT not sent, the phone's music is not on the car's sound "
                           "route\n") == 1);
-            CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, the steering wheel sent it ") == 1);
+            CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, the track rocker sent it ") == 1);
             CHECK(countOf(all, "iDrive's skip: IDRIVE_NEXT not sent, input not forwarded to Android Auto\n") == 1);
             CHECK(countOf(all, "-> AA IDRIVE_PREVIOUS code=") == 1 && countOf(all, "-> AA IDRIVE_NEXT code=") == 1);
             CHECK(countOf(all, "(iDrive's own skip decision)\n") == 2);

@@ -202,6 +202,7 @@ void kernelMessages() {
     kernel.says("usb 3-1: Product: a phone");
     kernel.says("usb 3-1: Manufacturer: somebody");
     kernel.says("usb 3-1: SerialNumber: 0123456789");
+    kernel.says("usb 3-1: usbfs: process 2153 (AndrChkOpSes) did not claim interface 0 before use");
     CHECK(send(kernel.writer, "no record", 9, 0) == 9);
     log.gather("3-1");
     CHECK(log.take(true).empty() && !log.left());
@@ -226,6 +227,12 @@ void kernelMessages() {
     kernel.says("usb 3-1: device not accepting address 83, error -71");
     log.gather("3-1");
     CHECK(log.take(false) == "\"usb 3-1: device not accepting address 83, error -71\"");
+    // Another program on the phone is worth a word, BMW Apps' reader is not.
+    const std::string other = "usb 3-1: usbfs: process 77 (other) did not claim interface 0 before use";
+    kernel.says(other);
+    kernel.says("usb 3-1: usbfs: process 3926 (AndrChkOpSes) did not claim interface 0 before use");
+    log.gather("3-1");
+    CHECK(log.take(true) == "\"" + other + "\"");
     kernel.says("usb 3-1: " + std::string(400, 'x'));
     log.gather("3-1");
     CHECK(log.take(true).size() == evo::KernelUsbLog::kLongest + 2);

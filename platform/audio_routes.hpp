@@ -107,6 +107,9 @@ const uint16_t kGuidanceConnection = 0x31A;  // CarPlay's prompts, pcm.carplay_a
 const uint16_t kSpeechConnection = 0x319;    // CarPlay's Siri, pcm.tts: the Assistant's voice
 // iDrive's Bluetooth audio: a phone may pause its music when 0x315 takes its place (music_resume.hpp).
 const uint16_t kBluetoothConnection = 0x0C7;
+// iDrive's mute (source 0x59, class 3 in libhmiaudio's table): beside the others while the car is muted
+// (mute_pause.hpp).
+const uint16_t kMuteConnection = 0x008;
 // Our requests' handles: CARPLAY's are 0xC3nn (GetSenderHandle), iDrive's low numbers; answers are told apart by them.
 const uint16_t kHandleBase = 0xEA00;
 
@@ -167,12 +170,13 @@ struct RouteRequest {
     uint16_t len;
 };
 
-// The switch to the phone's music, for the music it pauses (music_resume.hpp).
+// The switch to the phone's music, for the music it pauses (music_resume.hpp), and the car's mute (mute_pause.hpp).
 struct MusicSwitch {
     unsigned asked;      // the times 0x315 was asked for, since the start
     bool fromBluetooth;  // the last time, Bluetooth audio was connected
     bool listed;         // it is the car's answer, and in its table without Bluetooth audio
     bool wanted;         // the phone's music goes there: false once refused, taken, lost or the session over
+    bool muted;          // iDrive's mute is in the last table
 };
 
 class AudioRoutes {
@@ -613,6 +617,7 @@ public:
         s.listed = media_.phase == kHeld && media_.seen && contains(table_, kMediaConnection) &&
                    !contains(table_, kBluetoothConnection);
         s.wanted = mediaWanted_;
+        s.muted = contains(table_, kMuteConnection);
         return s;
     }
     // Why the speech route is no longer asked (the Assistant's voice on 0x31A); null while it may be.

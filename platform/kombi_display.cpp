@@ -213,6 +213,14 @@ int roundaboutExit(const Maneuver& m) {
     return m.exitNumber >= 2 && m.exitNumber <= kHighestExit ? m.exitNumber : 0;
 }
 
+int roundaboutExitDegrees(const Maneuver& m) {
+    if (!isRoundabout(m.type) || !m.hasExitAngle || m.exitAngle < 1 || m.exitAngle > 360) {
+        return 0;
+    }
+    const int nearest = (static_cast<int>(m.exitAngle) + 22) / 45 * 45;
+    return nearest < 45 ? 45 : nearest;
+}
+
 const char* exitWord(int language) {
     switch (language) {
         case aa::kLanguageGerman:

@@ -101,7 +101,8 @@ public:
     static void mediaMetadata(const aa::MediaMetadata& m, void* user);  // the session thread: to CarPlay's source
     static bool bmwGuidanceStop(void* user);  // the phone starts guiding while the BMW navigation guides
     static void audioLoss(void* user);        // sound through Android Auto: the car took the sound back (vMOST thread)
-    static void playMusic(void* user);        // the same: the switch to it paused the phone's music, played on
+    // The same: the phone's music, paused by the switch to it, plays on; paused while the car is muted, then played on.
+    static void playMusic(bool play, void* user);
     static void ended(void* user);
     static void connected(int fd, void* user);
     // A session that starts before the car's first answers about the sound has it over Bluetooth to its end: where who

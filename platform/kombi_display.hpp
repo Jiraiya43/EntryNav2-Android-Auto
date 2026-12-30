@@ -80,6 +80,9 @@ std::string describeLanes(const ClusterLanes& lanes);  // for the log: "LEFT* ST
 // exit than a wrong one.
 int roundaboutExit(const Maneuver& m);
 bool isRoundabout(int maneuverType);
+// How far round the roundabout its exit is, from the entry in the direction of travel, to the nearest 45 degrees: 45 to
+// 360, 0 when the phone does not say. In an F52's log: 90 or 180 for a first exit, 180 or 270 for a second.
+int roundaboutExitDegrees(const Maneuver& m);
 // The exit ordinal in a French or English instruction ("2e sortie", "3rd exit", "deuxieme", "second exit"); 0 = none.
 int exitInCue(const std::string& cue);
 

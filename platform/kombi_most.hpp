@@ -160,19 +160,22 @@ struct HudShape {
     std::vector<HudPoint> points;
 };
 // The arrow for a cluster direction (kombi_display.hpp Direction) in a w x h picture field, within the part left
-// clear of the shade. Empty for a direction without a picture.
-std::vector<HudShape> hudPicture(int direction, uint16_t w, uint16_t h);
+// clear of the shade. Empty for a direction without a picture. exitDegrees: where a roundabout's exit is
+// (roundaboutExitDegrees), its arrow drawn there; 0, not known: the ring with the way round it, and no exit.
+std::vector<HudShape> hudPicture(int direction, uint16_t w, uint16_t h, int exitDegrees = 0);
 bool convex(const std::vector<HudPoint>& points);
 // The calls that draw the shapes into a buffer, from empty.
 void pictureCalls(const std::vector<HudShape>& shapes, uint16_t buffer, HudCalls& out);
 
 // What the fields show.
 struct HudView {
-    int direction;  // 0: no picture
+    int direction;    // 0: no picture
+    int exitDegrees;  // a roundabout's exit (roundaboutExitDegrees), 0 for any other maneuver
     std::string distance, unit, street;
-    HudView() : direction(0) {}
+    HudView() : direction(0), exitDegrees(0) {}
+    bool samePicture(const HudView& o) const { return direction == o.direction && exitDegrees == o.exitDegrees; }
     bool operator==(const HudView& o) const {
-        return direction == o.direction && distance == o.distance && unit == o.unit && street == o.street;
+        return samePicture(o) && distance == o.distance && unit == o.unit && street == o.street;
     }
     bool operator!=(const HudView& o) const { return !(*this == o); }
 };

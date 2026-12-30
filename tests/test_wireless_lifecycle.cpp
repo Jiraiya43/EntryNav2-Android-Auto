@@ -309,7 +309,8 @@ private:
 
 // The music paused by the switch from Bluetooth audio (platform/music_resume.hpp) in the service: the phone told to
 // play on, unless the driver touched the screen or turned the controller first, or did something in iDrive.
-static void played(void* plays) {
+static void played(bool play, void* plays) {
+    assert(play);
     ++*static_cast<int*>(plays);
 }
 static void musicPlaysOn() {
@@ -356,8 +357,9 @@ static void musicPlaysOn() {
         }
         assert(plays == (c == kNothing ? 1 : 0));
         const unsigned inputs = app.phoneInputs;
-        evo::ServiceApp::playMusic(&app);
-        assert(app.phoneInputs == inputs);  // the service's own key is nothing the driver did
+        evo::ServiceApp::playMusic(true, &app);
+        evo::ServiceApp::playMusic(false, &app);
+        assert(app.phoneInputs == inputs);  // the service's own keys are nothing the driver did
         app.carAudio.stop();
     }
     evo::CarAudio::setCarForTest(0);

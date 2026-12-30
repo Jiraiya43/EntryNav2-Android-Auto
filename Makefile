@@ -226,6 +226,8 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	./tests/test-audio-routes
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_music_resume.cpp -o tests/test-music-resume
 	./tests/test-music-resume
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_mute_pause.cpp -o tests/test-mute-pause
+	./tests/test-mute-pause
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_car_audio.cpp platform/car_audio.cpp platform/evo_audio_out.cpp -ldl \
 	    -o tests/test-car-audio
 	./tests/test-car-audio $(CURDIR)/tests/fake-libasound.so
@@ -343,6 +345,8 @@ test-unit-sanitizers:
 	./tests/test-audio-routes
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_music_resume.cpp -o tests/test-music-resume
 	./tests/test-music-resume
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_mute_pause.cpp -o tests/test-mute-pause
+	./tests/test-mute-pause
 	$(HOST_CXX) $(HOST_FLAGS) -Icore/include tests/test_sdr_g20.cpp core/sdr_builder.cpp platform/evo_sdr_sensors.cpp \
 	    -o tests/test-sdr-g20
 	./tests/test-sdr-g20
@@ -536,6 +540,7 @@ tests/fake-libasound-arm.so: tests/fake_libasound.c
 test-audio-arm-build: tests/fake-libasound-arm.so
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_audio_routes.cpp -o tests/test-audio-routes-arm $(LDSHLIB)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_music_resume.cpp -o tests/test-music-resume-arm $(LDSHLIB)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_mute_pause.cpp -o tests/test-mute-pause-arm $(LDSHLIB)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_played_acks.cpp -o tests/test-played-acks-arm $(LDSHLIB)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_rate_converter.cpp -o tests/test-rate-converter-arm $(LDSHLIB)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_car_audio.cpp platform/car_audio.cpp platform/evo_audio_out.cpp \
