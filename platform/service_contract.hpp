@@ -74,6 +74,9 @@ constexpr char kCarPlayFile[] = "/tmp/entry-aad-carplay";         // "on" or "of
 constexpr char kWirelessLock[] = "/tmp/entry-aad-wireless.lock";  // one wireless start at a time
 // "<device> <inode>" of the hostapd control socket whose start had its beacon rebuilt without U-APSD (ap_uapsd.hpp).
 constexpr char kUapsdBeaconFile[] = "/tmp/entry-aad-uapsd-beacon";
+// The sound routes the car holds for the service ("315 001"), while it holds any: what the next one gives back if this
+// one is killed (car_audio.hpp).
+constexpr char kSoundRoutesFile[] = "/tmp/entry-aad-sound-routes";
 // One-shot double-MEDIA recall request: process id and monotonic timestamp, checked by the iDrive app.
 constexpr char kMediaRecallFile[] = "/tmp/entry-aad-media-recall";
 // One update from a USB stick at a time, the programs it holds for the car's loader to check, and the archive the last

@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "atomic_file.hpp"
 #include "evo_log.hpp"
 #include "played_acks.hpp"
 
@@ -95,6 +96,7 @@ CarAudio::CarAudio()
       guidanceOpenOn_(kGuidancePcm),
       shadowAsked_(false),
       shadowed_(false),
+      routesFile_(nullptr),
       mediaStream_(false),
       mediaAsked_(false),
       mediaUnknown_(false),
@@ -435,12 +437,39 @@ int CarAudio::dueInMs(uint32_t nowMs) const {
     return due;
 }
 
+void CarAudio::readLeftRoutes() {
+    char text[64];
+    if (!routesFile_ || readRegularTextFile(routesFile_, text, sizeof(text), true) <= 0) {
+        return;
+    }
+    routesInFile_ = audio::readConnections(text);
+    pthread_mutex_lock(&mu_);
+    routes_.leftToGiveBack(routesInFile_);
+    pthread_mutex_unlock(&mu_);
+}
+
+// At best: a file that could not be written leaves the next service where it was without it.
+void CarAudio::writeHeldRoutes(const std::vector<uint16_t>& toGiveBack) {
+    if (!routesFile_ || toGiveBack == routesInFile_) {
+        return;
+    }
+    routesInFile_ = toGiveBack;
+    if (toGiveBack.empty()) {
+        unlink(routesFile_);
+        return;
+    }
+    const std::string text = audio::formatConnections(toGiveBack);
+    writeAtomicFile(routesFile_, text.data(), text.size());
+}
+
 bool CarAudio::send(uint32_t nowMs, VmostPort& port) {
     for (;;) {
         audio::RouteRequest r;
         pthread_mutex_lock(&mu_);
         const bool any = routes_.nextRequest(nowMs, r);
+        const std::vector<uint16_t> toGiveBack = routes_.toGiveBack();
         pthread_mutex_unlock(&mu_);
+        writeHeldRoutes(toGiveBack);  // before the request goes: the car may grant it to a service killed meanwhile
         if (!any) {
             return true;
         }
@@ -569,6 +598,7 @@ void CarAudio::tick(uint32_t nowMs, VmostPort& port) {
         // A copy of the ConnectionMaster's messages: its table as it changes, and the answers to our requests.
         shadowAsked_ = true;
         shadowed_ = port.shadow(audio::kConnectionMasterFblock, audio::kConnectionMasterInstance, true) == 0;
+        readLeftRoutes();
         pthread_mutex_lock(&mu_);
         if (shadowed_) {
             routes_.begin(nowMs);
@@ -643,7 +673,8 @@ void CarAudio::audioButton() {
 void CarAudio::connectionLost() {
     // Nothing can be asked of the car any more: the outputs close at once (a route the car still holds plays nothing,
     // and the Bluetooth or USB player can open them), the phone is told for its music, and the next sessions keep
-    // Bluetooth. A route the car holds stays built until the driver picks a source in iDrive.
+    // Bluetooth. A route the car holds stays built until the driver picks a source in iDrive, or the next service gives
+    // it back (keepRoutes' file is left as it is).
     pthread_mutex_lock(&mu_);
     routes_.linkLost(monoMs());
     pthread_mutex_unlock(&mu_);

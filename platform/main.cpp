@@ -545,6 +545,7 @@ int main(int argc, char** argv) {
         }
         knob.addPeer(&app.kombiMost);
         app.carAudio.keepLogs(logsKept);  // the maintenance profile: the exchange with the car step by step
+        app.carAudio.keepRoutes(evo::contract::kSoundRoutesFile);  // for the next service, should this one be killed
         // The source behind the sound's routes: CARPLAY's, or the service's where nobody serves it.
         app.carAudio.setSource(evo::CarPlaySource::owner, &app.carPlaySource);
         if (phoneAudio && app.carAudio.start(evo::ServiceApp::audioLoss, &app)) {

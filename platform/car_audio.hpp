@@ -29,6 +29,12 @@
 // that holds for one session only (nothing serving the source yet, CarPlay's routes held) once too. In the maintenance
 // profile (keepLogs), the exchange with the ConnectionMaster is logged step by step, and the outputs' opening and
 // closing; otherwise nothing more than those refusal lines. Calls stay on Bluetooth (HFP): nothing here touches them.
+//
+// A service that is killed leaves its routes in the car's table, where the next one would take them for an iPhone's on
+// CarPlay and keep Bluetooth until the unit restarts (#521). So the routes the car holds for it are kept in a small
+// file in memory (keepRoutes), written before the request that asks for one goes and removed once the last is seen
+// gone; a service that finds it gives them back first. Not seen: an iPhone that took CarPlay's route since then, whose
+// sound is cut once when Android Auto starts.
 #ifndef ENTRY_AAD_PLATFORM_CAR_AUDIO_HPP
 #define ENTRY_AAD_PLATFORM_CAR_AUDIO_HPP
 
@@ -115,6 +121,9 @@ public:
     void refuseStart(const char* why);
     // The maintenance profile: the exchange with the car logged step by step. Before start().
     void keepLogs(bool on) { details_ = on; }
+    // The file that tells the next service which routes the car holds, should this one be killed (gone at power-up, as
+    // the car's table is). Before start(); without it nothing is kept, and nothing given back for the last one.
+    void keepRoutes(const char* file) { routesFile_ = file; }
     // The phone's link: USB (a cable or a wireless dongle), or the unit's own Wi-Fi (the default). The music clock's
     // base latency, and the acks' lead, follow it. Before start() and any session.
     void setUsb(bool usb) { clock_ = MusicClock(MusicClock::latencyFor(usb)); }
@@ -194,7 +203,9 @@ private:
     void logRefusal(const char* why);
     void logSessionRefusal(const char* why);
     bool send(uint32_t nowMs, VmostPort& port);  // what the routes ask; false when vmostd took one not
-    void sync(uint32_t nowMs);                   // the outputs follow the routes, the routes know the outputs
+    void readLeftRoutes();                       // keepRoutes' file, as the last service left it
+    void writeHeldRoutes(const std::vector<uint16_t>& toGiveBack);  // and as this one would leave it now
+    void sync(uint32_t nowMs);    // the outputs follow the routes, the routes know the outputs
     void report(uint32_t nowMs);  // the phone told of a loss, to play on or to pause; a refusal said, the steps logged
     void logDetails();            // the routes' notes and the outputs' changes (maintenance profile)
 
@@ -221,9 +232,11 @@ private:
     bool screenOwned_;                    // under mu_: Android Auto had the screen at the main loop's last turn
     // The reader's thread only.
     bool mediaWasOpen_, guidanceWasOpen_;
-    const char* guidanceOpenOn_;  // the prompts' output opened on that ALSA output
-    bool shadowAsked_;            // the copy of the ConnectionMaster's messages was asked for
-    bool shadowed_;               // and vmostd took it
+    const char* guidanceOpenOn_;          // the prompts' output opened on that ALSA output
+    bool shadowAsked_;                    // the copy of the ConnectionMaster's messages was asked for
+    bool shadowed_;                       // and vmostd took it
+    const char* routesFile_;              // keepRoutes; null: none
+    std::vector<uint16_t> routesInFile_;  // what it says
     // The session's thread only.
     bool mediaStream_;                // the phone's media stream is started
     bool mediaAsked_;                 // its route was asked for since, at its first sound

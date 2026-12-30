@@ -255,7 +255,7 @@ With *Keep logs* ticked as well (the `maintenance` file), the service log follow
 
 | Line | When |
 |---|---|
-| `table at start: 001 058`, `table at session start: 001 058` | The ConnectionMaster's table, at the service's start and at each session |
+| `table at start: 001 058`, `table at session start: 001 058` | The ConnectionMaster's table, at the service's start and at each session. `table at start: 315 058; left by the last service: 315 001`: the last service was killed, its music's route (`0x315`, taken from the radio `0x001`) is given back next |
 | `table changed: 315 058` | While a route is held, when the table read every 3 s has changed (not every 3 s) |
 | `asks 0x315 (handle 0xea00)` | A route asked: `0x315` music, `0x31a` prompt, `0x319` the Assistant's voice |
 | `build of 0x315 granted after 5230 ms, 3 ProcessingAck`, `build of 0x315 refused after 40 ms: ErrorAck 41` | The car's answer, its delay, its `ProcessingAck`s or the bytes of its error. `(nothing connected in the last table)` after it: the car's sound was probably off, and then the refusal does not count |
@@ -417,7 +417,8 @@ During a session the sound never ends or delays Android Auto:
   otherwise), then each `TrackInformation 24.70 0x434: status, ...` line with the time since the wheel's last
   release, 20 lines at most: such a status right after each press shows iDrive's skip reached `CARPLAY`.
 - The vMOST link lost: nothing can be sent to the car any more. The outputs close, the phone is told it lost the sound,
-  and the next sessions use Bluetooth; a route the car holds stays built until the driver picks a source in iDrive.
+  and the next sessions use Bluetooth; a route the car holds stays built until the driver picks a source in iDrive, or
+  Android Auto starts again (below).
 - A prompt is played at once or not at all: what waited more than 1.5 s for its route (a slow `ProcessingAck`) is
   dropped when its output opens, and a new prompt drops what the last one left.
 - An output closes as soon as its route goes, and after 1.5 s without sound (music paused), so that the Bluetooth or USB
@@ -430,6 +431,14 @@ During a session the sound never ends or delays Android Auto:
   removed again; Android Auto's stop waits for it, 6 s at most. After each giving back the table is read: a route still
   listed, or one whose answer never came, is removed again, three requests in all; still listed, or never a table,
   after the third, sound through Android Auto is refused for what follows.
+- A service that is killed gives nothing back: its routes stay in the car's table, and the next one took them for an
+  iPhone's on CarPlay, so there was no sound through Android Auto until the unit restarted
+  ([#521](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/521)). The service now keeps the routes the car
+  holds for it in `/tmp/entry-aad-sound-routes` (`315 001`: `0x315`, taken from the radio), written before each route is
+  asked for and removed once the last is seen gone; in memory, so it goes with the unit's power, as the car's table
+  does. The next service gives back the ones its first table still lists, as at a stop, before anything else, and then
+  asks for its own. It cannot tell one case: an iPhone that took CarPlay's route since the crash has its sound cut once
+  when Android Auto starts.
 
 What it sends on the car's network, all over MOST through `vmostd`, on the controller reader's connection; nothing else,
 and no BMW file is changed:
@@ -447,8 +456,8 @@ and no BMW file is changed:
 | `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; again at once after the first one of a start that took the place of nothing (above); 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
 | `03.00.053` StartResultAck `[handle][03 19]` | The Assistant's voice starts (the microphone open, or its answer within 5 s), not during a call, until the car refuses it once (as `CARPLAY` builds it for Siri) |
-| `03.00.053` StartResultAck `[handle][previous connection]` | End: the entertainment source `0x315` took the place of, connected again |
-| `03.00.054` StartResultAck `[handle][03 15]`, `[handle][03 1A]` or `[handle][03 19]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt or the Assistant's voice; the first `0x315` of a start that took the place of nothing (above); again (3 requests at most) while the table still lists it; again when a build given up is granted late |
+| `03.00.053` StartResultAck `[handle][previous connection]` | End, or the start after a service was killed: the entertainment source `0x315` took the place of, connected again |
+| `03.00.054` StartResultAck `[handle][03 15]`, `[handle][03 1A]` or `[handle][03 19]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt or the Assistant's voice; the first `0x315` of a start that took the place of nothing (above); again (3 requests at most) while the table still lists it; again when a build given up is granted late; at the start, those a killed service left |
 
 The handles are `0xEA00` to `0xEAFF` (CarPlay's are `0xC3nn`). A request `vmostd` does not take is sent again 500 ms
 later, while the connection holds. The sound itself goes to the ALSA outputs, and the phone gets an unsolicited audio focus loss over Android Auto
@@ -490,6 +499,8 @@ To be checked in a car first, in this order, car parked:
 14. If `build of 0x319 refused` or `0x319 not asked again` shows: the answer still heard (`asks 0x31a`), and the music
     and the prompts as before; the line's `ErrorAck` bytes tell why.
 15. The Assistant during a call, if the phone allows it: `asks 0x31a` only, no `0x319`, the call unchanged.
+16. The service killed while the phone's music plays (`pkill -9 entry-aad`), then Android Auto started from the menu:
+    `table at start: 315 …; left by the last service: 315 …`, `gives back 0x315 …`, then the music through the car again.
 
 To turn it off: untick the box, or `rm /var/local/data/AA/android-auto-sound` then stop and start Android Auto.
 

@@ -25,6 +25,11 @@
 // - At the service's start, the table is read once: no answer, an error, or a table where 0x315 or 0x31A already exist
 //   (an iPhone on CarPlay) refuse sound through Android Auto for the service's life, and the phone keeps Bluetooth. A
 //   session also keeps Bluetooth when the last table read shows CarPlay's routes held by someone else.
+// - A service that is killed gives nothing back: its routes stay in the table, connected to nothing that plays, and
+//   the next one would take them for an iPhone's (#521: no more sound through Android Auto until the unit restarts).
+//   So what is to be given back is told at each step (toGiveBack; car_audio.cpp keeps it in a file), and the next
+//   service is given it (leftToGiveBack): those of its routes the first table still lists are ours, and given back at
+//   once, as at a stop.
 // - In a car where the service serves CarPlay's source itself (carplay_source.hpp, setOwnSource), those routes are
 //   nobody else's: iDrive builds 0x315 by itself as soon as the source is there, and it is asked for all the same,
 //   given back, and left when iDrive builds it again. What the car refused before, having no source to connect, is
@@ -100,6 +105,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <algorithm>
 #include <string>
@@ -173,6 +179,29 @@ inline bool parseConnectionTable(const uint8_t* data, size_t len, std::vector<ui
         connections.push_back(static_cast<uint16_t>((data[i] << 8) | data[i + 1]));
     }
     return true;
+}
+
+// Connections as text ("315 001"): the log's tables, and what is to be given back, in its file.
+inline std::string formatConnections(const std::vector<uint16_t>& connections) {
+    std::string out;
+    for (size_t i = 0; i < connections.size(); ++i) {
+        char b[8];
+        snprintf(b, sizeof(b), "%s%03x", out.empty() ? "" : " ", connections[i]);
+        out += b;
+    }
+    return out;
+}
+inline std::vector<uint16_t> readConnections(const char* text) {
+    std::vector<uint16_t> out;
+    for (;;) {
+        char* end = nullptr;
+        const unsigned long c = strtoul(text, &end, 16);
+        if (end == text || c > 0xFFFF) {
+            return out;  // the end, or not such a list
+        }
+        out.push_back(static_cast<uint16_t>(c));
+        text = end;
+    }
 }
 
 // A request for the ConnectionMaster: a read of its table (Get, [PosX 0][PosY 0]) or a build or removal
@@ -258,6 +287,9 @@ public:
 
     // ---- inputs ----
 
+    // What the service before this one was to give back when it was killed (its toGiveBack()). Before begin().
+    void leftToGiveBack(const std::vector<uint16_t>& connections) { left_ = connections; }
+
     // The start check: the table is read, and must come within kCheckMs (once the ConnectionMaster can be reached).
     void begin(uint32_t nowMs) {
         if (!begun_) {
@@ -311,7 +343,7 @@ public:
         }
         wantTable(nowMs);
         noteNextTable_ = true;
-        if ((foreign(kMediaConnection) && !ours(media_)) || (foreign(kGuidanceConnection) && !ours(guidance_))) {
+        if (routesTaken()) {
             why = "CarPlay's sound routes are in use";
             return false;
         }
@@ -500,7 +532,8 @@ public:
     void pictureShown() { driverInput_ = false; }
 
     // The vMOST link is gone: nothing can be sent any more. The music in progress is lost (the phone is told), the next
-    // sessions keep Bluetooth; a route the car holds stays built, until the driver picks a source in iDrive.
+    // sessions keep Bluetooth; a route the car holds stays built, until the driver picks a source in iDrive or the next
+    // service gives it back (toGiveBack).
     void linkLost(uint32_t nowMs) {
         if (media_.phase == kHeld || media_.phase == kAsking) {
             markLost(media_);
@@ -650,6 +683,26 @@ public:
     bool idle() const {
         return media_.phase == kIdle && guidance_.phase == kIdle && speech_.phase == kIdle && strays_.empty();
     }
+    // What the car holds for us, or may: our routes asked, held or not yet seen gone, and the source 0x315 took the
+    // place of. Should the service be killed now, the next one gives them back (leftToGiveBack). What the last one left
+    // stays in it until the first table.
+    std::vector<uint16_t> toGiveBack() const {
+        std::vector<uint16_t> out(left_);
+        const Route* routes[3] = {&media_, &guidance_, &speech_};
+        for (const Route* r : routes) {
+            bool mine = ours(*r);
+            for (size_t i = 0; i < strays_.size(); ++i) {
+                mine = mine || strays_[i].connection == r->connection;
+            }
+            if (mine) {
+                out.push_back(r->connection);
+            }
+        }
+        if (ours(media_) && replaced()) {
+            out.push_back(replaced());
+        }
+        return out;
+    }
     // The maintenance profile: each step noted for the service's log. Off by default.
     void setReporting(bool on) { report_ = on; }
     // The notes since the last call, oldest first.
@@ -743,6 +796,17 @@ private:
 
     // One of CarPlay's routes is in the table, and may be someone else's: never when its source is ours.
     bool foreign(uint16_t connection) const { return !ownSource_ && contains(table_, connection); }
+    // The source 0x315 took the place of: as learnt, then while it is asked for again in its place; 0 when not known.
+    uint16_t replaced() const {
+        if (previous_ || keptPrevious_) {
+            return previous_ ? previous_ : keptPrevious_;
+        }
+        return media_.fkt == kBuildFkt && media_.target != kMediaConnection ? media_.target : 0;
+    }
+    // Someone else has CarPlay's routes: an iPhone.
+    bool routesTaken() const {
+        return (foreign(kMediaConnection) && !ours(media_)) || (foreign(kGuidanceConnection) && !ours(guidance_));
+    }
 
     // CarPlay's routes themselves were refused, perhaps because nothing served their source (setOwnSource).
     void refuseRoutes(const char* why) {
@@ -876,13 +940,7 @@ private:
         return out.empty() ? "-" : out;
     }
     static std::string list(const std::vector<uint16_t>& table) {
-        std::string out;
-        for (size_t i = 0; i < table.size(); ++i) {
-            char b[8];
-            snprintf(b, sizeof(b), "%s%03x", out.empty() ? "" : " ", table[i]);
-            out += b;
-        }
-        return out.empty() ? "empty" : out;
+        return table.empty() ? "empty" : formatConnections(table);
     }
     void noteSent(const Route& r) {
         if (r.fkt == kBuildFkt && r.target == r.connection) {
@@ -1012,15 +1070,17 @@ private:
 
     void onTable(uint32_t nowMs) {
         if (check_ == kChecking || noteNextTable_) {
-            note("table at %s: %s", check_ == kChecking ? "start" : "session start", list(table_).c_str());
+            note("table at %s: %s%s%s", check_ == kChecking ? "start" : "session start", list(table_).c_str(),
+                 left_.empty() ? "" : "; left by the last service: ", formatConnections(left_).c_str());
             noteNextTable_ = false;
             noted_ = table_;
         } else if ((anyHeld() || reasking_) && table_ != noted_) {
             note("table changed: %s", list(table_).c_str());
             noted_ = table_;
         }
+        adoptLeft(nowMs);
         if (check_ == kChecking) {
-            if (foreign(kMediaConnection) || foreign(kGuidanceConnection)) {
+            if (routesTaken()) {
                 refuseRoutes("CarPlay's sound routes are in use");
             } else {
                 check_ = kUsable;
@@ -1121,7 +1181,7 @@ private:
                         menu_ = kRetaking;  // still wanted: asked again at once
                     }
                     if (listed && !ownSource_) {  // ours: iDrive built it again, the next session may ask
-                        refuse("the car kept CarPlay's sound route");
+                        refuseRoutes("the car kept CarPlay's sound route");
                     }
                 }
             }
@@ -1129,6 +1189,27 @@ private:
         if (media_.phase == kHeld && learning_) {
             learnPrevious(nowMs);
         }
+    }
+
+    // The first table: a route the last service left in it is ours, and not wanted: given back next, as at a stop, to
+    // the source it had taken the place of. One that is not listed any more went when the driver picked a source, or
+    // with the car's sound: nothing to give back.
+    void adoptLeft(uint32_t nowMs) {
+        if (left_.empty()) {
+            return;
+        }
+        Route* routes[3] = {&media_, &guidance_, &speech_};
+        for (Route* r : routes) {
+            if (contains(left_, r->connection) && contains(table_, r->connection)) {
+                r->phase = kHeld;
+                r->since = nowMs;
+            }
+        }
+        const std::vector<uint16_t>::const_iterator before = std::find_if(left_.begin(), left_.end(), isEntertainment);
+        if (media_.phase == kHeld && before != left_.end()) {
+            previous_ = *before;
+        }
+        left_.clear();
     }
 
     // The entertainment connections that left the table since 0x315 was asked: exactly one is the source it took the
@@ -1417,6 +1498,7 @@ private:
     bool routeRefused_;  // refuseRoutes()
     bool begun_;
     uint32_t checkSince_;
+    std::vector<uint16_t> left_;    // what a killed service left to give back, until the first table
     std::vector<uint16_t> table_;   // the last whole table seen
     std::vector<uint16_t> before_;  // the table before 0x315 was asked
     bool tableWanted_;              // a read of the table is to be sent, from tableDueAt_

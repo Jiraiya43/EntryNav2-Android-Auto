@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "atomic_file.hpp"
 #include "car_audio.hpp"
 #include "evo_audio_out.hpp"
 #include "evo_log.hpp"
@@ -708,6 +709,12 @@ public:
         s.fkt = m.fkt;
         s.op = m.op;
         s.data.assign(m.data, m.data + m.len);
+        if (!routesFile.empty() && m.fkt == A::kBuildFkt && !A::isEntertainment((m.data[2] << 8) | m.data[3])) {
+            char text[64];
+            CHECK(evo::readRegularTextFile(routesFile.c_str(), text, sizeof(text)) > 0);
+            const std::vector<uint16_t> kept = A::readConnections(text);
+            CHECK(std::count(kept.begin(), kept.end(), (m.data[2] << 8) | m.data[3]) == 1);  // before it goes
+        }
         s.mediaOpen = count(evo::kMediaPcm, kOpenNow) != 0;
         s.guidanceOpen = count(evo::kGuidancePcm, kOpenNow) != 0;
         s.voiceOpen = count(evo::kVoicePcm, kOpenNow) != 0;
@@ -816,7 +823,8 @@ public:
     std::vector<uint16_t> car;
     bool refuseShadow;
     bool failSends;
-    int failNext;  // that many sends refused by vmostd
+    int failNext;            // that many sends refused by vmostd
+    std::string routesFile;  // where each route must be named before it is asked for
     int pumps;
     bool shadowOn() const { return shadowOn_; }
     int shadows() const { return shadows_; }
@@ -855,11 +863,16 @@ std::string fakeProc(const char* name) {
 
 // A started service whose start check passed, a session that declared the sinks, and the phone's music held on 0x315
 // with FM before it.
+void musicPlays(evo::CarAudio& car, FakePort& port);
 void musicHeld(evo::CarAudio& car, FakePort& port) {
     CHECK(car.start(onLoss, nullptr));
     tick(car, port);
     CHECK(port.lastIsGet());
     port.table({0x001});
+    musicPlays(car, port);
+}
+// The session and its music, on a service whose start check passed.
+void musicPlays(evo::CarAudio& car, FakePort& port) {
     CHECK(evo::CarAudio::pathQuery(&car));
     tick(car, port);
     port.table({0x001});
@@ -1819,6 +1832,82 @@ void checkDetails() {
     puts("PASS car audio, maintenance profile: each step of the exchange logged; without it, nothing");
 }
 
+// A service killed while the car holds the phone's music (#521): the file named its route before the car got the
+// request, and the next service gives it back first, then plays its phone's music. A service that stops leaves no file,
+// one that lost the car's answers leaves it for the next.
+void checkKilled() {
+    char dir[] = "/tmp/entry-car-audio-kill-XXXXXX";
+    CHECK(mkdtemp(dir));
+    const std::string file = std::string(dir) + "/routes", carPlay = fakeProc("CARPLAY");
+    evo::CarAudio::setCarForTest(carPlay.c_str());
+    const auto kept = [&file]() {
+        char text[64] = "";
+        return std::string(evo::readRegularTextFile(file.c_str(), text, sizeof(text)) < 0 ? "none" : text);
+    };
+    const auto written = [&file]() {  // when, in ns: a new file each time
+        struct stat st;
+        CHECK(stat(file.c_str(), &st) == 0);
+        return st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+    };
+    {
+        evo::CarAudio car;
+        car.keepRoutes(file.c_str());
+        FakePort port(car);
+        port.routesFile = file;
+        musicHeld(car, port);
+        CHECK(kept() == "315 001");
+        const std::vector<uint8_t> voice = pcm(100, 16000, 1);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+        evo::CarAudio::onAudio(8, aa::AudioEvent::kData, 0, voice.data(), voice.size(), &car);
+        tick(car, port);
+        CHECK(port.lastConnection() == A::kGuidanceConnection && kept() == "315 31a 001");
+    }  // gone without finish(): nothing was given back
+    CHECK(kept() == "315 31a 001");
+    const long long leftAt = written();
+    usleep(20000);  // more than the file system's clock ticks
+    {
+        evo::CarAudio car;
+        car.keepRoutes(file.c_str());
+        FakePort port(car);
+        port.routesFile = file;
+        CHECK(car.start(onLoss, nullptr));
+        tick(car, port);
+        CHECK(port.lastIsGet() && kept() == "315 31a 001" && written() == leftAt);  // nothing new to write
+        port.table({A::kMediaConnection, A::kGuidanceConnection});
+        const size_t from = port.sent.size();
+        tick(car, port);
+        CHECK(port.requests(from, A::kBuildFkt, 0x001) == 1);
+        CHECK(port.requests(from, A::kRemoveFkt, A::kGuidanceConnection) == 1 && kept() == "315 31a 001");
+        port.answerAll(from);
+        tick(car, port);
+        CHECK(port.lastIsGet());
+        port.table({0x001});
+        tick(car, port);
+        CHECK(kept() == "none");
+        musicPlays(car, port);
+        CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }) && kept() == "315 001");
+        port.answerInPump();
+        car.finish(port);
+        CHECK(kept() == "none" && port.car.size() == 1 && port.car[0] == 0x001);
+        car.stop();
+    }
+    {
+        evo::CarAudio car;  // the vMOST link gone at the stop: nothing can be given back
+        car.keepRoutes(file.c_str());
+        FakePort port(car);
+        musicHeld(car, port);
+        port.failSends = true;
+        car.finish(port);
+        CHECK(kept() == "315 001");
+        car.stop();
+    }
+    unlink(file.c_str());
+    rmdir(dir);
+    puts(
+        "PASS car audio, a killed service: its routes in a file before the car is asked, given back first by the next "
+        "one, whose music then plays; no file left by a stop");
+}
+
 // The music that the switch from Bluetooth audio paused (platform/music_resume.hpp): the phone told to play once the
 // car lists 0x315, through the service's callback, called with no lock of CarAudio's held; not when the driver did
 // something first, whoever got it, nor for a call, the Assistant, the session's end or a route lost.
@@ -2008,6 +2097,7 @@ int main(int argc, char** argv) {
     checkLines(logPath);
     unlink(logPath);
     checkDetails();
+    checkKilled();
     checkMusicResumed();
     checkMutePause();
     checkSourceOwner();
