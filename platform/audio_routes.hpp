@@ -49,6 +49,20 @@
 //   built again at the end is then that one. A key sent to the phone is the phone's, whatever iDrive does with its
 //   copy. What the service does not see (a favourite key, the wheel's source key, a spoken command) is the reason for
 //   the 30 s and the once.
+// - The first 0x315 since the service's start, when no table so far had an entertainment source, is given back as soon
+//   as it is listed and asked again at once, its output closed meanwhile: about 0.6 s, once. It is for iDrive's track
+//   menu, the one the steering wheel's thumbwheel opens on the cluster and the head-up display. iDrive tells that menu
+//   what plays when its current player changes (CEntModeButtonService::alignModeHandler) or when a player comes or
+//   goes. After a drive that ended on 0x315 it starts with CarPlay as the last source to bring back
+//   (CHmiAudioSink::getPendingLUMSource): its current player is CarPlay's already, not playing, a first 0x315 changes
+//   nothing, and the menu shows no track until something else does. Given back, no player is current, and 0x315 is a
+//   change again. Read in HmiMain3D and libhmiaudio (202111011321), not measured in a car. What cars showed: on a G20,
+//   Apple CarPlay and the phone's tracks where 0x315 took the place of a source, nothing in an 86 minute drive whose
+//   first 0x315, 21 minutes after the start, took the place of none; on an X2 F39 (202402191339), the tracks after
+//   one from nothing 53 s after the start, when players still come. Not in a car whose CarPlay source is the service's
+//   own: iDrive has no CarPlay player there. It never costs the sound: a 0x315 the car keeps is played as it is, and a
+//   second one refused is asked once more before the refusal counts. An entertainment source that came between the two
+//   is the driver's pick, unless iDrive brought it back by itself.
 // - Giving back waits for the route's output to be closed. 0x315: the source it took the place of is built again, as
 //   when the driver picks it in iDrive; without one, 0x315 is removed. Then the table is read: a route still there is
 //   removed again, 3 requests in all.
@@ -208,6 +222,7 @@ public:
           learning_(false),
           previous_(0),
           keptPrevious_(0),
+          menu_(kUntold),
           reasks_(0),
           reaskAt_(0),
           reasking_(false),
@@ -341,6 +356,9 @@ public:
     // The phone's music played its first sound since its stream started: its route is wanted.
     void mediaStarted(uint32_t /*nowMs*/) {
         if (inSession_ && usable()) {
+            if (!mediaWanted_ && menu_ != kUntold) {
+                menu_ = kTold;  // the music of another moment: the two takes were the last one's
+            }
             mediaWanted_ = true;
             media_.session = session_;
         }
@@ -607,14 +625,14 @@ public:
     bool begun() const { return begun_; }
     // The outputs may play: the route is the car's answer and still wanted. For the prompts', the route of the prompt
     // of the moment: 0x319 when promptOnSpeech() (its output pcm.tts), 0x31A otherwise (pcm.carplay_alt).
-    bool mediaHeld() const { return media_.phase == kHeld && mediaWanted_; }
+    bool mediaHeld() const { return media_.phase == kHeld && mediaWanted_ && menu_ != kTelling; }
     bool guidanceHeld() const { return promptRoute().phase == kHeld && (promptOn_ || releasing_); }
     bool promptOnSpeech() const { return promptSpeech_; }
     MusicSwitch musicSwitch() const {
         MusicSwitch s;
         s.asked = mediaAsks_;
         s.fromBluetooth = haveBefore_ && contains(before_, kBluetoothConnection);
-        s.listed = media_.phase == kHeld && media_.seen && contains(table_, kMediaConnection) &&
+        s.listed = media_.phase == kHeld && media_.seen && menu_ != kTelling && contains(table_, kMediaConnection) &&
                    !contains(table_, kBluetoothConnection);
         s.wanted = mediaWanted_;
         s.muted = contains(table_, kMuteConnection);
@@ -651,6 +669,9 @@ public:
 private:
     enum Phase { kIdle, kSnapshot, kAsking, kHeld, kGivingBack, kVerifying };
     enum Action { kNoAction, kAsk, kGiveBack, kRelease };
+    // iDrive's track menu: no entertainment source in any table yet; the first 0x315, held only to be given back; the
+    // second one, asked at once after it; nothing more to do for the menu.
+    enum Menu { kUntold, kTelling, kRetaking, kTold };
 
     // One of the connections, and its one request in flight.
     struct Route {
@@ -869,8 +890,9 @@ private:
         } else if (r.fkt == kBuildFkt) {
             note("gives back 0x%03x: builds 0x%03x again (handle 0x%04x)", r.connection, r.target, r.handle);
         } else {
-            note("gives back 0x%03x: removes it (handle 0x%04x, try %u of %u)", r.connection, r.handle, r.tries,
-                 kGiveBackTries);
+            note("gives back 0x%03x: removes it (handle 0x%04x, try %u of %u)%s", r.connection, r.handle, r.tries,
+                 kGiveBackTries,
+                 &r == &media_ && menu_ == kTelling ? ", asked again at once for iDrive's track menu" : "");
         }
     }
 
@@ -912,7 +934,8 @@ private:
         if (media_.phase == kIdle && mediaWanted_ && (!reaskAt_ || reached(reaskAt_, nowMs))) {
             return kAsk;
         }
-        if (media_.phase == kHeld && !mediaWanted_ && (closing_ || !learning_) && mediaClosed_) {
+        const bool back = !mediaWanted_ || (menu_ == kTelling && media_.seen);
+        if (media_.phase == kHeld && back && (closing_ || !learning_) && mediaClosed_) {
             return kGiveBack;
         }
         return kNoAction;
@@ -1010,6 +1033,9 @@ private:
                 refusalCounts();
             }
         }
+        if (menu_ == kUntold && std::any_of(table_.begin(), table_.end(), isEntertainment)) {
+            menu_ = kTold;  // iDrive has a player of its own: 0x315 in its place is a change
+        }
         const bool own = adoptOwnSource(nowMs);
         if (reasking_) {
             const char* why = driversChoice(nowMs);
@@ -1026,6 +1052,8 @@ private:
                 media_.phase = kIdle;  // someone else holds CarPlay's media route: an iPhone came
                 mediaWanted_ = false;
                 markLost(media_);
+            } else if (menu_ == kRetaking && pickedMeanwhile(nowMs)) {
+                leaveDropped("another source took it");
             } else {
                 media_.phase = kAsking;
                 askMedia(nowMs);
@@ -1078,12 +1106,20 @@ private:
                 }
             } else if (r->phase == kVerifying) {
                 note(listed ? "0x%03x still listed after giving it back" : "0x%03x gone from the table", r->connection);
-                if (listed && r->tries < kGiveBackTries) {
+                const bool telling = r == &media_ && menu_ == kTelling && mediaWanted_;
+                if (listed && telling) {
+                    menu_ = kTold;  // the car keeps it: the music plays, iDrive's menu stays as it was
+                    r->phase = kHeld;
+                    heldTable_ = table_;
+                } else if (listed && r->tries < kGiveBackTries) {
                     ++r->tries;
                     r->phase = kGivingBack;
                     request(*r, kRemoveFkt, r->connection, nowMs);
                 } else {
                     r->phase = kIdle;
+                    if (telling) {
+                        menu_ = kRetaking;  // still wanted: asked again at once
+                    }
                     if (listed && !ownSource_) {  // ours: iDrive built it again, the next session may ask
                         refuse("the car kept CarPlay's sound route");
                     }
@@ -1156,6 +1192,19 @@ private:
         }
         return any;
     }
+    // Between the two takes of 0x315 for iDrive's track menu: an entertainment source came. The driver's pick, unless
+    // it is iDrive's own (ownSource): 0x315 then takes its place, and it is built again at the end.
+    bool pickedMeanwhile(uint32_t nowMs) {
+        bool any = false;
+        for (size_t i = 0; i < table_.size(); ++i) {
+            any = any || (isEntertainment(table_[i]) && newcomer(table_[i]));
+        }
+        if (any && ownSource(nowMs)) {
+            restored_ = true;
+            return false;
+        }
+        return any;
+    }
     // 0x315, wanted, just left the table or waits to be asked again, and iDrive's own source is in its place
     // (ownSource): from now that source counts as there before, so that 0x315 is asked again as when the car drops it.
     // True when this table was taken so.
@@ -1214,6 +1263,14 @@ private:
                  r.phase == kAsking && table_.empty() ? " (nothing connected in the last table)" : "");
         }
         if (r.phase == kAsking) {
+            if (!granted && &r == &media_ && menu_ == kRetaking && mediaWanted_) {
+                // The car had just granted it, and may still be busy with its removal: asked once more in a moment.
+                menu_ = kTold;
+                r.phase = kIdle;
+                reaskAt_ = nowMs + kReaskMs;
+                reasking_ = true;
+                return;
+            }
             if (!granted) {
                 r.phase = kIdle;
                 if (!judging_ && !judgingSpeech_) {
@@ -1246,7 +1303,8 @@ private:
             wantTable(nowMs);  // to see it listed, and what it took the place of
             if (&r == &media_) {
                 previous_ = 0;
-                learning_ = haveBefore_;
+                menu_ = menu_ == kUntold && haveBefore_ && !ownSource_ ? kTelling : kTold;
+                learning_ = haveBefore_ && menu_ != kTelling;  // the first one took the place of nothing
                 learnUntil_ = nowMs + kLearnMs;
             }
         } else if (r.phase == kGivingBack) {
@@ -1382,6 +1440,7 @@ private:
     // The car dropped 0x315 (no source in its place): the source learnt before, built again at the end if asking
     // again learns none; the times it was asked again in this session; when it is asked again, 0 when not waiting.
     uint16_t keptPrevious_;
+    Menu menu_;
     unsigned reasks_;
     uint32_t reaskAt_;
     bool reasking_;              // dropped by the car, to be asked again: from the drop to the build sent

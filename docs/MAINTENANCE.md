@@ -398,6 +398,18 @@ During a session the sound never ends or delays Android Auto:
   (`THUMBWHEEL_PRESS code=85`); held a second or more, or pressed while turning, it does nothing. iDrive scrolls the
   cluster's lists with the wheel, and they open from its phone, MODE and voice buttons: for 12 s after one of those, and
   after each turn or press meanwhile, the wheel leaves the music alone; so it does during a call. Tried in an F20.
+- The first music of a start, when nothing played in the car before it: `0x315` is given back as soon as the car lists
+  it, and asked again at once, the output closed meanwhile. It takes about 0.6 s, once per start of the service, and
+  that music may lose a fraction of a second at its start. Without it, that track selection shows no track until the
+  music takes the route again, a whole drive long on a G20: iDrive tells the cluster what plays when its current player
+  changes or when a player comes or goes, and after a drive that ended on the phone's music it starts with CarPlay as
+  its current player already, waiting for an iPhone. Read in iDrive's program (`202111011321`), not measured in a car.
+  In line with that G20's logs: the selection showed *Apple CarPlay* and the tracks where the music took the place of a
+  source, nothing where it took the place of none. An X2 F39 (`202402191339`) showed them in that case too, its music
+  having come 53 s after the start, when iDrive's players still come. **Tested on PC only.** Not where the service
+  serves CarPlay's source itself. A car that keeps `0x315` plays it as it is, a second request it refuses is sent once
+  more 2 s later, and a source picked meanwhile is left alone. The `[CarAudio]` line: `gives back 0x315: removes it
+  (…), asked again at once for iDrive's track menu`.
 - What `CARPLAY` tells iDrive while the music plays (CarPlay's source `0x24/0x70`), since iDrive sends its own skips
   there and the service cannot read them (a copy of a block only gives what the block says, never what is asked of
   it): one `[CarPlay]` line with its device record, which says how iDrive skips (`iAP2PlaybackControl 0xce0`, which
@@ -432,11 +444,11 @@ and no BMW file is changed:
 | `24.70.C9D` Get (CurrentAudioFileInfo, read only) | With the box ticked: when the controller reader starts; once the music leaves the route, at the end of the session and when Android Auto stops, if ours was shown (`CARPLAY` then gives iDrive its own) |
 | `24.70.C9D` Status to `0xFFFF` `[00 01][01 2A]` then the title, artist and album (`[00]`, UTF-16BE, `[00 00]` each) | With the box ticked, while the phone's music is on the route: each new track, a second apart at most; again after `CARPLAY`'s own |
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
-| `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
+| `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; again at once after the first one of a start that took the place of nothing (above); 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
 | `03.00.053` StartResultAck `[handle][03 19]` | The Assistant's voice starts (the microphone open, or its answer within 5 s), not during a call, until the car refuses it once (as `CARPLAY` builds it for Siri) |
 | `03.00.053` StartResultAck `[handle][previous connection]` | End: the entertainment source `0x315` took the place of, connected again |
-| `03.00.054` StartResultAck `[handle][03 15]`, `[handle][03 1A]` or `[handle][03 19]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt or the Assistant's voice; again (3 requests at most) while the table still lists it; again when a build given up is granted late |
+| `03.00.054` StartResultAck `[handle][03 15]`, `[handle][03 1A]` or `[handle][03 19]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt or the Assistant's voice; the first `0x315` of a start that took the place of nothing (above); again (3 requests at most) while the table still lists it; again when a build given up is granted late |
 
 The handles are `0xEA00` to `0xEAFF` (CarPlay's are `0xC3nn`). A request `vmostd` does not take is sent again 500 ms
 later, while the connection holds. The sound itself goes to the ALSA outputs, and the phone gets an unsolicited audio focus loss over Android Auto
@@ -457,10 +469,11 @@ To be checked in a car first, in this order, car parked:
    when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
    (`hmi.graphicalContext`).
 9. The steering wheel's track buttons with the phone's music: next and previous track, once each per press; its
-   thumbwheel, or a MINI's track buttons: iDrive's track selection opens, a press confirms, one track. In a car without
-   BMW's CarPlay: one turn, or one press of a MINI's button, one track, and the wheel pressed, or OK, pauses the music,
-   then plays it on. With the box unticked (Bluetooth audio), as before, one track per press. If nothing skips: the
-   `[Knob]` lines say what the wheel and the centre console sent, and the `[CarPlay]` lines whether iDrive's skip reached
+   thumbwheel, or a MINI's track buttons: iDrive's track selection opens, a press confirms, one track; the same on the
+   drive after one that ended on the phone's music, with nothing played in the car before it. In a car without BMW's
+   CarPlay: one turn, or one press of a MINI's button, one track, and the wheel pressed, or OK, pauses the music, then
+   plays it on. With the box unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]`
+   lines say what the wheel and the centre console sent, and the `[CarPlay]` lines whether iDrive's skip reached
    `CARPLAY`.
 10. An iPhone on CarPlay in the same car: CarPlay unchanged.
 11. MEDIA and the cluster while the phone's music plays: iDrive believes CarPlay plays, so MEDIA may open CarPlay's

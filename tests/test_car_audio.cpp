@@ -1573,6 +1573,48 @@ void checkLines(const char* logPath) {
     puts("PASS car audio: one line says why, once per service and once for a session's reason");
 }
 
+// The first music of a start, nothing playing in the car: its route is given back and asked again for iDrive's track
+// menu, the output opened only for the second one, with the music that waited, and the phone never told of a loss.
+void checkMusicFromNothing() {
+    evo::CarAudio car;
+    FakePort port(car);
+    const unsigned opens = count(evo::kMediaPcm, kOpens);
+    g_losses = 0;
+    CHECK(car.start(onLoss, nullptr));
+    tick(car, port);
+    port.table({0x084, 0x085});
+    CHECK(evo::CarAudio::pathQuery(&car));
+    tick(car, port);
+    port.table({0x084, 0x085});
+    evo::CarAudio::onAudio(9, aa::AudioEvent::kStart, 0, nullptr, 0, &car);
+    const std::vector<uint8_t> music = pcm(300, 48000, 2);
+    evo::CarAudio::onAudio(9, aa::AudioEvent::kData, 0, music.data(), music.size(), &car);
+    const size_t from = port.sent.size();
+    port.answerInPump();  // from here, the model of the car answers: its table, the builds and the removals
+    unsigned turns = 0;
+    CHECK(within(3000, [&] {
+        tick(car, port);
+        port.pump(1);
+        ++turns;
+        const bool held = evo::CarAudio::musicOnRoute(&car);
+        CHECK(held || count(evo::kMediaPcm, kOpens) == opens);  // never opened before it is there to stay
+        return held;
+    }));
+    CHECK(port.requests(from, A::kBuildFkt, A::kMediaConnection) == 2);
+    CHECK(port.requests(from, A::kRemoveFkt, A::kMediaConnection) == 1);
+    CHECK(within(2000, [&] {
+        tick(car, port);
+        return count(evo::kMediaPcm, kOpens) == opens + 1;
+    }));
+    for (int i = 0; i < 20; ++i) {
+        tick(car, port);
+        port.pump(1);
+    }
+    CHECK(evo::CarAudio::musicOnRoute(&car) && g_losses == 0);
+    CHECK(port.requests(from, A::kBuildFkt, A::kMediaConnection) == 2);  // once
+    car.stop();
+}
+
 }  // namespace
 
 // A file holds a line that contains text (the log written so far, stdout flushed first).
@@ -1943,6 +1985,7 @@ int main(int argc, char** argv) {
     checkVoice();
     checkStampedMusic(false);
     checkStampedMusic(true);
+    checkMusicFromNothing();
     fflush(stdout);
     dup2(console, 1);
     puts(
@@ -1958,6 +2001,10 @@ int main(int argc, char** argv) {
         "stamped music placed on the phone's clock, its picture due about the latency after it, 0.8 s over the "
         "unit's Wi-Fi and 0.2 s over USB, its acks a tenth of a second after it came; after a stall, the "
         "latency grown and the acks' lead with it; forgotten at the session's end");
+    puts(
+        "PASS car audio: the first music of a start with nothing playing takes its route twice, the output opened "
+        "once, "
+        "for the second, the phone told of nothing");
     checkLines(logPath);
     unlink(logPath);
     checkDetails();

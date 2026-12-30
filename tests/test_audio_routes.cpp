@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -1752,10 +1753,287 @@ void checkOwnSource() {
         "it at the end; what the car refused before forgotten, not another refusal");
 }
 
+// A car with nothing playing: its amplifier's two connections alone (a G20's tables, the night of the 86 minute drive
+// whose track menu stayed closed).
+const std::initializer_list<uint16_t> kSilent = {0x084, 0x085};
+const std::initializer_list<uint16_t> kSilentWithOurs = {0x084, 0x085, A::kMediaConnection};
+
+void silentCar(AudioRoutes& r) {
+    r.begin(0);
+    CHECK(due(r, 0).size() == 1);
+    sendTable(r, kSilent, 20);
+    CHECK(r.check() == AudioRoutes::kUsable);
+    session(r, 500, kSilent);
+}
+
+// The first 0x315, asked at 1000: granted and listed, its output kept closed; returns the removal asked at 1350.
+std::string firstTake(AudioRoutes& r) {
+    const uint16_t h = handleOf(askMedia(r, kSilent, 1000));
+    answer(r, A::kBuildFkt, A::kOpResultAck, h, 1330);
+    CHECK(!r.mediaHeld());
+    const std::vector<std::string> read = due(r, 1330);
+    CHECK(read.size() == 1 && read[0] == "get");
+    sendTable(r, kSilentWithOurs, 1350);
+    CHECK(!r.mediaHeld() && !r.musicSwitch().listed && r.musicSwitch().wanted);
+    const std::vector<std::string> back = due(r, 1350);
+    CHECK(back.size() == 1 && starts(back[0], "remove 315 ") && handleOf(back[0]) != h);
+    return back[0];
+}
+
+// Given back at 1450, gone at 1470: the table read, then 0x315 asked again; returns its request.
+std::string secondAsked(AudioRoutes& r, const std::string& back) {
+    const std::vector<std::string> next = givenBack(r, back, A::kOpResultAck, 1450, kSilent);
+    CHECK(next.size() == 1 && next[0] == "get" && !r.takeLost());
+    sendTable(r, kSilent, 1480);
+    const std::vector<std::string> build = due(r, 1480);
+    CHECK(build.size() == 1 && starts(build[0], "build 315 "));
+    return build[0];
+}
+
+// iDrive's track menu follows 0x315 only when its current player changes: the first one from nothing is given back
+// and asked again at once, once, and never at the price of the sound.
+void checkFirstFromNothing() {
+    {
+        AudioRoutes r;
+        r.setReporting(true);
+        silentCar(r);
+        const std::string build = secondAsked(r, firstTake(r));
+        granted(r, handleOf(build), 1780, kSilentWithOurs);
+        CHECK(r.mediaHeld() && r.musicSwitch().listed && !r.takeLost());
+        CHECK(due(r, 1800).empty());
+        std::vector<std::string> notes;
+        r.takeEvents(notes);
+        CHECK(std::count(notes.begin(), notes.end(),
+                         "gives back 0x315: removes it (handle 0xea01, try 1 of 3), asked again at once for iDrive's "
+                         "track menu") == 1);
+        // The next session of the same start takes it once, though nothing plays; what it gives back is noted as ever.
+        CHECK(routesDue(r, 1780 + A::kLearnMs, kSilentWithOurs).empty());
+        r.sessionEnded(20000);
+        const std::vector<std::string> back = routesDue(r, 20000, kSilentWithOurs);
+        CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+        CHECK(givenBack(r, back[0], A::kOpResultAck, 20100, kSilent).empty() && r.idle());
+        r.takeEvents(notes);
+        CHECK(std::count(notes.begin(), notes.end(), "gives back 0x315: removes it (handle 0xea03, try 1 of 3)") == 1);
+        session(r, 30000, kSilent);
+        granted(r, handleOf(askMedia(r, kSilent, 31000)), 31300, kSilentWithOurs);
+        CHECK(r.mediaHeld() && due(r, 31400).empty());
+    }
+    for (int seen = 0; seen < 3; ++seen) {
+        AudioRoutes r;  // an entertainment source at the start, at the session or before the music, gone or not: once
+        r.begin(0);
+        due(r, 0);
+        const std::initializer_list<uint16_t> radio = {0x084, 0x085, kFm};
+        sendTable(r, seen == 0 ? radio : kSilent, 20);
+        session(r, 500, seen == 1 ? radio : kSilent);
+        const uint16_t h = handleOf(askMedia(r, seen == 2 ? radio : kSilent, 1000));
+        granted(r, h, 1330, kSilentWithOurs);
+        CHECK(r.mediaHeld() && due(r, 1360).empty());
+    }
+    {
+        AudioRoutes r;  // a prompt of the BMW navigation is not one: twice
+        r.begin(0);
+        due(r, 0);
+        sendTable(r, {0x084, 0x085, kNavOwn, kOther}, 20);
+        session(r, 500, kSilent);
+        CHECK(!firstTake(r).empty());
+    }
+    {
+        AudioRoutes r;  // CarPlay's source is the service's own: iDrive has no CarPlay player, once
+        silentCar(r);
+        r.setOwnSource(true, 900);
+        granted(r, handleOf(askMedia(r, kSilent, 1000)), 1330, kSilentWithOurs);
+        CHECK(r.mediaHeld() && due(r, 1360).empty());
+    }
+    {
+        AudioRoutes r;  // no table before the request: what plays is not known, once
+        silentCar(r);
+        r.mediaStarted(1000);
+        CHECK(due(r, 1000).size() == 1);
+        const std::vector<std::string> build = due(r, 1000 + A::kTableAnswerMs);
+        CHECK(build.size() == 1 && starts(build[0], "build 315 "));
+        granted(r, handleOf(build[0]), 3300, kSilentWithOurs);
+        CHECK(r.mediaHeld() && due(r, 3330).empty());
+    }
+    puts(
+        "PASS audio routes, iDrive's track menu: the first 0x315 from nothing given back once listed and asked again "
+        "at once, its output closed meanwhile, once a start; not after an entertainment source, nor with the "
+        "service's own CarPlay source");
+}
+
+void checkFirstFromNothingKept() {
+    for (const uint32_t op : {A::kOpResultAck, A::kOpErrorAck}) {
+        AudioRoutes r;  // the car keeps it, its removal granted or refused: it plays, and goes at the end as any
+        silentCar(r);
+        CHECK(givenBack(r, firstTake(r), op, 1450, kSilentWithOurs).empty());
+        CHECK(r.mediaHeld() && r.musicSwitch().listed && !r.takeLost() && r.check() == AudioRoutes::kUsable);
+        r.sessionEnded(3000);
+        std::vector<std::string> back = due(r, 3000);
+        for (unsigned i = 0; i < A::kGiveBackTries; ++i) {  // still listed then: its removal asked 3 times, as before
+            CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+            back = givenBack(r, back[0], A::kOpResultAck, 3100 + i * 100, kSilentWithOurs);
+        }
+        CHECK(back.empty() && r.check() == AudioRoutes::kRefused);
+    }
+    {
+        AudioRoutes r;  // the second one refused: asked once more, granted
+        silentCar(r);
+        const std::string build = secondAsked(r, firstTake(r));
+        answer(r, A::kBuildFkt, A::kOpErrorAck, handleOf(build), 1500);
+        CHECK(!r.mediaHeld() && !r.takeLost() && r.check() == AudioRoutes::kUsable);
+        CHECK(r.dueInMs(1500 + A::kReaskMs - 40) == 40 && due(r, 1500 + A::kReaskMs - 1).empty());
+        CHECK(due(r, 1500 + A::kReaskMs).size() == 1);
+        sendTable(r, kSilent, 3520);
+        const std::vector<std::string> again = due(r, 3520);
+        CHECK(again.size() == 1 && starts(again[0], "build 315 "));
+        granted(r, handleOf(again[0]), 3800, kSilentWithOurs);
+        CHECK(r.mediaHeld() && due(r, 3830).empty() && !r.takeLost());
+    }
+    {
+        AudioRoutes r;  // refused twice: the car's refusal, as any
+        silentCar(r);
+        const std::string build = secondAsked(r, firstTake(r));
+        answer(r, A::kBuildFkt, A::kOpErrorAck, handleOf(build), 1500);
+        due(r, 1500 + A::kReaskMs);
+        sendTable(r, kSilent, 3520);
+        const std::vector<std::string> again = due(r, 3520);
+        CHECK(again.size() == 1);
+        answer(r, A::kBuildFkt, A::kOpErrorAck, handleOf(again[0]), 3600);
+        CHECK(r.takeLost() && r.check() == AudioRoutes::kUsable);
+        due(r, 3600);
+        sendTable(r, kSilent, 3620);
+        due(r, 3600 + A::kJudgeMs);
+        sendTable(r, kSilent, 3620 + A::kJudgeMs);
+        CHECK(r.check() == AudioRoutes::kRefused && !strcmp(r.refusal(), "the car refused its media route"));
+    }
+    {
+        AudioRoutes r;  // it left the table by itself as it was listed: the car's drop, asked again as any
+        silentCar(r);
+        const uint16_t h = handleOf(askMedia(r, kSilent, 1000));
+        answer(r, A::kBuildFkt, A::kOpResultAck, h, 1330);
+        due(r, 1330);
+        sendTable(r, kSilentWithOurs, 1350);
+        sendTable(r, kSilent, 1351);
+        CHECK(due(r, 1351).empty() && due(r, 1351 + A::kReaskMs).size() == 1);
+        sendTable(r, kSilent, 3370);
+        const std::vector<std::string> build = due(r, 3370);
+        CHECK(build.size() == 1 && starts(build[0], "build 315 "));
+        granted(r, handleOf(build[0]), 3700, kSilentWithOurs);
+        CHECK(r.mediaHeld() && due(r, 3730).empty());
+    }
+    puts(
+        "PASS audio routes, iDrive's track menu: never at the price of the sound: a 0x315 the car keeps plays, the "
+        "second one refused is asked once more before it counts, one the car drops is asked again");
+}
+
+void checkPickedMeanwhile() {
+    {
+        AudioRoutes r;  // the radio picked in iDrive between the two: the driver's, left alone, the phone told
+        silentCar(r);
+        r.driverInput(1300);
+        const std::vector<std::string> next = givenBack(r, firstTake(r), A::kOpResultAck, 1450, {0x084, 0x085, kFm});
+        CHECK(next.size() == 1 && next[0] == "get");
+        sendTable(r, {0x084, 0x085, kFm}, 1480);
+        CHECK(due(r, 1480).empty() && r.takeLost() && !r.mediaHeld() && due(r, 6000).empty());
+        // Music played on the phone later takes the radio's place, as any.
+        granted(r, handleOf(askMedia(r, {0x084, 0x085, kFm}, 9000)), 9300, kSilentWithOurs);
+        CHECK(r.previousSource() == kFm && due(r, 9330).empty());
+    }
+    {
+        AudioRoutes r;  // iDrive's last source, back by itself (#393): 0x315 takes its place, it comes back at the end
+        silentCar(r);
+        const std::initializer_list<uint16_t> bluetooth = {0x084, 0x085, kBtAudio};
+        CHECK(givenBack(r, firstTake(r), A::kOpResultAck, 1450, bluetooth).size() == 1);
+        sendTable(r, bluetooth, 1480);
+        const std::vector<std::string> build = due(r, 1480);
+        CHECK(build.size() == 1 && starts(build[0], "build 315 ") && r.musicSwitch().fromBluetooth);
+        granted(r, handleOf(build[0]), 1780, kSilentWithOurs);
+        CHECK(r.previousSource() == kBtAudio && !r.takeLost());
+        // Once a session: a source that takes its place now is the driver's.
+        sendTable(r, {0x084, 0x085, kFm}, 5000);
+        CHECK(r.takeLost() && !r.mediaHeld());
+    }
+    {
+        AudioRoutes r;  // the car muted and unmuted meanwhile, the knob pressed: no source picked
+        silentCar(r);
+        r.audioButton(900);
+        const std::vector<std::string> next = givenBack(r, firstTake(r), A::kOpResultAck, 1450, {0x008, 0x084, 0x085});
+        CHECK(next.size() == 1 && next[0] == "get");
+        sendTable(r, {0x008, 0x084, 0x085}, 1480);
+        const std::vector<std::string> build = due(r, 1480);
+        CHECK(build.size() == 1 && starts(build[0], "build 315 ") && !r.takeLost());
+    }
+    puts(
+        "PASS audio routes, iDrive's track menu: a source that came between the two is the driver's, iDrive's own last "
+        "source is taken the place of, a mute is no source");
+}
+
+void checkEndedMeanwhile() {
+    // The session ends at each step of the two takes: nothing stays in the car, and the next session, the radio
+    // playing by then, takes its place at once.
+    for (int step = 0; step < 5; ++step) {
+        AudioRoutes r;
+        silentCar(r);
+        std::string back, build;
+        if (step == 0) {  // granted, not listed yet
+            const uint16_t h = handleOf(askMedia(r, kSilent, 1000));
+            answer(r, A::kBuildFkt, A::kOpResultAck, h, 1330);
+        } else {
+            back = firstTake(r);  // step 1: its removal sent
+        }
+        if (step == 2) {
+            answer(r, A::kRemoveFkt, A::kOpResultAck, handleOf(back), 1450);  // and answered
+        } else if (step == 3) {
+            CHECK(givenBack(r, back, A::kOpResultAck, 1450, kSilent).size() == 1);  // gone, the table read again
+        } else if (step == 4) {
+            build = secondAsked(r, back);  // asked again
+        }
+        r.sessionEnded(1500);
+        CHECK(!r.mediaHeld());
+        bool listed = step < 2;
+        for (uint32_t t = 1500; t < 14000 && !r.idle(); t += 50) {  // kLearnMs after a late grant, as any
+            if (step == 4 && t == 1700) {
+                answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(build), t);
+                listed = true;
+            }
+            if (step == 1 && t == 1600) {
+                listed = false;
+                answer(r, A::kRemoveFkt, A::kOpResultAck, handleOf(back), t);
+            }
+            const std::vector<std::string> asked = listed ? routesDue(r, t, kSilentWithOurs) : routesDue(r, t, kSilent);
+            for (size_t i = 0; i < asked.size(); ++i) {
+                CHECK(starts(asked[i], "remove 315 "));
+                listed = false;
+                answer(r, A::kRemoveFkt, A::kOpResultAck, handleOf(asked[i]), t);
+            }
+        }
+        CHECK(r.idle() && !listed && !r.takeLost() && r.check() == AudioRoutes::kUsable);
+        session(r, 20000, {0x084, 0x085, kFm});
+        granted(r, handleOf(askMedia(r, {0x084, 0x085, kFm}, 21000)), 21300, kSilentWithOurs);
+        CHECK(r.mediaHeld() && r.previousSource() == kFm && due(r, 21330).empty() && !r.takeLost());
+    }
+    {
+        AudioRoutes r;  // the service stops while 0x315 is held for the menu
+        silentCar(r);
+        const uint16_t h = handleOf(askMedia(r, kSilent, 1000));
+        answer(r, A::kBuildFkt, A::kOpResultAck, h, 1330);
+        r.closing(1340);
+        std::vector<std::string> back = routesDue(r, 1340, kSilentWithOurs);
+        CHECK(back.size() == 1 && starts(back[0], "remove 315 "));
+        CHECK(givenBack(r, back[0], A::kOpResultAck, 1450, kSilent).empty() && r.idle());
+    }
+    puts(
+        "PASS audio routes, iDrive's track menu: a session or the service ended at any step leaves nothing in the car, "
+        "and the next session takes the place of what plays");
+}
+
 }  // namespace
 
 int main() {
     checkOwnSource();
+    checkFirstFromNothing();
+    checkFirstFromNothingKept();
+    checkPickedMeanwhile();
+    checkEndedMeanwhile();
     checkStart();
     checkMediaRestored();
     checkMediaRemoved();
