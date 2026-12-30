@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Passive reader of the GNSS ring consumed by BMW navigation and CarPlay.
+// Passive GNSS shared-memory reader with an existing SOME/IP NMEA stream as fallback.
 
 // Record layouts as this car's libgnsssv.so.1.0.0 writes them. Read-only: no registration, semaphore or network write.
 #ifndef ENTRY_AAD_PLATFORM_EVO_GPS_HPP
@@ -22,6 +22,7 @@
 #include "evo_log.hpp"
 #include "nav_coding.hpp"
 #include "service_contract.hpp"
+#include "someip_gps.hpp"
 #include "wheel_speed.hpp"
 
 namespace evo {
@@ -35,6 +36,8 @@ inline const char* carGpsSource() {
 }
 inline void setCarGpsSourceForTest(const char* path) {
     carGpsSourcePath() = path;
+    someipGpsEnabled() = false;
+    someipGps().stop();
 }
 // Present = the driver chose the phone's own GPS (a car whose receiver stays poor). Tests point it elsewhere.
 inline std::string& phoneGpsFilePath() {
@@ -44,13 +47,21 @@ inline std::string& phoneGpsFilePath() {
 inline bool phoneGpsChosen() {
     return access(phoneGpsFilePath().c_str(), F_OK) == 0;
 }
+inline std::string& telematicsGpsFilePath() {
+    static std::string path(contract::kTelematicsGps);
+    return path;
+}
+inline bool telematicsGpsChosen() {
+    return !phoneGpsChosen() && someipGpsEnabled() && access(telematicsGpsFilePath().c_str(), F_OK) == 0;
+}
 inline bool gpsLayout(size_t n) {
     return n == 0x4258 || n == 0x6048;
 }
 inline bool carGpsPresent() {
     struct stat s;
-    return !phoneGpsChosen() && stat(carGpsSource(), &s) == 0 && S_ISREG(s.st_mode) &&
-           gpsLayout(static_cast<size_t>(s.st_size));
+    return !phoneGpsChosen() &&
+           ((stat(carGpsSource(), &s) == 0 && S_ISREG(s.st_mode) && gpsLayout(static_cast<size_t>(s.st_size))) ||
+            (telematicsGpsChosen() && someipGps().available(aa::locationClockMs())));
 }
 // The navigation variant the iDrive app read in the car's coding (nav_coding.hpp), or -1 without its file (an older
 // app, a coding it could not read). Tests point it elsewhere.
@@ -310,18 +321,27 @@ class CarGpsReader {
     aa::CarLocation latest_;
     uint64_t lastPoll_;
     size_t layout_;
+    bool usingSomeip_;
 
 public:
-    CarGpsReader() : lastPoll_(0), layout_(0) {}
+    CarGpsReader() : lastPoll_(0), layout_(0), usingSomeip_(false) {}
     const char* layoutName() const {
-        return layout_ == 0x4258 ? "internal" : layout_ == 0x6048 ? "external" : "unknown";
+        return usingSomeip_ ? "someip" : layout_ == 0x4258 ? "internal" : layout_ == 0x6048 ? "external" : "unknown";
     }
     aa::CarLocation poll(uint64_t now) {
         if (phoneGpsChosen()) {
             previous_.clear();
             latest_ = aa::CarLocation();
+            someipGps().stop();
+            usingSomeip_ = false;
             return latest_;
         }
+        // Drain even while shared memory is preferred, so a later fallback cannot consume a stale backlog.
+        const bool telematics = telematicsGpsChosen();
+        if (!telematics) {
+            someipGps().stop();
+        }
+        const aa::CarLocation network = telematics ? someipGps().poll(now) : aa::CarLocation();
         if (!lastPoll_ || now - lastPoll_ >= 100) {  // the main loop's pace: a 1 Hz fix is seen within ~100 ms
             lastPoll_ = now;
             int fd = open(carGpsSource(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -367,7 +387,10 @@ public:
         }
         aa::CarLocation p = latest_;
         if (!p.fresh(now)) {
-            p.valid = false;
+            p = network;
+            usingSomeip_ = p.valid;
+        } else {
+            usingSomeip_ = false;
         }
         return p;
     }
@@ -388,10 +411,10 @@ public:
           silentNoted_(false),
           silentLines_(0) {}
     void keepLogs(bool on) { keepLogs_ = on; }
-    // Once, at start: whether the car's GNSS ring is there, and whether the car has BMW's factory navigation
+    // Once, at start: whether a passive GNSS source is available, and whether the car has BMW's factory navigation
     // (codedNavigationVariant).
     void logSource(int navigationVariant) const {
-        ELOG("GPS", "car GNSS source (BMW navigation, CarPlay): %s, read only; %s",
+        ELOG("GPS", "car GNSS source (shared memory or passive SOME/IP): %s, read only; %s",
              carGpsPresent() ? "present" : "missing or turned off", navigationText(navigationVariant).c_str());
     }
     // The car stood still at the last next(), its position held: the compass keeps its heading (core/car_heading.hpp).

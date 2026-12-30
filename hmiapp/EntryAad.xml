@@ -17,6 +17,7 @@
       <raAction id="29"/>
       <raAction id="30"/>
       <raAction id="19"/>
+      <raAction id="104"/>
       <hmiAction id="25" target="12"/>
     </actions>
     <models>
@@ -43,6 +44,10 @@
       </textIdModel>
       <raBoolModel id="33"/>
       <raBoolModel id="44"/>
+      <raBoolModel id="105"/>
+      <textIdModel id="106" textId="32">
+        <synonyms/>
+      </textIdModel>
       <textIdModel id="45" textId="19">
         <synonyms/>
       </textIdModel>
@@ -109,6 +114,7 @@
           <checkbox action="24" id="64" model="34" text="Demarrage automatique" textModel="35"/>
           <checkbox action="26" id="68" model="38" text="Cable USB au lieu du sans-fil" textModel="39"/>
           <checkbox action="30" id="72" model="44" text="Utiliser le GPS du telephone" textModel="45"/>
+          <checkbox action="104" id="107" model="105" text="GPS telematique (experimental)" textModel="106"/>
           <checkbox action="23" id="73" model="46" text="Son par Android Auto (experimental)" textModel="47"/>
           <checkbox action="19" id="74" model="49" text="Textes et icones plus grands" textModel="55"/>
           <checkbox action="27" id="69" model="33" text="Garder les journaux" textModel="41"/>

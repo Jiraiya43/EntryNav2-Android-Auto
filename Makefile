@@ -318,6 +318,8 @@ test-host-sanitizers:
 	    HOST_FLAGS="$(HOST_FLAGS) -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
 
 test-unit-sanitizers:
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_someip_socket.cpp -o tests/test-someip-socket
+	./tests/test-someip-socket
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_elf.cpp -o tests/test-evo-elf
 	./tests/test-evo-elf
 	gcc -std=c99 -Wall -Wextra -Werror -shared -fPIC tests/fake_vmostclient.c -o tests/fake-vmostclient.so
@@ -416,6 +418,8 @@ test-unit-sanitizers:
 	./tests/test-fd-hygiene
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_security_fs.cpp -o tests/test-security-fs
 	./tests/test-security-fs
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_someip_gps.cpp -o tests/test-someip-gps
+	./tests/test-someip-gps
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_gps.cpp -o tests/test-evo-gps
 	./tests/test-evo-gps
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_reboot.cpp platform/evo_reboot.cpp platform/vmost_client.cpp -ldl \
@@ -500,6 +504,10 @@ test-usb-host:
 	./tests/test-usb-loop
 
 test-gps-host:
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_someip_socket.cpp -o tests/test-someip-socket
+	./tests/test-someip-socket
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_someip_gps.cpp -o tests/test-someip-gps
+	./tests/test-someip-gps
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_gps.cpp -o tests/test-evo-gps
 	./tests/test-evo-gps
 	python3 tests/test_gps_wire_oracle.py
@@ -568,6 +576,8 @@ test-lm-cli-arm-build:
 	arm-linux-gnueabihf-gcc $(ARCH) -std=c99 -Wall -Wextra -shared -fPIC tests/lm_cli_stub.c -o tests/lm-cli-stub.so
 
 test-gps-arm-build:
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_someip_socket.cpp -o tests/test-someip-socket-arm $(LDSHLIB) -lrt
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_someip_gps.cpp -o tests/test-someip-gps-arm $(LDSHLIB) -lrt
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_evo_gps.cpp -o tests/test-evo-gps-arm $(LDSHLIB) -lrt
 
 # What the car says of itself (Vehicle 0x05.00, Climate 0x71.00, the cluster 0xE0.00) read on a fake vMOST connection,
@@ -615,7 +625,7 @@ test-kombi-arm-build: $(KOMBI_OBJ) core/tcp_server.o core/car_inbox.o
 	    -o tests/test-no-inherit-arm $(LDSHLIB) -lpthread -lrt
 
 test-sdr-arm-build:
-	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_sdr_g20.cpp core/sdr_builder.cpp platform/evo_sdr_sensors.cpp -o tests/test-sdr-g20-arm $(LDSHLIB)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_sdr_g20.cpp core/sdr_builder.cpp platform/evo_sdr_sensors.cpp -o tests/test-sdr-g20-arm $(LDSHLIB) -lrt
 
 # A fake phone against the session (the car's libssl on both sides) and against the Bluetooth handshake.
 test-phone-arm-build: $(CORE_OBJ)

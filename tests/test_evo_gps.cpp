@@ -355,9 +355,22 @@ int main(int argc, char** argv) {
     char choice[96];                          // the gps-telephone file: the phone keeps its own GPS
     snprintf(choice, sizeof(choice), "/tmp/entry-gps-phone-%d", int(getpid()));
     evo::phoneGpsFilePath() = choice;
+    char telematics[96];
+    snprintf(telematics, sizeof(telematics), "/tmp/entry-gps-telematics-%d", int(getpid()));
+    unlink(telematics);
+    evo::telematicsGpsFilePath() = telematics;
+    evo::someipGpsEnabled() = true;
+    assert(!evo::telematicsGpsChosen());  // absent opt-in: no network capture on other head units
+    save(telematics, std::vector<uint8_t>());
+    assert(evo::telematicsGpsChosen());
     save(choice, std::vector<uint8_t>());
+    assert(!evo::telematicsGpsChosen());  // phone GPS always wins, even with telematics enabled
     assert(!reader.poll(now + 13500).valid && !evo::carGpsPresent());
     unlink(choice);
+    assert(evo::telematicsGpsChosen());
+    unlink(telematics);
+    assert(!evo::telematicsGpsChosen());
+    evo::someipGpsEnabled() = false;
     unlink(path);
     assert(!reader.poll(now + 14000).valid && !evo::carGpsPresent());
     standstillRule();

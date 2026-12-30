@@ -12,6 +12,7 @@ The plugin's constants (hmiapp/rhmi_ids.hpp) must name the description's ids.
 """
 
 import re
+import runpy
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -35,8 +36,27 @@ def ids_by_kind(root):
 
 
 def main():
-    kinds = ids_by_kind(ET.parse(XML).getroot())
+    root = ET.parse(XML).getroot()
+    kinds = ids_by_kind(root)
     errors = []
+    db = runpy.run_path(str(ROOT / "hmiapp/make_db.py"))
+    texts = db["TEXTS"]
+    for lang, labels in (("en", texts), ("tr", db["LANG_TEXTS"]["tr"])):
+        label = labels.get(32)
+        if not label or len(label) > 36:
+            errors.append(f"{lang}: missing or long telematics GPS label (text 32)")
+    for action, model, label in (
+        (104, 105, "Car GPS via telematics (exp.)"),
+        (19, 49, "Larger text and icons"),
+    ):
+        boxes = [b for b in root.iter("checkbox") if b.get("action") == str(action)]
+        if len(boxes) != 1 or boxes[0].get("model") != str(model):
+            errors.append(f"checkbox action {action}: missing or wrong model")
+            continue
+        text_model = boxes[0].get("textModel")
+        labels = [m for m in root.iter("textIdModel") if m.get("id") == text_model]
+        if len(labels) != 1 or texts.get(int(labels[0].get("textId"))) != label:
+            errors.append(f"checkbox action {action}: wrong English label")
     for kind, ids in kinds.items():
         twice = sorted({i for i in ids if ids.count(i) > 1})
         if twice:

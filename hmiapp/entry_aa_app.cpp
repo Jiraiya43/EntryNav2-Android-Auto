@@ -244,6 +244,7 @@ void showSettings(bmw::PluginApp* app) {
     app->updateModel(kAutostartModel, autostartOn());
     app->updateModel(kUsbCableModel, usbCableOn());
     app->updateModel(kPhoneGpsModel, phoneGpsOn());
+    app->updateModel(kTelematicsGpsModel, telematicsGpsOn());
     app->updateModel(kPhoneAudioModel, phoneAudioOn());
     app->updateModel(kLargerTextModel, largerTextOn());
     app->updateModel(kKeepLogsModel, keepLogsOn());
@@ -416,7 +417,26 @@ bool onPhoneGpsToggle(void*, const bmw::Parcel&) {
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {
-        alog("exception in onPhoneGpsToggle");
+        alog("exception in GPS toggle");
+    }
+    return true;
+}
+
+// The passive telematics fallback is opt-in; the phone GPS choice still takes precedence.
+bool onTelematicsGpsToggle(void*, const bmw::Parcel&) {
+    try {
+        if (!g_runApp) {
+            return true;
+        }
+        if (!guardedByOverlay("telematics GPS")) {
+            toggleTelematicsGps();
+            restartForSetting("GPS");
+        }
+        showSettings(g_runApp);
+    } catch (abi::__forced_unwind&) {
+        throw;
+    } catch (...) {
+        alog("exception in GPS toggle");
     }
     return true;
 }
@@ -780,6 +800,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addAction(self, kActAutostart, &onAutostartToggle);
         addAction(self, kActUsbCable, &onUsbCableToggle);
         addAction(self, kActPhoneGps, &onPhoneGpsToggle);
+        addAction(self, kActTelematicsGps, &onTelematicsGpsToggle);
         addAction(self, kActPhoneAudio, &onPhoneAudioToggle);
         addAction(self, kActLargerText, &onLargerTextToggle);
         addAction(self, kActKeepLogs, &onKeepLogsToggle);
