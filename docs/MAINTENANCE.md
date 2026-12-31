@@ -234,6 +234,19 @@ before. If the car refuses `0x319`, does not answer for it, or `tts` does not op
 it), the voice of the moment goes on with `0x31A` and `0x319` is not asked again until Android Auto restarts; sound
 through Android Auto itself is not refused for that.
 
+`0x319` is also what silences the radio. The phone says when its Assistant starts and ends (`VoiceSessionRequest`), so
+from the moment the car's capture is open to that end the service keeps the route, whether the Assistant speaks,
+listens or thinks, as CarPlay keeps Siri's. Before 1.2.0 it went back 1.5 s after the Assistant's tone, and the radio
+played over the question ([#530](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/530)). It is not asked
+before the capture is open: with `0x319` in the table the car's microphone is busy (19 times in 20 in a G20's logs),
+while a capture opened first goes on under it (21 times in 21 there). When the Assistant asks something back, the route
+goes back first, the capture opens, and the route is asked again: for that moment, 0.7 s on a PC with the car's delays,
+the radio is heard and the microphone is not. The phone's tone starts meanwhile, and plays on `0x31A`: on `0x319` it
+would keep the microphone waiting until its end. A call ends it, as does a capture that fails under it (then for good,
+until Android Auto restarts), or, should the phone never say the end, 30 s after the Assistant last spoke or listened
+(two minutes after it last spoke, if the phone leaves its microphone open). In an F45, one question went as meant, over
+the phone's music; with the radio on, or with a question the Assistant asks back, only on a PC so far.
+
 Bluetooth stays the fallback. The phone is offered its sound over Android Auto only when the car's sound library loads,
 the controller reader runs, the ConnectionMaster has given its table at the start of the service without CarPlay's
 routes in use (an iPhone on CarPlay), the last table read shows them still free, and something serves CarPlay's audio
@@ -463,9 +476,9 @@ and no BMW file is changed:
 | `03.00.C03` Get `[00 00]` (HighSyncConnectionTableExt) | When the service starts, at each session, before asking `0x315`, after a route is granted (again 0.5 s later while it is not listed), every 3 s while a route is held, after each giving back |
 | `03.00.053` StartResultAck `[handle][03 15]` (BuildHighSyncConnection) | The phone's music starts; again at once after the first one of a start that took the place of nothing (above); 2 s after the car dropped it with nothing new in its place (3 times a session at most) |
 | `03.00.053` StartResultAck `[handle][03 1A]` | A prompt starts |
-| `03.00.053` StartResultAck `[handle][03 19]` | The Assistant's voice starts (the microphone open, or its answer within 5 s), not during a call, until the car refuses it once (as `CARPLAY` builds it for Siri) |
+| `03.00.053` StartResultAck `[handle][03 19]` | The Assistant listens (its microphone open, until its end) or its voice starts (the microphone open, or its answer within 5 s), not during a call, until the car refuses it once (as `CARPLAY` builds it for Siri) |
 | `03.00.053` StartResultAck `[handle][previous connection]` | End, or the start after a service was killed: the entertainment source `0x315` took the place of, connected again |
-| `03.00.054` StartResultAck `[handle][03 15]`, `[handle][03 1A]` or `[handle][03 19]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt or the Assistant's voice; the first `0x315` of a start that took the place of nothing (above); again (3 requests at most) while the table still lists it; again when a build given up is granted late; at the start, those a killed service left |
+| `03.00.054` StartResultAck `[handle][03 15]`, `[handle][03 1A]` or `[handle][03 19]` (RemoveHighSyncConnection) | End, failure, 1.5 s after a prompt or the Assistant's voice, the Assistant's end; the first `0x315` of a start that took the place of nothing (above); again (3 requests at most) while the table still lists it; again when a build given up is granted late; at the start, those a killed service left |
 
 The handles are `0xEA00` to `0xEAFF` (CarPlay's are `0xC3nn`). A request `vmostd` does not take is sent again 500 ms
 later, while the connection holds. The sound itself goes to the ALSA outputs, and the phone gets an unsolicited audio focus loss over Android Auto
@@ -499,9 +512,10 @@ To be checked in a car first, in this order, car parked:
     opened (44100 Hz, 2 ch, the phone's 48000 Hz converted)`; Android Auto starts as with 0.13.0-rc.23, and the music
     plays at its right speed and pitch, without crackles or gaps. A phone that names a configuration not offered: `music: the phone named configuration …, not offered: not
     played`.
-13. The Assistant, radio playing, with *Keep logs*: a question, then its answer heard; the lines `asks 0x319`, `build of
-    0x319 granted after … ms`, `prompt output tts opened (16000 Hz, 1 ch)`, then `gives back 0x319: removes it` and
-    `0x319 gone from the table`. The answer's volume (the knob during the answer) and how the radio is lowered, against
+13. The Assistant, radio playing, with *Keep logs*: a question, then its answer heard, the radio silent from the tone to
+    the end; the lines `asks 0x319`, `build of 0x319 granted after … ms`, `prompt output tts opened (16000 Hz, 1 ch)`,
+    then, once the Assistant is over, `gives back 0x319: removes it` and `0x319 gone from the table`. The same with a
+    question it asks back. The answer's volume (the knob during the answer) and how the radio is lowered, against
     a navigation prompt (`asks 0x31a`, `carplay_alt`) and BMW's own voice control. A navigation prompt more than 5 s
     after the Assistant closed: `asks 0x31a`.
 14. If `build of 0x319 refused` or `0x319 not asked again` shows: the answer still heard (`asks 0x31a`), and the music

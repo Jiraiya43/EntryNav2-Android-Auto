@@ -1475,6 +1475,31 @@ std::string stalledSend() {
     return verdict;
 }
 
+void onVoiceSession(bool on, void* user) {
+    *static_cast<std::string*>(user) += on ? '1' : '0';
+}
+
+// The phone's Assistant: its start and its end reach the callback, what is neither does not.
+std::string voiceSessions() {
+    std::string told;
+    std::vector<std::string> log;
+    Link link(true);
+    link.session.setVoiceSessionCallback(onVoiceSession, &told);
+    Phone phone(link.phoneFd, log);
+    phone.handshake();
+    phone.discover();
+    const Bytes said[] = {bytes({0x00, 0x11, 0x08, 0x01}), bytes({0x00, 0x11, 0x08, 0x02}),
+                          bytes({0x00, 0x11, 0x08, 0x03}), bytes({0x00, 0x11}), bytes({0x00, 0x11, 0x08, 0x01})};
+    for (const Bytes& message : said) {
+        phone.send(0, kSealed, message);
+    }
+    phone.settle();
+    const bool alive = link.session.isActive();
+    link.session.stop();
+    takeEvents();
+    return alive && told == "101" ? std::string() : format("told %s, session %d", told.c_str(), alive ? 1 : 0);
+}
+
 // The video focus indications the head unit sent, in order: "1" FOCUSED, "2" UNFOCUSED, each followed by 'u' when
 // unrequested.
 std::string focusTrail(const std::vector<std::string>& log, size_t from) {
@@ -3041,6 +3066,7 @@ int main(int argc, char** argv) {
     const std::string guidance = writing ? std::string() : carGuidance();
     takeEvents();
     const std::string guidanceStopped = writing ? std::string() : carGuidanceStopped();
+    const std::string voices = writing ? std::string() : voiceSessions();
     takeEvents();
     const std::string fuel = writing ? std::string() : carFuelAsked();
     takeEvents();
@@ -3230,5 +3256,10 @@ int main(int argc, char** argv) {
     puts(
         "PASS session, the car's guidance stopped for the phone's: asked once per start of the phone's guidance while "
         "it guides, PROJECTED with its yes, NATIVE with its no or once it kept guiding");
+    if (!voices.empty()) {
+        printf("FAIL session, the phone's voice session: %s\n", voices.c_str());
+        return 1;
+    }
+    puts("PASS session, the phone's voice session: its start and its end told, nothing else");
     return 0;
 }

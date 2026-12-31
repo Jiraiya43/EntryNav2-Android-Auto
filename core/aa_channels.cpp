@@ -143,8 +143,12 @@ bool AASession::onControl(uint16_t id, const Message& message) {
             onNavigationFocus(message);
             break;
         case msg::kVoiceSessionRequest: {
-            const uint32_t type = bodyField(message, 1);  // 1 START, 2 STOP: nothing to do either way
-            printf("[AASession] >>> VoiceSessionRequest: %s\n", type == 1 ? "START" : type == 2 ? "STOP" : "?");
+            const uint32_t type = bodyField(message, 1);
+            const bool start = type == 1, stop = type == 2;
+            printf("[AASession] >>> VoiceSessionRequest: %s\n", start ? "START" : stop ? "STOP" : "?");
+            if ((start || stop) && voiceSession_.fn) {
+                voiceSession_.fn(start, voiceSession_.user);
+            }
             break;
         }
         case msg::kByeByeRequest:

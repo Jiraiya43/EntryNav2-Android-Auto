@@ -372,6 +372,18 @@ void CarAudio::sessionEnded() {
     guidance_.clear();
 }
 
+void CarAudio::assistant(bool on) {
+    pthread_mutex_lock(&mu_);
+    routes_.assistant(on, monoMs());
+    pthread_mutex_unlock(&mu_);
+}
+
+void CarAudio::capture(bool open) {
+    pthread_mutex_lock(&mu_);
+    routes_.capture(open, monoMs());
+    pthread_mutex_unlock(&mu_);
+}
+
 void CarAudio::microphone(bool open) {
     const uint32_t now = monoMs();
     pthread_mutex_lock(&mu_);

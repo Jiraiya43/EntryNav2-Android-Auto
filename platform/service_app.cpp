@@ -599,8 +599,8 @@ void ServiceApp::videoFocus(bool projected, uint32_t reason, void* user) {
 // Phone opened/closed the car mic (Assistant). Session thread: non-blocking.
 void ServiceApp::micRequest(bool open, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
-    a->mic.request(open);
     a->carAudio.microphone(open);  // its voice for the speech route: only a session with the box's sinks uses it
+    a->mic.request(open);          // then the capture: carAudio hears that it opened after what it is for
     ELOG("ServiceApp", "phone: microphone %s", open ? "open" : "closed");
 }
 
@@ -611,6 +611,16 @@ void ServiceApp::micData(const uint8_t* pcm, size_t len, void* user) {
 // The car's capture is busy while the phone wants it (microphone thread).
 void ServiceApp::micBusy(void* user) {
     static_cast<ServiceApp*>(user)->carAudio.microphoneBlocked();
+}
+
+// The car's capture opened for the phone, or failed (microphone thread).
+void ServiceApp::micCapture(bool open, void* user) {
+    static_cast<ServiceApp*>(user)->carAudio.capture(open);
+}
+
+// The phone's Assistant starts or ends (session thread).
+void ServiceApp::voiceSession(bool on, void* user) {
+    static_cast<ServiceApp*>(user)->carAudio.assistant(on);
 }
 
 // AA navigation status (ch 10): next maneuver for the cluster/HUD. Session thread: non-blocking.

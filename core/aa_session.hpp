@@ -36,6 +36,8 @@ using CodecConfigCallback = void (*)(const uint8_t*, size_t, void*);
 using VideoFocusCallback = void (*)(bool, uint32_t, void*);
 // The phone opens (Assistant, voice search) or closes the car microphone.
 using MicRequestCallback = void (*)(bool, void*);
+// The phone's Assistant starts (true) or ends (its voice session): it may open the microphone several times meanwhile.
+using VoiceSessionCallback = void (*)(bool, void*);
 // Navigation status (channel 10, ids from 0x8000): the message id, then its body.
 using NavStatusCallback = void (*)(uint16_t, const uint8_t*, size_t, void*);
 // The phone's track details (channel 12, 0x8003: title, artist, album; media_metadata.hpp), when they change: never
@@ -91,6 +93,7 @@ public:
     void setCodecConfigCallback(CodecConfigCallback cb, void* user_data = nullptr);
     void setVideoFocusCallback(VideoFocusCallback cb, void* user_data = nullptr);
     void setMicRequestCallback(MicRequestCallback cb, void* user_data = nullptr);
+    void setVoiceSessionCallback(VoiceSessionCallback cb, void* user_data = nullptr);
     void setNavStatusCallback(NavStatusCallback cb, void* user_data = nullptr);
     void setMediaMetadataCallback(MediaMetadataCallback cb, void* user_data = nullptr);
     void setPlaybackStateCallback(PlaybackStateCallback cb, void* user_data = nullptr);
@@ -254,6 +257,7 @@ private:
     Callback<CodecConfigCallback> codec_;
     Callback<VideoFocusCallback> focus_;
     Callback<MicRequestCallback> microphone_;
+    Callback<VoiceSessionCallback> voiceSession_;
     Callback<NavStatusCallback> navigation_;
     Callback<MediaMetadataCallback> metadataCb_;
     Callback<PlaybackStateCallback> playbackCb_;

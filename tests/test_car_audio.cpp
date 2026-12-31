@@ -1214,6 +1214,37 @@ void checkVoice() {
         car.stop();
     }
     {
+        // The phone's Assistant listens, the radio playing: 0x319 once the car's capture is open, nothing opened under
+        // it; given back when the Assistant ends.
+        evo::CarAudio car;
+        FakePort port(car);
+        sessionReady(car, port);
+        const size_t before = port.sent.size();
+        const long long opens = count(evo::kVoicePcm, kOpens);
+        car.assistant(true);
+        car.microphone(true);
+        tick(car, port);
+        CHECK(port.requests(before, A::kBuildFkt, A::kSpeechConnection) == 0);
+        car.capture(true);
+        tick(car, port);
+        CHECK(port.requests(before, A::kBuildFkt, A::kSpeechConnection) == 1);
+        port.grantLast();
+        port.table({0x001, A::kSpeechConnection});
+        tick(car, port);
+        car.microphone(false);
+        tick(car, port);
+        CHECK(port.requests(before, A::kRemoveFkt, A::kSpeechConnection) == 0);
+        car.assistant(false);
+        tick(car, port);
+        CHECK(port.requests(before, A::kRemoveFkt, A::kSpeechConnection) == 1);
+        CHECK(count(evo::kVoicePcm, kOpens) == opens && count(evo::kVoicePcm, kOpenNow) == 0);
+        port.car.assign(1, 0x001);
+        port.grantLast();
+        port.answerInPump();
+        car.finish(port);
+        car.stop();
+    }
+    {
         // During a call: carplay_alt under 0x31A, 0x319 never asked.
         evo::CarAudio car;
         FakePort port(car);
@@ -1292,8 +1323,8 @@ void checkVoice() {
         car.stop();
     }
     puts(
-        "PASS car audio, the Assistant's voice: on tts under 0x319, given back once tts is closed; during a call, "
-        "refused or tts held: carplay_alt under 0x31A, the sound box kept");
+        "PASS car audio, the Assistant's voice: on tts under 0x319, given back once tts is closed, and kept while the "
+        "Assistant listens; during a call, refused or tts held: carplay_alt under 0x31A, the sound box kept");
 }
 
 void checkCarAudio() {
