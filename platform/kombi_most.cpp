@@ -35,6 +35,7 @@ const uint32_t kRetryMs = 30000;     // a registry or sizes that did not answer 
 const uint32_t kSizeWaitMs = 10000;  // the size reads' answers, late ones included
 const int kSizeTries = 3;            // size reads without usable answers before giving up for this run
 const uint8_t kUnavailable = 0x41;   // the MINI clusters' error for a call sent as a single message
+const uint8_t kWrongLength = 0x05;   // the error for a call with a byte too many
 const uint16_t kHudPacket = 0x300;   // HUD_Terminal's TerminalInterface: a packet of calls
 const unsigned kRemeasuresLogged = 20;
 const uint32_t kForeignMs = 30000;  // another client drew on the fields: they are left to it this long
@@ -463,8 +464,8 @@ HudCall hudEmpty(uint16_t field) {
     return fieldCall(kHudEmpty, field);
 }
 
-HudCall hudSize(uint16_t field) {
-    return fieldByteCall(kHudSize, field, 1);
+HudCall hudSize(uint16_t field, bool handleAlone) {
+    return handleAlone ? fieldCall(kHudSize, field) : fieldByteCall(kHudSize, field, 1);
 }
 
 std::vector<HudShape> hudPicture(int direction, uint16_t w, uint16_t h, int exitDegrees) {
@@ -816,6 +817,8 @@ MostHud::MostHud(const MostHudConfig& config)
       sizeRefusals_(0),
       sizesAsked_(0),
       sizesUnavailable_(0),
+      sizesTooLong_(0),
+      navigationCalls_(false),
       canFlush_(false),
       packets_(false),
       learnedReady_(false),
@@ -838,6 +841,7 @@ MostHud::MostHud(const MostHudConfig& config)
       lateAnswers_(0),
       lastSendAt_(0),
       sentOnce_(false),
+      colourAt_(0),
       missed_(0),
       foreignUntil_(0),
       foreignActive_(false),
@@ -1109,6 +1113,11 @@ void MostHud::oddAnswer(const VmostMsgView& m, const char* what) {
 void MostHud::onAnswer(const VmostMsgView& m, uint32_t now) {
     Waiting w;
     bool late = false;
+    const bool error = m.op == kMostOpErrorAck || m.op == kMostOpError;
+    if (error && navigationCalls_ && m.fkt == kHudColour && colourAt_ && now - colourAt_ < kAnswerMs) {
+        onRefused(m);  // ours, though nothing waits for it
+        return;
+    }
     if (!takeAnswer(waiting_, m, w)) {
         if (!takeAnswer(givenUp_, m, w)) {
             oddAnswer(m, "an answer to no call of ours");
@@ -1134,14 +1143,18 @@ void MostHud::onAnswer(const VmostMsgView& m, uint32_t now) {
              "iDrive start (%u slow answers)",
              m.fkt, after, slowAnswers_);
     }
-    if (m.op == kMostOpErrorAck || m.op == kMostOpError) {
-        refused_ = true;
-        ++refusals_;
-        ELOG(kTag, "the cluster refused function 0x%03x (operation 0x%x, error %02x %02x)", m.fkt, m.op,
-             m.len > 0 ? m.data[0] : 0, m.len > 1 ? m.data[1] : 0);
+    if (error) {
+        onRefused(m);
     } else {
         missed_ = 0;  // it is there
     }
+}
+
+void MostHud::onRefused(const VmostMsgView& m) {
+    refused_ = true;
+    ++refusals_;
+    ELOG(kTag, "the cluster refused function 0x%03x (operation 0x%x, error %02x %02x)", m.fkt, m.op,
+         m.len > 0 ? m.data[0] : 0, m.len > 1 ? m.data[1] : 0);
 }
 
 // Waiting calls without an answer for 10 s are missed; the answers still to come are recognised for a while.
@@ -1271,9 +1284,10 @@ void MostHud::onMessage(const VmostMsgView& m) {
     if (m.fkt == kHudSize && (m.op == kMostOpErrorAck || m.op == kMostOpError)) {
         // Size reads are not waited for: a refusal is counted for the judgement, and said once.
         ++sizeRefusals_;
-        if (m.len >= 3 && m.data[2] == kUnavailable) {  // after the field's handle
-            ++sizesUnavailable_;
-        }
+        // The error comes after the field's handle, or alone when the cluster refused the call's length.
+        const uint8_t error = m.len >= 3 ? m.data[2] : m.len == 1 ? m.data[0] : 0;
+        sizesUnavailable_ += error == kUnavailable ? 1 : 0;
+        sizesTooLong_ += error == kWrongLength ? 1 : 0;
         oddAnswer(m, "a size read refused");
         return;
     }
@@ -1633,11 +1647,12 @@ FieldSize MostHud::picture() const {
 void MostHud::askSizes(bool missingOnly) {
     HudCalls calls;
     sizesUnavailable_ = 0;
+    sizesTooLong_ = 0;
     for (size_t i = 0; i < reads_.size(); ++i) {
         Measured* s = measure(reads_[i]);
         if (s && (!missingOnly || !s->in)) {
             s->in = false;
-            calls.push_back(hudSize(reads_[i]));
+            calls.push_back(hudSize(reads_[i], navigationCalls_));
         }
     }
     sizesAsked_ = static_cast<unsigned>(calls.size());
@@ -1660,14 +1675,20 @@ bool MostHud::packetsWorthTrying() const {
            !withoutNavigation();
 }
 
+bool MostHud::navigationCallsWorthTrying() const {
+    return !navigationCalls_ && sizesAsked_ > 0 && sizesTooLong_ >= sizesAsked_;
+}
+
 // After the reads: every size in, or 10 s gone, judges them; a judged failure asks again 30 s later, unless the fields
-// are left to the BMW navigation by then. All refused with 0x41: judged and asked again at once, through the
-// packetizer. A layout deduced meanwhile (learn()) is tried instead of the 6WA's.
+// are left to the BMW navigation by then. All refused for their length, or with 0x41: judged and asked again at once,
+// in that navigation's form, or through the packetizer. A layout deduced meanwhile (learn()) is tried instead of the
+// 6WA's.
 void MostHud::checkSizes(uint32_t now) {
     if (batch_ == kSizesBatch) {
         return;  // still asking
     }
-    if (sizesWaiting_ && (sizesComplete() || packetsWorthTrying() || now - sizesAskedAt_ >= kSizeWaitMs)) {
+    if (sizesWaiting_ && (sizesComplete() || packetsWorthTrying() || navigationCallsWorthTrying() ||
+                          now - sizesAskedAt_ >= kSizeWaitMs)) {
         sizesWaiting_ = false;
         onSizes(now);
     } else if (!sizesWaiting_ && (!retryArmed_ || static_cast<int32_t>(now - retryAt_) >= 0) && !giveWay(now)) {
@@ -1681,6 +1702,21 @@ void MostHud::checkSizes(uint32_t now) {
 }
 
 void MostHud::onSizes(uint32_t now) {
+    if (navigationCallsWorthTrying()) {
+        ELOG(kTag,
+             "the cluster refused the size reads for their length (error 0x%02x): asked again now with the field's "
+             "handle alone, as the BMW navigation asks",
+             kWrongLength);
+        navigationCalls_ = true;
+        sizeRefusals_ = 0;
+        // What it answers to that read is worth its own line.
+        oddLogged_.erase(
+            std::remove_if(oddLogged_.begin(), oddLogged_.end(), [](uint32_t kind) { return kind >> 8 == kHudSize; }),
+            oddLogged_.end());
+        retryAt_ = now;
+        retryArmed_ = true;
+        return;
+    }
     if (trial_ == kTryLearned) {
         onLearnedSizes();
         return;
@@ -1791,6 +1827,9 @@ void MostHud::onSizes(uint32_t now) {
         retryAt_ = now;
         retryArmed_ = true;
         return;
+    }
+    if (navigationCalls_) {
+        why += ", asked with the handle alone";
     }
     if (packets_) {
         why += ", asked in packets";
@@ -1935,8 +1974,8 @@ void MostHud::decide(uint32_t now) {
         }
         remeasuring_ = true;
         remeasureAt_ = now;
-        calls.push_back(hudSize(a));
-        calls.push_back(hudSize(b));
+        calls.push_back(hudSize(a, navigationCalls_));
+        calls.push_back(hudSize(b, navigationCalls_));
         queue(kRemeasureBatch, calls);
         return;
     }
@@ -2008,6 +2047,10 @@ void MostHud::queue(Batch batch, const HudCalls& calls) {
     queue_.insert(queue_.end(), calls.begin(), calls.end());
 }
 
+bool MostHud::unanswered(const HudCall& call) const {
+    return navigationCalls_ && call.fkt == kHudColour;
+}
+
 int MostHud::sendCall(const HudCall& call, VmostPort& port) {
     VmostMsgOut m;
     memset(&m, 0, sizeof(m));
@@ -2015,7 +2058,7 @@ int MostHud::sendCall(const HudCall& call, VmostPort& port) {
     m.fblock = kHudFblock;
     m.inst = kHudInstance;
     m.fkt = call.fkt;
-    m.op = kMostOpStartResultAck;
+    m.op = unanswered(call) ? kMostOpStartAck : kMostOpStartResultAck;
     m.len = static_cast<uint16_t>(call.data.size());
     m.data = call.data.data();
     if (channel_ == kMostPacketChannel) {  // the fields created here, through the packet connection opened for them
@@ -2040,8 +2083,11 @@ int MostHud::sendCall(const HudCall& call, VmostPort& port) {
 }
 
 void MostHud::sendNext(uint32_t now, VmostPort& port) {
-    const HudCall call = queue_.front();
+    HudCall call = queue_.front();
     queue_.pop_front();
+    if (navigationCalls_ && call.fkt == kHudPolygon && call.data.size() >= 4) {
+        call.data[2] = call.data[3] = 0;  // its index
+    }
     const unsigned serial = ++serial_;
     recent_.push_back(Sent{call, now, serial, false, 0});
     while (recent_.size() > kRecentCalls) {
@@ -2057,6 +2103,8 @@ void MostHud::sendNext(uint32_t now, VmostPort& port) {
             if (s) {
                 s->askedAt = now ? now : 1;  // 0 is "never asked"
             }
+        } else if (unanswered(call)) {
+            colourAt_ = now ? now : 1;
         } else {
             waiting_.push_back(Waiting{call, now, serial});
         }

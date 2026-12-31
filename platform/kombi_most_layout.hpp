@@ -49,7 +49,7 @@ enum HudFunction : uint16_t {
     kHudColour = 0x21B,   // [field][colour]
     kHudPolygon = 0x21D,  // [field][index][03 filled][count][x y]...
     kHudEmpty = 0x220,    // [field]
-    kHudSize = 0xC04,     // [field][01] -> [field][..][width][height]
+    kHudSize = 0xC04,     // [field][01], or [field] alone as the BMW navigation -> [field][..][width][height]
 };
 
 // The fields' handles; 0: no such field (a frame or a text, never a picture). As on the 6WA cluster by default.
