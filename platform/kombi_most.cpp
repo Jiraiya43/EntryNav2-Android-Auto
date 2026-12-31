@@ -14,6 +14,7 @@
 
 #include "evo_log.hpp"
 #include "kombi_display.hpp"
+#include "kombi_most_probe.hpp"
 #include "nav_coding.hpp"
 #include "service_contract.hpp"
 
@@ -36,7 +37,12 @@ const uint32_t kSizeWaitMs = 10000;  // the size reads' answers, late ones inclu
 const int kSizeTries = 3;            // size reads without usable answers before giving up for this run
 const uint32_t kToldMs = 2000;       // a cluster told of a guidance: its fields read or drawn on this long after
 const int kToldTries = 20;           // and that many tries: a later route may be the one that brings its fields
-const unsigned kTellingsLogged = 4;
+const unsigned kTellingsLogged = 4, kTrialTellingsLogged = 80;
+const uint32_t kProbeBmwMs = 8000;
+// The BMW navigation's other word for a guidance: FBlock NavigationInfo, function StatusGuidance, the same byte (read
+// in the head unit's software; whether the cluster listens to it isn't known).
+const uint8_t kInfoFblock = 0xCD;
+const uint16_t kInfoGuidanceFkt = 0x210;
 const uint8_t kUnavailable = 0x41;  // the MINI clusters' error for a call sent as a single message
 const uint8_t kWrongLength = 0x05;  // the error for a call with a byte too many
 const uint16_t kHudPacket = 0x300;  // HUD_Terminal's TerminalInterface: a packet of calls
@@ -774,7 +780,8 @@ MostHudConfig::MostHudConfig()
       layoutFile(evo::contract::kKombiMostLayout),
       clusterAddress("160.48.199.96"),
       navigationFile(evo::contract::kNavigationFile),
-      ethernetFirstS(5.0) {}
+      ethernetFirstS(5.0),
+      trial(true) {}
 
 MostHud::MostHud(const MostHudConfig& config)
     : config_(config),
@@ -832,6 +839,11 @@ MostHud::MostHud(const MostHudConfig& config)
       retell_(false),
       toldAt_(0),
       tellings_(0),
+      probe_(new ClusterProbe),
+      probedTold_(false),
+      probedBmw_(false),
+      infoTold_(false),
+      bmwSince_(0),
       learnedReady_(false),
       learnedTried_(false),
       sixWaFailed_(false),
@@ -1246,6 +1258,9 @@ void MostHud::onMessage(const VmostMsgView& m) {
         }
         return;
     }
+    if (probe_->onMessage(m)) {
+        return;
+    }
     const bool answer = m.op == kMostOpResultAck || m.op == kMostOpErrorAck || m.op == kMostOpError;
     if (m.fkt == kHudCreate && answer && createSent_ && m.inst == kHudInstance) {
         // An object created (its sender handle, then the ID the cluster gave), or refused; late ones too: teardown()
@@ -1357,7 +1372,7 @@ int MostHud::dueInMs(uint32_t nowMs) const {
     if (refused_ || (batch_ != kNoBatch && queue_.empty() && waiting_.empty())) {
         return 0;
     }
-    int32_t due = 100;
+    int32_t due = probe_->running() ? 50 : 100;
     if (!queue_.empty() && room() > 0) {
         due = sentOnce_ ? std::min(due, static_cast<int32_t>(lastSendAt_ + kGapMs - nowMs)) : 0;
     }
@@ -1374,6 +1389,9 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
     learn(now);
     if (tells_) {
         tellCluster(now, port);
+    }
+    if (config_.trial) {
+        probeSilent(now, port);
     }
     if (cffPending_) {
         cffPending_ = false;
@@ -1577,15 +1595,58 @@ void MostHud::tellCluster(uint32_t now, VmostPort& port) {
     retell_ = false;
     toldAt_ = now;
     const int rc = tell(on, port);
-    if (++tellings_ <= kTellingsLogged) {
+    const unsigned logged = config_.trial ? kTrialTellingsLogged : kTellingsLogged;
+    if (++tellings_ <= logged) {
         ELOG(kTag, "the cluster told that a guidance is %s (52/00, function 0x%03x: %d, %s)%s", on ? "on" : "over",
              kGuidanceActiveFkt, on ? 1 : 0, rc == 0 ? "sent" : "refused",
-             tellings_ == kTellingsLogged ? "; not logged again this run" : "");
+             tellings_ == logged ? "; not logged again this run" : "");
+    }
+}
+
+// Test builds: what a cluster silent to our reads answers at all, once after it was told of a guidance in vain, once
+// while the BMW navigation guides. Only while the drawing code itself asks nothing.
+void MostHud::probeSilent(uint32_t now, VmostPort& port) {
+    if (!bmwNow_) {
+        bmwSince_ = 0;
+    } else if (!bmwSince_) {
+        bmwSince_ = now ? now : 1;
+    }
+    if (probe_->running()) {
+        probe_->tick(now, address_, canFlush_, port);
+        return;
+    }
+    if (!tells_ || phase_ != kSizes || sizesWaiting_ || batch_ != kNoBatch || !queue_.empty() || !waiting_.empty()) {
+        return;
+    }
+    if (bmwNow_) {
+        if (!probedBmw_ && now - bmwSince_ >= kProbeBmwMs) {
+            probedBmw_ = true;
+            probe_->start("the BMW navigation guiding", now);
+        }
+    } else if (told_ && sizeTries_ > 0 && !probedTold_) {
+        probedTold_ = true;
+        probe_->start("told of a guidance", now);
     }
 }
 
 int MostHud::tell(bool on, VmostPort& port) {
     told_ = on;
+    if (config_.trial && (on ? sizeTries_ > 0 : infoTold_)) {
+        // From the second try on, in its other form too, from the instance the registry gives.
+        for (size_t i = 0; i + 4 <= registry_.size(); i += 4) {
+            if (registry_[i + 2] != kInfoFblock) {
+                continue;
+            }
+            if (on != infoTold_) {
+                ELOG(kTag, "trial: guidance %s said as NavigationInfo too (%02x/%02x, function 0x%03x)",
+                     on ? "on" : "over", kInfoFblock, registry_[i + 3], kInfoGuidanceFkt);
+            }
+            infoTold_ = on;
+            sendTo(port, address_, kInfoFblock, registry_[i + 3], kInfoGuidanceFkt, kMostOpStatus,
+                   std::vector<uint8_t>(1, on ? 1 : 0), 0);
+            break;
+        }
+    }
     return sendTo(port, address_, kGuidanceFblock, kGuidanceInstance, kGuidanceActiveFkt, kMostOpStatus,
                   std::vector<uint8_t>(1, on ? 1 : 0), 0);
 }

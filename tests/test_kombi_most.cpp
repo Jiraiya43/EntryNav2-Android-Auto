@@ -453,6 +453,7 @@ struct Place {
         c.navigationFile = navigation;
         c.clusterAddress = "160.48.199.96";  // never a neighbour of the PC
         c.ethernetFirstS = ethernetFirstS;
+        c.trial = false;
         c.guide.graceS = 0;
         c.guide.firstDistanceS = 0;
         c.guide.distanceEveryS = 0;
@@ -1862,6 +1863,20 @@ std::string told(const FakePort& port, size_t from = 0) {
     return out;
 }
 
+// The same, in the BMW navigation's other form (test builds: CD/01, function 0x210).
+std::string infoTold(const FakePort& port) {
+    std::string out;
+    for (size_t i = 0; i < port.sent.size(); ++i) {
+        const Message& m = port.sent[i];
+        if (m.out.fblock == 0xCD) {
+            CHECK(m.out.addr == 0x0101 && m.out.inst == 0x01 && m.out.fkt == 0x210 && m.out.op == kMostOpStatus &&
+                  m.out.channel == 0 && m.data.size() == 1);
+            out += static_cast<char>('0' + m.data[0]);
+        }
+    }
+    return out;
+}
+
 // When the last of them went out.
 uint32_t lastToldAt(const FakePort& port) {
     uint32_t at = 0;
@@ -2113,6 +2128,87 @@ void toldWhileClearing() {
         CHECK(told(port, before) == "10" && port.sent[before].out.fblock == kGuidanceFblock &&
               countCall(port, hudShow(1, false), before) == 1 && !place.marked());
         CHECK(port.at[before + 1] - port.at[before] >= 2000);
+    }
+}
+
+// Test builds: a cluster silent though told is asked what it answers at all, once then, and once under a BMW route;
+// nothing but reads. Without the setting, nothing of it.
+void probesWhatStaysSilent() {
+    for (int trial = 0; trial < 2; ++trial) {
+        Place place;
+        place.write(place.navigation, "1\n");
+        MostHudConfig config = place.config();
+        config.trial = trial != 0;
+        MostHud hud(config);
+        FakePort port;
+        port.flushable = true;
+        Car car = Car::f34();
+        car.wakeMs = 10000000;
+        car.infoInRegistry = true;
+        uint32_t now = 0;
+        Capture log(std::string(place.dir) + "/log");
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 41000);
+        CHECK(infoTold(port).empty());
+        run(hud, port, car, now, 2000);  // the first try ends at 42 s: told again, in both forms
+        CHECK(told(port) == "11" && infoTold(port) == (trial ? "1" : ""));
+        size_t before = port.sent.size();
+        run(hud, port, car, now, 1000);
+        if (!trial) {
+            CHECK(port.sent.size() == before && countFkt(port, 0x000) == 0);
+        } else {
+            CHECK(countFkt(port, 0x000) == 1 && sizeReads(port, 2) == 24);
+        }
+        hud.onMessage(answer(kHudFblock, 0x000, kMostOpStatus, Bytes({0x00, 0x0c, 0x04})));
+        run(hud, port, car, now, 14000);
+        CHECK(sizeReads(port, 2) == (trial ? 24u + 64 : 24u) && inPackets(port) == (trial ? 12u + 32 : 12u) &&
+              port.flushes.size() == inPackets(port));
+        // A BMW route: its fields are on the cluster.
+        before = port.sent.size();
+        hud.setBmwGuiding(true);
+        car = Car::f15();
+        car.strict = true;
+        car.refuseSizes = true;
+        car.refusal = 0x06;
+        car.refuseFkt = 0xFFF;
+        car.listed.push_back(std::make_pair(static_cast<uint16_t>(1), FieldSize{258, 60}));
+        car.listed.push_back(std::make_pair(static_cast<uint16_t>(0x16), FieldSize{20, 90}));
+        run(hud, port, car, now, 7000);
+        CHECK(port.sent.size() == before);
+        run(hud, port, car, now, 60000);
+        CHECK(port.sent.size() == before + (trial ? 65 : 0) && told(port, before).empty() &&
+              countFkt(port, kHudSwap) == 0);
+        const std::string text = log.stop();
+        CHECK(occurrences(text, "trial, ") == (trial ? 6 : 0));
+        CHECK(occurrences(text, "trial: guidance on said as NavigationInfo too (cd/01, function 0x210)") ==
+              (trial ? 1 : 0));
+        if (trial) {
+            CHECK(occurrences(text,
+                              "trial, told of a guidance: the functions of the cluster's HUD_Terminal: 3 "
+                              "byte(s): 000c04") == 1);
+            CHECK(occurrences(text,
+                              "trial, told of a guidance: sizes of the handles 1 to 32 asked as single calls: 0 "
+                              "given, none refused") == 1);
+            CHECK(occurrences(text, "asked in packets: 0 given, none refused") == 1);
+            CHECK(occurrences(text,
+                              "trial, the BMW navigation guiding: the functions of the cluster's HUD_Terminal: 0 "
+                              "byte(s): no answer") == 1);
+            CHECK(occurrences(text,
+                              "asked as single calls: 2 given (1: 258x60, 22: 20x90), 30 refused (the last with "
+                              "error 06)") == 1);
+            CHECK(occurrences(text,
+                              "asked in packets: 2 given (1: 258x60, 22: 20x90), 30 refused (the last with "
+                              "error 06)") == 1);
+        }
+        // The route over: the fields the cluster has now are asked for as before, the refusals above not counted.
+        hud.setBmwGuiding(false);
+        car = Car::f34();
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 5000);
+        CHECK(hud.phase() == MostHud::kReady && hud.showing());
+        guidanceOff(hud);
+        run(hud, port, car, now, 3000);
+        CHECK(!hud.showing() && told(port) == "1110" && infoTold(port) == (trial ? "110" : ""));
     }
 }
 
@@ -3263,6 +3359,7 @@ int main() {
     toldOnlyWhereItMayHelp();
     toldWhileClearing();
     toldAgainAfterAStop();
+    probesWhatStaysSilent();
     hiddenByTheNavigation();
     printf(
         "PASS kombi most: registry, sizes, calls, pictures, a roundabout's exit where it is, views, presenter, "

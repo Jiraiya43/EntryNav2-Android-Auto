@@ -127,6 +127,7 @@
 
 #include <atomic>
 #include <deque>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -137,6 +138,8 @@
 
 namespace evo {
 namespace kombi {
+
+class ClusterProbe;  // test builds: kombi_most_probe.hpp
 
 // The car's navigation variant as the iDrive app wrote it (nav_coding.hpp); -1 when it isn't known.
 int codedNavigationVariant(const std::string& path);
@@ -253,6 +256,7 @@ struct MostHudConfig {
     std::string clusterAddress;  // the Ethernet KOMBI, looked for in the neighbour table
     std::string navigationFile;  // the car's navigation coding variant (nav_coding.hpp); missing: not known
     double ethernetFirstS;       // the guidance wants a picture this long before the MOST registry is asked
+    bool trial;                  // a test build: a silent cluster is probed, and every announcement logged
     GuideSettings guide;
     HudLayout layout;
     MostHudConfig();
@@ -325,6 +329,7 @@ private:
     bool navigationCallsWorthTrying() const;             // ... all refused for their length
     void tellCluster(uint32_t now, VmostPort& port);     // whether a guidance is on, on a cluster that waits for it
     int tell(bool on, VmostPort& port);                  // 0: handed to vmostd
+    void probeSilent(uint32_t now, VmostPort& port);     // test builds
     bool toldLongEnough(uint32_t now) const;             // or a cluster that needs no telling
     bool unanswered(const HudCall& call) const;          // a call the cluster only answers with an error
     void onRefused(const VmostMsgView& m);
@@ -422,6 +427,10 @@ private:
     bool retell_;        // told so again though it was
     uint32_t toldAt_;
     unsigned tellings_;
+    std::unique_ptr<ClusterProbe> probe_;  // test builds
+    bool probedTold_, probedBmw_;
+    bool infoTold_;      // the navigation's other word for a guidance sent too
+    uint32_t bmwSince_;  // the BMW navigation guides since then; 0: it does not
     // The kept file, and another client's calls that reach the service (kombi_most_layout.hpp)
     HudObserver observer_;
     KeptLayout kept_;

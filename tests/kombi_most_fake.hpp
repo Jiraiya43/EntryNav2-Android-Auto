@@ -137,6 +137,7 @@ struct Car {
     // A car without the BMW navigation (#370): the 6WA's fields answer no size read until objects are created.
     bool fieldsMissing;
     bool guidanceInRegistry;  // the registry lists a navigation's 52/00
+    bool infoInRegistry;      // and its CD/01
     bool offer;               // the cluster offers its guidance display (0xCFF) once 52/00 is registered
     uint32_t offerDelayMs;
     uint16_t offerFrom;      // the offer's sender
@@ -170,6 +171,7 @@ struct Car {
           toldAt(0),
           fieldsMissing(false),
           guidanceInRegistry(false),
+          infoInRegistry(false),
           offer(true),
           offerDelayMs(0),
           offerFrom(0x0101),
@@ -315,6 +317,10 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
                 keep.assign(entries, entries + (car.hud ? 8 : 4));
                 if (car.guidanceInRegistry) {
                     keep.insert(keep.end(), entries + 8, entries + 12);
+                }
+                if (car.infoInRegistry) {
+                    const uint8_t info[] = {0x01, 0x00, 0xCD, 0x01};
+                    keep.insert(keep.end(), info, info + 4);
                 }
                 hud.onMessage(answer(kRegistryFblock, kRegistryFkt, kMostOpStatus, keep, 0x0100));
             } else if (car.packetsOnly && m.out.channel != kMostPacketChannel) {
