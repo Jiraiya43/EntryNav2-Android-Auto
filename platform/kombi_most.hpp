@@ -31,6 +31,16 @@
 // in two more places: a colour is a StartAck (OpType 8), answered by an error only, and a polygon's index is always 0.
 // Seen in the F45: the six sizes read that way, no call refused, arrows and street names on the head-up display.
 //
+// The F34's took those reads without a word, three times over. Its owner had drawn on it before, but only while the
+// BMW navigation guided: without that, the cluster's navigation card doesn't come up. And an F20's (#370) ignored every
+// well-formed call in the same way, answering only malformed ones, until its guidance fields had been created. So a
+// cluster that takes the reads in silence is asked again at once in packets (next paragraph), then told that a guidance
+// starts, as the BMW navigation tells it: a Status of FBlock 0x52/00, function 0x276 (RG_GuidanceActive), one byte, 1.
+// The cluster asks the navigation for that Status when it starts (seen on the F20); this navigation creates its fields
+// when the cluster then offers its display (read in the head unit's software). From then on, for the whole run, the
+// cluster is told 1 before the fields are read or drawn on, and 0 once the picture is gone; nothing while the BMW
+// navigation guides, whose own word it has. Not tried on a car yet.
+//
 // A cluster that refuses all six with 0x41, in a car whose coding doesn't rule out the BMW navigation, is asked again
 // at once the way that navigation talks to it, through vmostd's packetizer (next paragraph), each call flushed as it
 // goes; if it answers there, every later call goes the same way until the service stops, and if not, the next try
@@ -136,7 +146,8 @@ const uint8_t kRegistryFblock = 0x02, kRegistryInstance = 0x00;
 const uint16_t kRegistryAddress = 0x0100;  // the NetworkMaster
 const uint16_t kRegistryFkt = 0xA01;       // CentralRegistry
 const uint8_t kGuidanceFblock = 0x52, kGuidanceInstance = 0x00;
-const uint16_t kGuidanceMovedFkt = 0xCFF;  // the cluster tells the navigation the guidance moved (cluster or HUD)
+const uint16_t kGuidanceMovedFkt = 0xCFF;   // the cluster tells the navigation the guidance moved (cluster or HUD)
+const uint16_t kGuidanceActiveFkt = 0x276;  // the navigation tells the cluster whether it guides: one byte, 0 or 1
 // Answers to a StartResultAck (kMostOpStartResultAck, vmost_client.hpp).
 const uint32_t kMostOpError = 0x9, kMostOpResultAck = 0xD, kMostOpErrorAck = 0xF;
 const uint32_t kMostOpStartAck = 0x8;  // a call answered only by an error
@@ -312,6 +323,9 @@ private:
     int sendCall(const HudCall& call, VmostPort& port);  // 0: handed to vmostd
     bool packetsWorthTrying() const;                     // the size reads all refused with 0x41, as single calls
     bool navigationCallsWorthTrying() const;             // ... all refused for their length
+    void tellCluster(uint32_t now, VmostPort& port);     // whether a guidance is on, on a cluster that waits for it
+    int tell(bool on, VmostPort& port);                  // 0: handed to vmostd
+    bool toldLongEnough(uint32_t now) const;             // or a cluster that needs no telling
     bool unanswered(const HudCall& call) const;          // a call the cluster only answers with an error
     void onRefused(const VmostMsgView& m);
     void endBatch();
@@ -403,6 +417,11 @@ private:
     bool navigationCalls_;                    // the calls take the BMW navigation's exact form, until the service stops
     bool canFlush_;                           // the car's library has the packetizer's flush
     bool packets_;                            // the calls go through the packetizer
+    bool hushed_;                             // the reads in that navigation's form got no word at all, as single calls
+    bool tells_, told_;  // the cluster is told when a guidance is on (52/00 0x276); whether it was last told so
+    bool retell_;        // told so again though it was
+    uint32_t toldAt_;
+    unsigned tellings_;
     // The kept file, and another client's calls that reach the service (kombi_most_layout.hpp)
     HudObserver observer_;
     KeptLayout kept_;

@@ -127,6 +127,11 @@ struct Car {
     bool strict;             // takes the BMW navigation's calls only: a size read with the handle alone (any other
                              // refused for its length, the error alone), a colour as a StartAck, never answered, and
                              // a polygon whose index is 0
+    bool muteSingles;        // single messages, unless refused for their length, get no word: only those in packets
+    bool asleep;      // no call of the right form gets a word until a guidance was announced (52/00 0x276) for wakeMs,
+    uint32_t wakeMs;  // nor once it is over
+    bool told;
+    uint32_t toldAt;
     std::vector<std::pair<uint16_t, evo::kombi::FieldSize>> listed;
     std::vector<Later> later;
     // A car without the BMW navigation (#370): the 6WA's fields answer no size read until objects are created.
@@ -158,6 +163,11 @@ struct Car {
           refusal(0x01),
           packetsOnly(false),
           strict(false),
+          muteSingles(false),
+          asleep(false),
+          wakeMs(500),
+          told(false),
+          toldAt(0),
           fieldsMissing(false),
           guidanceInRegistry(false),
           offer(true),
@@ -173,6 +183,13 @@ struct Car {
     static Car withoutNavigation() {
         Car c;
         c.fieldsMissing = true;
+        return c;
+    }
+    // An F34's (#79): its reads refused for their length, those of the right one without a word.
+    static Car f34() {
+        Car c;
+        c.strict = true;
+        c.asleep = true;
         return c;
     }
     // The F15's fields as another project saw them: the picture buffers answer no size read.
@@ -233,6 +250,10 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
             if (m.out.fblock == kRegistryFblock ? car.silent : car.hudSilent) {
                 continue;
             }
+            if (m.out.fblock == kGuidanceFblock && m.out.fkt == kGuidanceActiveFkt) {
+                car.told = m.data[0] != 0;
+                car.toldAt = now;
+            }
             if (m.out.fblock != kRegistryFblock && m.out.fblock != kHudFblock) {
                 continue;  // our answers to the cluster (0x52) and the packet connection (F1): nothing comes back here
             }
@@ -269,6 +290,10 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
             }
             if (car.strict && m.out.fblock == kHudFblock && m.out.fkt == kHudSize && m.data.size() != 2) {
                 hud.onMessage(answer(kHudFblock, kHudSize, kMostOpErrorAck, Bytes({0x05})));  // as in the log of #79
+                continue;
+            }
+            if (m.out.fblock == kHudFblock && ((car.muteSingles && m.out.channel != kMostPacketChannel) ||
+                                               (car.asleep && !(car.told && now - car.toldAt >= car.wakeMs)))) {
                 continue;
             }
             if (car.strict && m.out.fblock == kHudFblock && m.out.fkt == kHudColour) {

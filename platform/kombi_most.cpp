@@ -34,9 +34,12 @@ const uint32_t kRegistryMs = 1500;   // the registry's answer
 const uint32_t kRetryMs = 30000;     // a registry or sizes that did not answer are asked again this much later
 const uint32_t kSizeWaitMs = 10000;  // the size reads' answers, late ones included
 const int kSizeTries = 3;            // size reads without usable answers before giving up for this run
-const uint8_t kUnavailable = 0x41;   // the MINI clusters' error for a call sent as a single message
-const uint8_t kWrongLength = 0x05;   // the error for a call with a byte too many
-const uint16_t kHudPacket = 0x300;   // HUD_Terminal's TerminalInterface: a packet of calls
+const uint32_t kToldMs = 2000;       // a cluster told of a guidance: its fields read or drawn on this long after
+const int kToldTries = 20;           // and that many tries: a later route may be the one that brings its fields
+const unsigned kTellingsLogged = 4;
+const uint8_t kUnavailable = 0x41;  // the MINI clusters' error for a call sent as a single message
+const uint8_t kWrongLength = 0x05;  // the error for a call with a byte too many
+const uint16_t kHudPacket = 0x300;  // HUD_Terminal's TerminalInterface: a packet of calls
 const unsigned kRemeasuresLogged = 20;
 const uint32_t kForeignMs = 30000;  // another client drew on the fields: they are left to it this long
 const uint32_t kHiddenMs = 1000;    // another client hid the picture: drawn again this long after its last call
@@ -823,6 +826,12 @@ MostHud::MostHud(const MostHudConfig& config)
       navigationCalls_(false),
       canFlush_(false),
       packets_(false),
+      hushed_(false),
+      tells_(false),
+      told_(false),
+      retell_(false),
+      toldAt_(0),
+      tellings_(0),
       learnedReady_(false),
       learnedTried_(false),
       sixWaFailed_(false),
@@ -983,7 +992,10 @@ void MostHud::readInputs(uint32_t now) {
                 sizeTries_ = 0;
                 packets_ = false;
                 retryArmed_ = false;
-                askSizes(false);
+                sizesWaiting_ = false;
+                if (!tells_) {  // otherwise checkSizes() asks, once the cluster was told of the guidance
+                    askSizes(false);
+                }
                 ELOG(kTag, "new Android Auto session: reading the cluster's fields' sizes again");
             }
         }
@@ -1360,6 +1372,9 @@ void MostHud::tick(uint32_t now, VmostPort& port) {
     readInputs(now);
     expire(now);
     learn(now);
+    if (tells_) {
+        tellCluster(now, port);
+    }
     if (cffPending_) {
         cffPending_ = false;
         if (registered_) {
@@ -1547,6 +1562,38 @@ void MostHud::shadowAll(VmostPort& port) {
     canFlush_ = port.canFlush();
 }
 
+// A cluster that waits for the navigation's word (tells_): told that a guidance is on while its fields are read, drawn
+// on or shown, and that it is over once the picture is gone. While the BMW navigation guides, its own word stands.
+void MostHud::tellCluster(uint32_t now, VmostPort& port) {
+    if (bmwNow_) {
+        told_ = false;
+        return;
+    }
+    const bool on = (phase_ == kSizes && has_) ||
+                    (phase_ == kReady && (has_ || shown_ || unsure_ || staleMarker_ || batch_ != kNoBatch));
+    if (on == told_ && !(on && retell_)) {
+        return;
+    }
+    retell_ = false;
+    toldAt_ = now;
+    const int rc = tell(on, port);
+    if (++tellings_ <= kTellingsLogged) {
+        ELOG(kTag, "the cluster told that a guidance is %s (52/00, function 0x%03x: %d, %s)%s", on ? "on" : "over",
+             kGuidanceActiveFkt, on ? 1 : 0, rc == 0 ? "sent" : "refused",
+             tellings_ == kTellingsLogged ? "; not logged again this run" : "");
+    }
+}
+
+int MostHud::tell(bool on, VmostPort& port) {
+    told_ = on;
+    return sendTo(port, address_, kGuidanceFblock, kGuidanceInstance, kGuidanceActiveFkt, kMostOpStatus,
+                  std::vector<uint8_t>(1, on ? 1 : 0), 0);
+}
+
+bool MostHud::toldLongEnough(uint32_t now) const {
+    return !tells_ || (told_ && now - toldAt_ >= kToldMs);
+}
+
 // The BMW navigation guides, or another client drew on the fields within 30 s: nothing is sent to the cluster.
 bool MostHud::giveWay(uint32_t now) const {
     return bmwNow_ || static_cast<int32_t>(foreignUntil_ - now) > 0;
@@ -1719,7 +1766,7 @@ bool MostHud::navigationCallsWorthTrying() const {
 // After the reads: every size in, or 10 s gone, judges them; a judged failure asks again 30 s later, unless the fields
 // are left to the BMW navigation by then. All refused for their length, or with 0x41: judged and asked again at once,
 // in that navigation's form, or through the packetizer. A layout deduced meanwhile (learn()) is tried instead of the
-// 6WA's.
+// 6WA's. On a cluster told of a guidance (tells_), only once it was.
 void MostHud::checkSizes(uint32_t now) {
     if (batch_ == kSizesBatch) {
         return;  // still asking
@@ -1728,7 +1775,8 @@ void MostHud::checkSizes(uint32_t now) {
                           now - sizesAskedAt_ >= kSizeWaitMs)) {
         sizesWaiting_ = false;
         onSizes(now);
-    } else if (!sizesWaiting_ && (!retryArmed_ || static_cast<int32_t>(now - retryAt_) >= 0) && !giveWay(now)) {
+    } else if (!sizesWaiting_ && (!retryArmed_ || static_cast<int32_t>(now - retryAt_) >= 0) && !giveWay(now) &&
+               toldLongEnough(now)) {
         retryArmed_ = false;
         if (trial_ == kTry6wa && learnedReady_ && !learnedTried_) {
             tryLearned();
@@ -1865,6 +1913,34 @@ void MostHud::onSizes(uint32_t now) {
         retryArmed_ = true;
         return;
     }
+    if (in == 0 && navigationCalls_ && !withoutNavigation()) {
+        // An F34's cluster (#79): the reads in the BMW navigation's form taken without a word. In packets then, and
+        // after the word that a guidance is on, which its navigation display may be waiting for.
+        if (!packets_) {
+            hushed_ = sizeRefusals_ == 0;
+        }
+        if (hushed_ && canFlush_ && !packets_) {
+            ELOG(kTag,
+                 "the cluster took the size reads without a word: asked again now, sent as the BMW navigation sends "
+                 "its calls (packets)");
+            packets_ = true;
+            retryAt_ = now;
+            retryArmed_ = true;
+            return;
+        }
+        if (hushed_ && !tells_) {
+            ELOG(kTag,
+                 "no size %s: asked again once the cluster is told that a guidance is on, as the BMW navigation "
+                 "tells it",
+                 packets_ ? "in packets either" : "given");
+            tells_ = true;
+            packets_ = false;
+            sizeRefusals_ = 0;
+            retryAt_ = now;
+            retryArmed_ = true;
+            return;
+        }
+    }
     if (navigationCalls_) {
         why += ", asked with the handle alone";
     }
@@ -1873,13 +1949,17 @@ void MostHud::onSizes(uint32_t now) {
         packets_ = false;  // the next try starts as single calls again
         sizeRefusals_ = 0;
     }
+    if (tells_) {
+        why += ", told of a guidance";
+        retell_ = true;  // the BMW navigation may have said otherwise since
+    }
     sizesFailed(now, why);
 }
 
-// The sizes judged unusable (or the creation failed): asked again 30 s later, three tries in all, then the kept layout
-// if there is one, or nothing this run.
+// The sizes judged unusable (or the creation failed): asked again 30 s later, three tries in all (more on a cluster
+// told of a guidance), then the kept layout if there is one, or nothing this run.
 void MostHud::sizesFailed(uint32_t now, const std::string& why) {
-    if (++sizeTries_ < kSizeTries) {
+    if (++sizeTries_ < (tells_ ? kToldTries : kSizeTries)) {
         ELOG(kTag, "these fields are not the ones drawn here yet (%s): asked again in %u s", why.c_str(),
              kRetryMs / 1000);
         retryAt_ = now + kRetryMs;
@@ -1993,6 +2073,9 @@ void MostHud::decide(uint32_t now) {
             mark(false);
         }
         return;
+    }
+    if (!toldLongEnough(now)) {
+        return;  // nothing to draw or clear, or its navigation display comes up first
     }
     HudCalls calls;
     const uint16_t a = layout_.pictureA, b = layout_.pictureB;
@@ -2821,6 +2904,10 @@ void MostHud::finish(VmostPort& port) {
             mark(false);
         }
     }
+    if (told_ && !bmw) {
+        tell(false, port);
+    }
+    told_ = false;
     if (registered_ || packetOpen_ || packetCopies_ || fieldsCreated_ || tearing_ || creationAnswersDue()) {
         teardownNow(port);
     }

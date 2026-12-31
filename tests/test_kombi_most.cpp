@@ -1848,6 +1848,298 @@ void sizesWithTheHandleAlone() {
     }
 }
 
+// What the cluster was told about the guidance (52/00 0x276), in order: "1", "0"...
+std::string told(const FakePort& port, size_t from = 0) {
+    std::string out;
+    for (size_t i = from; i < port.sent.size(); ++i) {
+        const Message& m = port.sent[i];
+        if (m.out.fblock == kGuidanceFblock) {
+            CHECK(m.out.addr == 0x0101 && m.out.inst == kGuidanceInstance && m.out.fkt == kGuidanceActiveFkt &&
+                  m.out.op == kMostOpStatus && m.out.channel == 0 && m.data.size() == 1);
+            out += static_cast<char>('0' + m.data[0]);
+        }
+    }
+    return out;
+}
+
+// When the last of them went out.
+uint32_t lastToldAt(const FakePort& port) {
+    uint32_t at = 0;
+    for (size_t i = 0; i < port.sent.size(); ++i) {
+        at = port.sent[i].out.fblock == kGuidanceFblock ? port.at[i] : at;
+    }
+    return at;
+}
+
+// When the first call of this function after `from` went out; 0: none did.
+uint32_t firstAt(const FakePort& port, uint16_t fkt, size_t from) {
+    for (size_t i = from; i < port.sent.size(); ++i) {
+        if (port.sent[i].out.fblock == kHudFblock && port.sent[i].out.fkt == fkt) {
+            return port.at[i];
+        }
+    }
+    return 0;
+}
+
+// That F34's next log (#79): the reads with the handle alone taken without a word. Asked in packets then; if they are
+// answered so, everything goes that way, and nobody is told anything.
+void silentUntilPackets() {
+    Place place;
+    place.write(place.navigation, "1\n");
+    MostHud hud(place.config());
+    FakePort port;
+    port.flushable = true;
+    Car car;
+    car.strict = true;
+    car.muteSingles = true;
+    uint32_t now = 0;
+    Capture log(std::string(place.dir) + "/log");
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, port, car, now, 9000);
+    CHECK(sizeReads(port, 3) == 6 && sizeReads(port, 2) == 6 && inPackets(port) == 0);
+    run(hud, port, car, now, 5000);
+    CHECK(hud.phase() == MostHud::kReady && hud.showing() && place.marked());
+    CHECK(sizeReads(port, 3) == 6 && sizeReads(port, 2) == 12 && inPackets(port) == port.sent.size() - 13 &&
+          port.flushes.size() == inPackets(port));
+    CHECK(navigationPictures(port, true) && told(port).empty());
+    port.ackTarget = &hud;
+    port.ackSent = port.sent.size();
+    hud.finish(port);
+    CHECK(told(port).empty() && !place.marked());
+    const std::string text = log.stop();
+    CHECK(occurrences(text, "the cluster took the size reads without a word: asked again now, sent as the BMW") == 1);
+    CHECK(text.find("a guidance") == std::string::npos);
+}
+
+// Silent in packets too: told that a guidance is on, its fields answer 2 s later. Told so again before each picture,
+// and that it is over once the picture is gone; nothing while the BMW navigation guides.
+void silentUntilTold() {
+    for (int flushable = 0; flushable < 2; ++flushable) {
+        Place place;
+        place.write(place.navigation, "1\n");
+        MostHud hud(place.config());
+        FakePort port;
+        port.flushable = flushable != 0;
+        Car car = Car::f34();
+        uint32_t now = 0;
+        Capture log(std::string(place.dir) + "/log");
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        const uint32_t silent = flushable ? 20000 : 10000;
+        run(hud, port, car, now, silent);
+        CHECK(told(port).empty() && hud.phase() == MostHud::kSizes);
+        const size_t asked = port.sent.size();
+        CHECK(inPackets(port) == (flushable ? 6 : 0));
+        run(hud, port, car, now, 4000);
+        CHECK(told(port) == "1" && hud.phase() == MostHud::kReady && hud.showing());
+        // Read 2 s after the announcement, as single calls, and drawn at once.
+        const uint32_t readAt = firstAt(port, kHudSize, asked);
+        CHECK(readAt - lastToldAt(port) >= 2000 && readAt - lastToldAt(port) < 2300);
+        CHECK(firstAt(port, kHudSwap, asked) - readAt < 1500 && navigationPictures(port, true));
+        CHECK(inPackets(port) == (flushable ? 6 : 0));
+        // The guidance ends: the picture cleared first, then the cluster told.
+        size_t before = port.sent.size();
+        guidanceOff(hud);
+        run(hud, port, car, now, 3000);
+        CHECK(!hud.showing() && !place.marked() && told(port, before) == "0" && countFkt(port, kHudShow, before) == 1 &&
+              port.sent.back().out.fblock == kGuidanceFblock);
+        // The next maneuver: told first, drawn 2 s later, no size read again.
+        before = port.sent.size();
+        tell(hud, 6, "Rue B", 200, "200", kUnitMetres);
+        run(hud, port, car, now, 5000);
+        CHECK(hud.showing() && told(port, before) == "1" && countFkt(port, kHudSize, before) == 0 &&
+              port.sent[before].out.fblock == kGuidanceFblock);
+        CHECK(port.at[before + 1] - port.at[before] >= 2000 && port.at[before + 1] - port.at[before] < 2300);
+        // The BMW navigation starts: it has the cluster's ear, nothing is said, not even at the stop.
+        before = port.sent.size();
+        hud.setBmwGuiding(true);
+        guidanceOff(hud);
+        run(hud, port, car, now, 5000);
+        CHECK(port.sent.size() == before);
+        // It ends, and Android Auto guides again: told again.
+        hud.setBmwGuiding(false);
+        tell(hud, 8, "Rue C", 250, "250", kUnitMetres);
+        run(hud, port, car, now, 5000);
+        CHECK(hud.showing() && told(port, before) == "1");
+        // The service stops: cleared, then told.
+        before = port.sent.size();
+        port.ackTarget = &hud;
+        port.ackSent = port.sent.size();
+        hud.finish(port);
+        CHECK(told(port, before) == "0" && port.sent.back().out.fblock == kGuidanceFblock && !place.marked());
+        const std::string text = log.stop();
+        CHECK(occurrences(text, "asked again once the cluster is told that a guidance is on") == 1);
+        CHECK(text.find(flushable ? "no size in packets either" : "no size given") != std::string::npos);
+        CHECK(occurrences(text, "the cluster told that a guidance is") == 4);  // no more of these lines after that
+        CHECK(text.find("the cluster refused") == text.find("the cluster refused the size reads for their length"));
+    }
+    // The BMW navigation guides when the service stops: nothing said.
+    Place place;
+    MostHud hud(place.config());
+    FakePort port;
+    Car car = Car::f34();
+    uint32_t now = 0;
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, port, car, now, 15000);
+    CHECK(hud.showing() && told(port) == "1");
+    hud.setBmwGuiding(true);
+    hud.finish(port);
+    CHECK(told(port) == "1");
+}
+
+// Told and still silent: asked again every 30 s, the announcement repeated each time, twenty tries in all; between two
+// maneuvers it is over, and nothing is read.
+void silentWhateverIsSaid() {
+    Place place;
+    place.write(place.navigation, "1\n");
+    MostHud hud(place.config());
+    FakePort port;
+    port.flushable = true;
+    Car car = Car::f34();
+    car.wakeMs = 10000000;
+    uint32_t now = 0;
+    Capture log(std::string(place.dir) + "/log");
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, port, car, now, 45000);
+    CHECK(told(port) == "11" && sizeReads(port, 2) == 24 && inPackets(port) == 12);
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);  // the phone repeats its messages: gone quiet, it guides no more
+    run(hud, port, car, now, 40000);
+    CHECK(told(port) == "11" && sizeReads(port, 2) == 36 && inPackets(port) == 18);
+    guidanceOff(hud);  // while the second try's answers are waited for
+    size_t before = port.sent.size();
+    run(hud, port, car, now, 60000);
+    CHECK(told(port, before) == "0" && port.sent.size() == before + 1);
+    // Twenty tries of 50 s, two made.
+    before = port.sent.size();
+    for (int i = 0; i < 1000; ++i) {
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 1000);
+    }
+    CHECK(hud.phase() == MostHud::kAbsent && told(port, before) == std::string(18, '1') + "0");
+    CHECK(sizeReads(port, 2, before) == 18 * 12 && countFkt(port, kHudPolygon) == 0 && !place.marked());
+    const std::string text = log.stop();
+    CHECK(occurrences(text,
+                      "(the cluster did not answer the size reads, asked with the handle alone, asked in "
+                      "packets, told of a guidance, 20 tries)") == 1);
+    CHECK(occurrences(text, "the cluster told that a guidance is") == 4);
+    before = port.sent.size();
+    run(hud, port, car, now, 60000);
+    hud.finish(port);
+    CHECK(port.sent.size() == before);
+}
+
+// Only a cluster silent to the BMW navigation's own reads is told anything: not one of a car without that navigation,
+// nor one that refuses them, or never got them.
+void toldOnlyWhereItMayHelp() {
+    struct Case {
+        const char* coding;
+        bool strict, refuse, silent;
+        const char* expected;
+    };
+    const Case cases[] = {
+        {"0\n", true, false, true, ""},  {"1\n", true, true, false, ""},  {"1\n", false, false, true, ""},
+        {"1\n", true, false, false, ""}, {"1\n", true, false, true, "1"}, {nullptr, true, false, true, "1"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        const Case& c = cases[i];
+        Place place;
+        if (c.coding) {
+            place.write(place.navigation, c.coding);
+        }
+        MostHud hud(place.config());
+        FakePort port;
+        Car car = c.refuse ? Car::f15() : Car();
+        car.strict = c.strict;
+        car.asleep = c.silent;
+        car.refuseSizes = c.refuse;
+        car.refusal = 0x06;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 15000);
+        CHECK(told(port) == c.expected);
+    }
+    {  // Silent to single calls, refusing those in packets: told all the same.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        port.flushable = true;
+        Car car = Car::f15();
+        car.strict = true;
+        car.muteSingles = true;
+        car.refuseSizes = true;
+        car.refusal = 0x06;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 25000);
+        CHECK(told(port) == "1" && inPackets(port) == 6 && sizeReads(port, 2) == 18);
+    }
+    {  // One size given, five without a word: neither packets nor the announcement.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        port.flushable = true;
+        Car car = Car::f15();
+        car.strict = true;
+        car.listed.push_back(std::make_pair(static_cast<uint16_t>(2), FieldSize{272, 33}));
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 25000);
+        CHECK(told(port).empty() && inPackets(port) == 0 && sizeReads(port, 2) == 6);
+    }
+}
+
+// A call refused on such a cluster, in its first picture or later: whether one is up isn't known, and the guidance is
+// over for it. The next session has it cleared, the cluster told of a guidance for that time only.
+void toldWhileClearing() {
+    for (int shown = 0; shown < 2; ++shown) {
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car = Car::f34();
+        car.refuseFkt = shown ? 0 : kHudSwap;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 15000);
+        if (shown) {
+            CHECK(hud.showing() && told(port) == "1");
+            hud.onMessage(answer(kHudFblock, kHudColour, kMostOpError, Bytes({0x04, 0x08})));
+            run(hud, port, car, now, 1000);
+        }
+        CHECK(hud.phase() == MostHud::kStopped && hud.showing() == (shown != 0) && told(port) == "10");
+        car.refuseFkt = 0;
+        guidanceOff(hud);
+        const size_t before = port.sent.size();
+        hud.onSessionEnded();
+        run(hud, port, car, now, 5000);
+        CHECK(told(port, before) == "10" && port.sent[before].out.fblock == kGuidanceFblock &&
+              countCall(port, hudShow(1, false), before) == 1 && !place.marked());
+        CHECK(port.at[before + 1] - port.at[before] >= 2000);
+    }
+}
+
+// vmostd refuses five calls while the sizes of such a cluster are asked: the next session tells it before it asks.
+void toldAgainAfterAStop() {
+    Place place;
+    MostHud hud(place.config());
+    FakePort port;
+    Car car = Car::f34();
+    car.wakeMs = 10000000;
+    uint32_t now = 0;
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, port, car, now, 25000);
+    CHECK(told(port) == "11" && hud.phase() == MostHud::kSizes);
+    port.refuseSends = true;
+    run(hud, port, car, now, 40000);
+    CHECK(hud.phase() == MostHud::kStopped);
+    port.refuseSends = false;
+    car.wakeMs = 500;
+    const size_t before = port.sent.size();
+    hud.onSessionEnded();
+    tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+    run(hud, port, car, now, 5000);
+    CHECK(told(port, before) == "1" && port.sent[before].out.fblock == kGuidanceFblock && hud.showing());
+    CHECK(port.at[before + 1] - port.at[before] >= 2000);
+}
+
 // An F45's log (#79): as the car went to night mode, two answers to calls that weren't ours, the street given another
 // text and the frame hidden. The arrows drawn after that stayed inside the hidden frame.
 void hide(MostHud& hud, uint8_t field = 0x01) {
@@ -2965,6 +3257,12 @@ int main() {
     packetsAfterRefusal();
     packetsOnlyWhereTheyMayHelp();
     sizesWithTheHandleAlone();
+    silentUntilPackets();
+    silentUntilTold();
+    silentWhateverIsSaid();
+    toldOnlyWhereItMayHelp();
+    toldWhileClearing();
+    toldAgainAfterAStop();
     hiddenByTheNavigation();
     printf(
         "PASS kombi most: registry, sizes, calls, pictures, a roundabout's exit where it is, views, presenter, "
@@ -2973,7 +3271,8 @@ int main() {
         "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields deduced from "
         "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation, "
         "fields created without BMW navigation, undone on failure or stop; packets after a refusal as a single "
-        "message, and only then; the BMW navigation's own calls after a refusal for their length; a picture another "
-        "program hides drawn again\n");
+        "message, and only then; the BMW navigation's own calls after a refusal for their length; a silent cluster "
+        "asked "
+        "in packets, then told that a guidance is on; a picture another program hides drawn again\n");
     return 0;
 }
