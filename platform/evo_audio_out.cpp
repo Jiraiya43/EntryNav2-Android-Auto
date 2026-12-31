@@ -5,7 +5,10 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <sched.h>
+#include <stdio.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -22,7 +25,8 @@ const int kOpenNonBlocking = 1;         // SND_PCM_NONBLOCK: a write never waits
 const int kFormatS16LE = 2;             // SND_PCM_FORMAT_S16_LE
 const int kAccessRwInterleaved = 3;     // SND_PCM_ACCESS_RW_INTERLEAVED
 const unsigned kLatencyUs = 200000;     // what the car's ALSA keeps ahead of the DSP
-const int kWaitSliceMs = 100;           // the longest a write waits for room: how soon allow(false) or stop() is seen
+const int kWaitSliceMs = 100;           // the longest the thread sleeps with nothing to write
+const int kRoomWaitMs = 15;             // the longest a write waits for room (see evo_audio_out.hpp)
 const unsigned kChunkMs = 20;           // written at a time
 const uint32_t kReopenPauseMs = 500;    // after an open that failed
 const uint32_t kRecoverPauseMs = 1000;  // after a write the output could not recover from
@@ -44,6 +48,20 @@ bool loadSymbol(void* lib, const char* name, T& out) {
     void* p = dlsym(lib, name);
     memcpy(&out, &p, sizeof(p));
     return p != nullptr;
+}
+
+// This thread moved to another of the groups the car shares its processors between (its "tasks" file). Where there is
+// no such group, or it refuses, the thread stays where it is.
+void joinGroup(const char* tasks) {
+    const int fd = open(tasks, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return;
+    }
+    char thread[16];
+    const int n = snprintf(thread, sizeof(thread), "%ld", static_cast<long>(syscall(SYS_gettid)));
+    const ssize_t written = write(fd, thread, static_cast<size_t>(n));
+    (void)written;
+    close(fd);
 }
 }  // namespace
 
@@ -94,7 +112,12 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned
       close_(nullptr),
       start_(nullptr),
       delay_(nullptr) {
-    pthread_mutex_init(&mu_, nullptr);
+    pthread_mutexattr_t lending;
+    pthread_mutexattr_init(&lending);
+    if (pthread_mutexattr_setprotocol(&lending, PTHREAD_PRIO_INHERIT) != 0 || pthread_mutex_init(&mu_, &lending) != 0) {
+        pthread_mutex_init(&mu_, nullptr);  // the system has no such mutex
+    }
+    pthread_mutexattr_destroy(&lending);
     pthread_condattr_t attr;
     pthread_condattr_init(&attr);
     pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);  // the unit's wall clock can jump by hours
@@ -222,14 +245,14 @@ void EvoAudioOut::append(const uint8_t* pcm, size_t len, uint32_t now, size_t si
     len -= len % frame;  // whole frames only: a cut one would swap the channels of what follows
     silence -= silence % frame;
     if (silence) {
-        queue_.insert(queue_.end(), silence, 0);
+        queue_.append(silence, static_cast<uint8_t>(0));
         const Piece quiet = {silence, now, true};
-        arrivals_.push_back(quiet);
+        arrivals_.append(&quiet, 1);
         silenceQueued_ += silence;
     }
-    queue_.insert(queue_.end(), pcm, pcm + len);
+    queue_.append(pcm, len);
     const Piece piece = {len, now, false};
-    arrivals_.push_back(piece);
+    arrivals_.append(&piece, 1);
     const size_t limit = limitBytes();
     if (queue_.size() > limit) {
         size_t drop = queue_.size() - limit;
@@ -314,7 +337,7 @@ void EvoAudioOut::clear() {
 }
 
 void EvoAudioOut::dropFront(size_t bytes) {
-    queue_.erase(queue_.begin(), queue_.begin() + static_cast<long>(bytes));
+    queue_.drop(bytes);
     while (bytes && !arrivals_.empty()) {
         Piece& front = arrivals_.front();
         const size_t part = front.bytes < bytes ? front.bytes : bytes;
@@ -324,7 +347,7 @@ void EvoAudioOut::dropFront(size_t bytes) {
             silenceQueued_ -= part;
         }
         if (!front.bytes) {
-            arrivals_.pop_front();
+            arrivals_.drop(1);
         }
     }
 }
@@ -507,24 +530,11 @@ void EvoAudioOut::loop() {
             opening_ = true;
             pthread_mutex_unlock(&mu_);
             void* pcm = openOutput(name, rate, channels);
-            int priority = kPriorityNormal;
-            if (pcm && realTimeWanted_) {
-                pthread_mutex_lock(&mu_);
-                priority = priority_;
-                pthread_mutex_unlock(&mu_);
-                if (priority == kPriorityNormal) {
-                    struct sched_param param;
-                    memset(&param, 0, sizeof(param));
-                    param.sched_priority = kRealTimePriority;
-                    priority =
-                        pthread_setschedparam(pthread_self(), SCHED_RR, &param) ? kPriorityRefused : kPriorityRealTime;
-                }
+            if (pcm) {
+                askPriority();
             }
             pthread_mutex_lock(&mu_);
             opening_ = false;
-            if (pcm && realTimeWanted_) {
-                priority_ = priority;  // asked once: kept, refused or given up, for every later opening
-            }
             if (!pcm) {
                 retryAt_ = now + kReopenPauseMs;
                 if (!failingSince_) {
@@ -576,7 +586,8 @@ void EvoAudioOut::loop() {
             size_t take = static_cast<size_t>(rate_) * channels_ * 2 * kChunkMs / 1000;
             take = take < queue_.size() ? take : queue_.size();
             take -= take % frameBytes;
-            chunk.assign(queue_.begin(), queue_.begin() + static_cast<long>(take));
+            chunk.resize(take);
+            queue_.copy(chunk.data(), take);
             dropFront(take);
             chunkAt = 0;
             restBytes_ = chunk.size();
@@ -608,7 +619,7 @@ void EvoAudioOut::loop() {
             continue;
         }
         if (n == 0 || n == -EAGAIN) {
-            const int ready = wait_(pcm_, kWaitSliceMs);
+            const int ready = wait_(pcm_, kRoomWaitMs);
             if (ready >= 0) {
                 spinGuard();
                 continue;  // room, or the slice is over: look at allow() and stop() again
@@ -621,6 +632,7 @@ void EvoAudioOut::loop() {
             alsaBytes_ = 0;
             alsaAtMs_ = monoMs();
             pthread_mutex_unlock(&mu_);
+            askPriority();  // in case the system took it back
         }
         if (recover_(pcm_, static_cast<int>(n), 1) < 0) {
             closeOutput();
@@ -635,6 +647,22 @@ void EvoAudioOut::loop() {
             gatherFrom_ = 0;
         }
     }
+}
+
+// The writing thread's group and priority, when the output wants them: until the system refuses the priority or the
+// thread gives it up (spinGuard), and only when the thread doesn't have it.
+void EvoAudioOut::askPriority() {
+    if (!realTimeWanted_ || priority() < kPriorityNormal || sched_getscheduler(0) == SCHED_RR) {
+        return;
+    }
+    joinGroup(group_.c_str());  // first: the priority is refused in a group without real-time running
+    struct sched_param param;
+    memset(&param, 0, sizeof(param));
+    param.sched_priority = kRealTimePriority;
+    const bool refused = pthread_setschedparam(pthread_self(), SCHED_RR, &param) != 0;
+    pthread_mutex_lock(&mu_);
+    priority_ = refused ? kPriorityRefused : kPriorityRealTime;
+    pthread_mutex_unlock(&mu_);
 }
 
 // A turn of the loop that wrote nothing. kSpinTurns of them within kSpinMs: the thread turns without sleeping (a wait
