@@ -22,10 +22,15 @@ int kernelLog() {
 
 std::atomic<unsigned> g_refused(0);  // opens of a device that is no phone of the test
 
+// The phone at that address, while the bus has it there. One that was unplugged, or whose port another one took, is
+// gone, though the loop may just have listed it: opened all the same, it moved back onto the bus.
 evo::UsbDevice* openFake(unsigned bus, unsigned address) {
     for (size_t i = 0; i < g_phones.size(); ++i) {
-        if (g_phones[i]->busNumber == bus && g_phones[i]->address == address) {
-            return new fake::Device(*g_phones[i]);
+        fake::Phone& phone = *g_phones[i];
+        evo::UsbPhone now;
+        if (phone.busNumber == bus && phone.address == address && phone.bus &&
+            evo::readUsbDevice(phone.bus->root.c_str(), phone.port, now) && now.address == address) {
+            return new fake::Device(phone);
         }
     }
     ++g_refused;
