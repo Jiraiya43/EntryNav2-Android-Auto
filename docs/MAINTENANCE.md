@@ -115,8 +115,9 @@ To be checked in a car, with *Keep logs* ticked:
 
 ## A guidance instance on the cluster
 
-**Tested on PC only.** On a car with an Ethernet cluster and without BMW navigation, the cluster has no guidance
-instance to draw the arrows on, and the service asks it for one ([compatibility](COMPATIBILITY.md#arrows-on-an-ethernet-cluster-without-bmw-navigation)).
+On a car with an Ethernet cluster and without BMW navigation, the cluster has no guidance instance to draw the arrows
+on, and the service asks it for one. An F40's cluster gave it, took the whole route, and showed nothing for want of
+coding ([compatibility](COMPATIBILITY.md#arrows-on-an-ethernet-cluster-without-bmw-navigation)).
 What came of it is at the end of the `[KombiNav] graph: … FAILED at request 1` line, after the refusal
 (`method 0x0009: reply type 0x81 return code 0x21`):
 
@@ -330,7 +331,7 @@ During a session the sound never ends or delays Android Auto:
   lost. A phone that was not playing, or says nothing of it, is sent nothing. When iDrive brings its Bluetooth audio
   back (above), the second switch may pause the phone too: once per switch then, twice a session at most. In the log,
   the session's `key -> phone: key=126 down (sent)`, and with *Keep logs* `played on after
-  Bluetooth` on the next `[Session]` line. Not tried in a car yet.
+  Bluetooth` on the next `[Session]` line. Seen in an F40, over the cable.
 - The music pauses while the car is muted, and plays on when the sound comes back, as iDrive does with its own Bluetooth
   audio ([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393), `platform/mute_pause.hpp`). The mute is
   read, not guessed from the audio knob: it is connection `0x008` in the car's table, beside `0x315`, 0.2 to 0.5 s after
@@ -339,7 +340,7 @@ During a session the sound never ends or delays Android Auto:
   the phone said it was playing, and only what the mute did is undone: played on, stopped or changed by the driver
   meanwhile, a call, another source picked in iDrive or the end of the session, and nothing is sent. A car already muted
   when the music comes is left alone. While the Assistant listens or answers, the play waits. In the log: `table
-  changed: 008 …`, then `key -> phone: key=127 down (sent)` and `key=126`. Not tried in a car yet.
+  changed: 008 …`, then `key -> phone: key=127 down (sent)` and `key=126`. Works in an F20 and an F40.
 - The phone's music is acked as the car plays it, not as it arrives: a message is acked once what the car's output
   still has to take, up to the end of that message, is the music's base latency (below) less 100 ms or less: 700 ms over
   the unit's own Wi-Fi, 100 ms over USB (in bytes of the music's format). What the music clock's latency is above its
@@ -427,7 +428,9 @@ During a session the sound never ends or delays Android Auto:
   its current player already, waiting for an iPhone. Read in iDrive's program (`202111011321`), not measured in a car.
   In line with that G20's logs: the selection showed *Apple CarPlay* and the tracks where the music took the place of a
   source, nothing where it took the place of none. An X2 F39 (`202402191339`) showed them in that case too, its music
-  having come 53 s after the start, when iDrive's players still come. **Tested on PC only.** Not where the service
+  having come 53 s after the start, when iDrive's players still come. On that G20 with 1.2.0-rc.14, at two starts out
+  of two, `0x315` was back 0.4 and 0.7 s later, and each turn and press of the wheel then changed the track, which it
+  had not done with 1.2.0-rc.12 the same evening. Not where the service
   serves CarPlay's source itself. A car that keeps `0x315` plays it as it is, a second request it refuses is sent once
   more 2 s later, and a source picked meanwhile is left alone. The `[CarAudio]` line: `gives back 0x315: removes it
   (…), asked again at once for iDrive's track menu`.
@@ -635,8 +638,9 @@ nothing left of the phone's.
 
 ## The car's speed, engine type and navigation coding
 
-**Tested on PC only**: never tried in a car yet. What BMW's CarPlay reads of the car for the iPhone, read the same way
-for the phone, and what iDrive reads of it for its own screens, given to the phone's sensors:
+What BMW's CarPlay reads of the car for the iPhone, read the same way for the phone, and what iDrive reads of it for its
+own screens, given to the phone's sensors. Seen in the logs of a G20, an F40 and an F45, and on the phone in a MINI
+([#259](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/259)):
 
 - **The wheel speed** (Vehicle block `0x05` instance `0`, function `0x621` CarSpeed2: one 16-bit value in 1/64 km/h,
   `0xFFFF` none), the speed CarPlay sends the iPhone ten times a second with its position. CarPlay never reads it:

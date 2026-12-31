@@ -48,7 +48,7 @@ Auto on screen, from a short press of the steering wheel's voice button, as Siri
 <td valign="top">
 
 **🧭 Guidance in the cluster and head-up display**<br>
-Arrow, distance, street name and roundabout exit on G-series cars; F-series cars are being tried
+Arrow, distance, street name and roundabout exit on G-series cars, and on several F-series cars and MINIs
 ([compatibility](docs/COMPATIBILITY.md#arrows-on-the-f-series-cluster)). The car's GPS is sent to the phone, with
 a fallback to the phone's own.
 

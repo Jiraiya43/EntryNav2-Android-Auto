@@ -15,6 +15,9 @@ unit's system, which is writable only while they are copied. Every step was rehe
 - A compatible **EntryNav2** head unit ([compatibility](COMPATIBILITY.md)).
 - A PC with an SSH client: Windows 10 or 11 (built-in OpenSSH client), Linux or macOS.
 - An **ENET cable** between the car's OBD socket and the PC. The PC's network adapter stays on automatic addressing.
+- A **steady battery**: the ignition stays on for the whole procedure. Connect a battery charger or, outdoors, leave the
+  engine running. A six-year-old battery fell to 8 V during an installation
+  ([#473](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/473)).
 - The head unit's **root password**. It is not provided with this project.
 - The archive `entrynav2-android-auto-<version>-armhf.tar` of a
   [published version](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases), whose SHA-256 matches the
