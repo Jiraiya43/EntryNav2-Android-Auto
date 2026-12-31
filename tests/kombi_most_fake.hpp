@@ -124,6 +124,9 @@ struct Car {
     bool refuseSizes;        // and the others refuse it
     uint8_t refusal;         // with this error
     bool packetsOnly;        // a MINI's cluster: every single message refused with 0x41, those in packets answered
+    bool strict;             // takes the BMW navigation's calls only: a size read with the handle alone (any other
+                             // refused for its length, the error alone), a colour as a StartAck, never answered, and
+                             // a polygon whose index is 0
     std::vector<std::pair<uint16_t, evo::kombi::FieldSize>> listed;
     std::vector<Later> later;
     // A car without the BMW navigation (#370): the 6WA's fields answer no size read until objects are created.
@@ -154,6 +157,7 @@ struct Car {
           refuseSizes(false),
           refusal(0x01),
           packetsOnly(false),
+          strict(false),
           fieldsMissing(false),
           guidanceInRegistry(false),
           offer(true),
@@ -261,6 +265,21 @@ inline void run(evo::kombi::MostHud& hud, FakePort& port, Car& car, uint32_t& no
                 }
                 hud.onMessage(answer(kHudFblock, m.out.fkt, refused ? kMostOpErrorAck : kMostOpResultAck,
                                      refused ? Bytes({0x02, 0x01}) : m.data));
+                continue;
+            }
+            if (car.strict && m.out.fblock == kHudFblock && m.out.fkt == kHudSize && m.data.size() != 2) {
+                hud.onMessage(answer(kHudFblock, kHudSize, kMostOpErrorAck, Bytes({0x05})));  // as in the log of #79
+                continue;
+            }
+            if (car.strict && m.out.fblock == kHudFblock && m.out.fkt == kHudColour) {
+                if (m.out.op != kMostOpStartAck) {
+                    keep = Bytes({m.data[0], m.data[1], 0x04, static_cast<uint8_t>(m.out.op)});
+                    hud.onMessage(answer(kHudFblock, kHudColour, kMostOpErrorAck, keep));
+                }
+                continue;
+            }
+            if (car.strict && m.out.fblock == kHudFblock && m.out.fkt == kHudPolygon && (m.data[2] || m.data[3])) {
+                hud.onMessage(answer(kHudFblock, kHudPolygon, kMostOpErrorAck, Bytes({0x06, 0x02})));
                 continue;
             }
             if (m.out.fblock == kHudFblock && m.out.fkt == kHudSize && car.fieldsMissing && !car.objects) {

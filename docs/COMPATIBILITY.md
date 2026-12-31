@@ -305,8 +305,8 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
 - Not every car answers the six size reads: a MINI F56
   ([#88](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/88)), a MINI F60
   ([#316](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/316)) and a MINI Cooper SE
-  ([#431](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/431)) refused them (error `0x41`), an F45
-  ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) and an F31
+  ([#431](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/431)) refused them (error `0x41`), an F45 and an
+  F34 ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)) and an F31
   ([#319](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/319)) refused them too, and an F20 without
   navigation left them unanswered ([#370](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/370)). Then no
   picture goes to the cluster, and the log says why. Versions 0.13.0-rc.11 to 1.0.0 said a BMW route would teach the
@@ -320,6 +320,13 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
   sizes read (frame 408x116, street 250x27, distance 69x24, unit 33x21, pictures 120x72), and the arrow, the street
   and the distance on the head-up display. Its first answers took 3 s. Not on a car whose coding has no BMW
   navigation, which is what opens the packet connection. A cluster that answers single calls sees no change.
+- **Clusters that answer error `05`**, invalid length (the F45 and the F34 of
+  [#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79), the F31 of
+  [#391](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/391)), since 1.2.0-rc.15: the service's size read
+  has one byte more than the BMW navigation's. When all of them are refused with that error, it asks again at once with
+  the field's handle alone, and draws with that navigation's exact calls from then on. Seen in the F45: all six sizes
+  read (frame 250x94, street 250x27, distance 68x25, unit 33x24, pictures 126x77), no call refused, arrows and street
+  names on the head-up display.
 - The BMW navigation keeps priority: when it guides, or another program draws on these fields, Android Auto
   leaves them to it without clearing them.
 - For a few minutes after a cold start of iDrive, the cluster answers every call, but 1 to 7.5 s

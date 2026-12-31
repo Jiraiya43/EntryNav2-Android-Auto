@@ -22,13 +22,21 @@
 // logged once per function and operation, with its first bytes (a text's characters never).
 //
 // Not every car answers the six reads usably: a MINI F56 (#88), F60 (#316) and Cooper SE (#431) refused them with 0x41,
-// an F45 with error 05 (#79), an F31 too (#319), and an F20 left them unanswered (#370). A cluster that refuses all six
-// with 0x41, in a car whose coding doesn't rule out the BMW navigation, is asked again at once the way that navigation
-// talks to it, through vmostd's packetizer (next paragraph), each call flushed as it goes; if it answers there, every
-// later call goes the same way until the service stops, and if not, the next try starts with single calls again. Seen
-// on the Cooper SE: six sizes refused, then all six read in packets, and the maneuvers drawn on the head-up display.
-// The packet connection to the cluster is the navigation's, which opens it when the cluster appears: it is neither
-// opened nor closed here.
+// an F45, an F34 (#79) and an F31 (#391) with error 05, another F31 too (#319), and an F20 left them unanswered
+// (#370).
+//
+// Error 05 is the one for a call of the wrong length: the read above has a third byte, 01, that the BMW navigation
+// doesn't send. A cluster that refuses all its reads so is asked again at once with the field's handle alone, and gets
+// that navigation's own calls until the service stops. As read in the head unit's software they differ from the others
+// in two more places: a colour is a StartAck (OpType 8), answered by an error only, and a polygon's index is always 0.
+// Seen in the F45: the six sizes read that way, no call refused, arrows and street names on the head-up display.
+//
+// A cluster that refuses all six with 0x41, in a car whose coding doesn't rule out the BMW navigation, is asked again
+// at once the way that navigation talks to it, through vmostd's packetizer (next paragraph), each call flushed as it
+// goes; if it answers there, every later call goes the same way until the service stops, and if not, the next try
+// starts with single calls again. Seen on the Cooper SE: six sizes refused, then all six read in packets, and the
+// maneuvers drawn on the head-up display. The packet connection to the cluster is the navigation's, which opens it when
+// the cluster appears: it is neither opened nor closed here.
 //
 // The fields of a cluster that doesn't answer cannot be learned from the BMW navigation. As read in the head unit's
 // software, it sends its HUD_Terminal calls through
@@ -126,6 +134,7 @@ const uint8_t kGuidanceFblock = 0x52, kGuidanceInstance = 0x00;
 const uint16_t kGuidanceMovedFkt = 0xCFF;  // the cluster tells the navigation the guidance moved (cluster or HUD)
 // Answers to a StartResultAck (kMostOpStartResultAck, vmost_client.hpp).
 const uint32_t kMostOpError = 0x9, kMostOpResultAck = 0xD, kMostOpErrorAck = 0xF;
+const uint32_t kMostOpStartAck = 0x8;  // a call answered only by an error
 
 // The 6WA's fields (HudLayout's default): handles 1 to 6.
 const size_t kHudFields = 6;
@@ -149,7 +158,7 @@ HudCall hudShow(uint16_t field, bool on);
 HudCall hudSwap(uint16_t hide, uint16_t show);
 HudCall hudText(uint16_t field, const std::string& utf8);  // code points past U+FFFF become '?'
 HudCall hudEmpty(uint16_t field);
-HudCall hudSize(uint16_t field);
+HudCall hudSize(uint16_t field, bool handleAlone = false);
 
 // The picture: convex filled polygons, as the stock arrows are drawn. White in the 6WA palette; its grey (3) can hardly
 // be seen on an F20's cluster (#508).
@@ -297,6 +306,9 @@ private:
     void sendNext(uint32_t now, VmostPort& port);
     int sendCall(const HudCall& call, VmostPort& port);  // 0: handed to vmostd
     bool packetsWorthTrying() const;                     // the size reads all refused with 0x41, as single calls
+    bool navigationCallsWorthTrying() const;             // ... all refused for their length
+    bool unanswered(const HudCall& call) const;          // a call the cluster only answers with an error
+    void onRefused(const VmostMsgView& m);
     void endBatch();
     void stop(const char* why);
     void mark(bool up);
@@ -381,6 +393,8 @@ private:
     int sizeTries_;
     unsigned sizeRefusals_;
     unsigned sizesAsked_, sizesUnavailable_;  // the size reads of the last asking, and those refused with 0x41
+    unsigned sizesTooLong_;                   // and those refused for their length
+    bool navigationCalls_;                    // the calls take the BMW navigation's exact form, until the service stops
     bool canFlush_;                           // the car's library has the packetizer's flush
     bool packets_;                            // the calls go through the packetizer
     // The kept file, and another client's calls that reach the service (kombi_most_layout.hpp)
@@ -407,6 +421,7 @@ private:
     unsigned refusals_, slowAnswers_, lateAnswers_;
     uint32_t lastSendAt_;
     bool sentOnce_;
+    uint32_t colourAt_;  // the last colour nothing waits for (navigationCalls_), 0: none
     int missed_;
     std::deque<Sent> recent_;  // our last calls: their copies on the shadow are not another client
     uint32_t foreignUntil_;
