@@ -13,6 +13,47 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.15] - 2026-12-31 · PC
+
+Release candidate, fixes only. For a driver: Android Auto's arrows show on the cluster or the head-up display of more
+F-series cars, and come back by themselves when something else hides them. With *Android Auto sound*, the radio stays
+silent for a whole question to the Assistant, and the music should no longer cut while the phone sends it on time. All
+but the arrows coming back were tried with the test build 1.2.0-alpha.5 in an F45 (`202402191339`, wireless), the music
+also in an F40 (`202003311616`, USB). It replaces that test build. Installs from a USB stick on a car that runs
+0.13.0-rc.10 or later.
+
+### Changed
+
+- The compatibility page has two more cars, an F40 118i of 2020, added by mimedo
+  ([#535](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/535)), and a MINI Cooper F56 of 2019, and five lines
+  made more precise. The installation guide asks for a steady battery: an old one fell to 8 V during an installation
+  ([#540](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/540)).
+
+### Fixed
+
+- Some F-series clusters refused the way the app asks the size of their guidance fields (error `05`, invalid length),
+  and no arrow ever showed there. The app now asks again as BMW's navigation does, and draws with that navigation's
+  exact calls. Reported by amwoolmer and skha-max ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79))
+  and TheDoctor85 ([#391](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/391)). Tried in skha-max's F45 with
+  1.2.0-alpha.5: arrows and street names on the head-up display. Not tried yet in the F34 and the F31
+  ([#536](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/536)).
+- On an F-series cluster, the arrows could go away in the middle of a route and stay away for minutes: seen in the F45
+  as it switched to night mode, very likely BMW's navigation tidying up. The app now sees it and draws everything again
+  a second later. Tested on PC only, with that car's log
+  ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79))
+  ([#537](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/537)).
+- With *Android Auto sound*, the music could cut again and again while the phone sent it on time: 39 times in four
+  minutes in an F20 (emrecann59, [#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393)), for a cause
+  not found. The part of the app that hands it to the car now runs with the priority that BMW's CarPlay has for the same
+  job, and waits for as little as possible. Tried in the F45 and the F40 with 1.2.0-alpha.5: never more than 23 ms
+  between two deliveries, where the car holds 46 ms. When the phone itself falls silent for longer than the music's
+  delay, the music still cuts ([#538](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/538)).
+- With *Android Auto sound*, the radio came back half a second after the Assistant's tone and played over the question
+  (findleybc, [#530](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/530)). It now stays silent until the
+  conversation ends; when the Assistant asks something back, it may be heard for less than a second. Tried in the F45
+  with 1.2.0-alpha.5, one question over the phone's music; with the radio on, tested on PC only
+  ([#539](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/539)).
+
 ## [1.2.0-rc.14] - 2026-12-30 · PC
 
 Release candidate. For a driver: a new box, off by default, draws Android Auto's arrows on the cluster of an F-series
@@ -1569,7 +1610,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.14...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.15...HEAD
+[1.2.0-rc.15]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.15
 [1.2.0-rc.14]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.14
 [1.2.0-rc.12]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.12
 [1.2.0-rc.11]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.11
