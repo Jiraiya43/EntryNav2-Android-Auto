@@ -38,6 +38,11 @@
 // maneuvers drawn on the head-up display. The packet connection to the cluster is the navigation's, which opens it when
 // the cluster appears: it is neither opened nor closed here.
 //
+// The BMW navigation can hide the picture: in that F45, 0.24 s after the car went to night mode, the cluster answered
+// two calls that weren't ours, a new text for the street and the frame hidden, and the arrows drawn after that stayed
+// inside the hidden frame. Its calls don't reach the service (below), the answers do: an answer that hides one of our
+// fields and belongs to no call of ours has the whole picture drawn again, a second after the last one.
+//
 // The fields of a cluster that doesn't answer cannot be learned from the BMW navigation. As read in the head unit's
 // software, it sends its HUD_Terminal calls through
 // vmostd's packetizer (vmostMostMsgSend on channel 2), flushed as one 0x300 Start (OpType 0) per batch; and a copy
@@ -316,6 +321,7 @@ private:
     bool ours(const VmostMsgView& m, uint32_t now) const;
     void onAnswer(const VmostMsgView& m, uint32_t now);
     void oddAnswer(const VmostMsgView& m, const char* what);
+    bool hidesOurs(const VmostMsgView& m) const;  // another client's call hid a field drawn on
     void expire(uint32_t now);
     size_t room() const;
     static bool takeAnswer(std::deque<Waiting>& list, const VmostMsgView& m, Waiting& out);
@@ -428,6 +434,9 @@ private:
     bool foreignActive_;
     bool foreignLogged_;
     bool shown_, unsure_, marked_, staleMarker_, firstAcked_;
+    uint32_t hiddenAt_;      // another client last hid the picture then, since it was drawn; 0: it did not
+    uint32_t hiddenWaitMs_;  // and it is drawn again this long after
+    uint32_t restoredAt_;    // the last time it was; 0: never
     HudView shownView_;
     uint16_t visible_;
     unsigned drawn_;

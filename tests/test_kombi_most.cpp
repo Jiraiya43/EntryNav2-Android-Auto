@@ -413,6 +413,15 @@ size_t countFkt(const FakePort& port, uint16_t fkt, size_t from = 0) {
     return n;
 }
 
+// The same call, parameters included.
+size_t countCall(const FakePort& port, const HudCall& call, size_t from = 0) {
+    size_t n = 0;
+    for (size_t i = from; i < port.sent.size(); ++i) {
+        n += port.sent[i].out.fkt == call.fkt && port.sent[i].data == call.data ? 1 : 0;
+    }
+    return n;
+}
+
 struct Place {
     char dir[64];
     std::string marker, off, create, layout, navigation;
@@ -1839,6 +1848,196 @@ void sizesWithTheHandleAlone() {
     }
 }
 
+// An F45's log (#79): as the car went to night mode, two answers to calls that weren't ours, the street given another
+// text and the frame hidden. The arrows drawn after that stayed inside the hidden frame.
+void hide(MostHud& hud, uint8_t field = 0x01) {
+    hud.onMessage(answer(kHudFblock, kHudText, kMostOpResultAck, Bytes({0x00, 0x02})));
+    hud.onMessage(answer(kHudFblock, kHudShow, kMostOpResultAck, Bytes({0x00, field, 0x00})));
+}
+
+// Everything again since `from`: the picture, the three texts, and the frame and the texts shown.
+bool drawnAgain(const FakePort& port, size_t from) {
+    return countFkt(port, kHudSwap, from) == 1 && countFkt(port, kHudText, from) == 3 &&
+           countFkt(port, kHudShow, from) == 4 && port.sent.back().data == hudShow(1, true).data;
+}
+
+void hiddenByTheNavigation() {
+    {
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 2000);
+        CHECK(hud.showing());
+        Capture log(std::string(place.dir) + "/log");
+        size_t before = port.sent.size();
+        hide(hud);
+        tell(hud, 8, "Rue A", 250, "250", kUnitMetres);
+        run(hud, port, car, now, 950);
+        CHECK(port.sent.size() == before);  // the navigation may not be done
+        run(hud, port, car, now, 1000);
+        CHECK(hud.showing() && place.marked() && drawnAgain(port, before));
+        CHECK(countCall(port, hudText(3, "250"), before) == 1);
+        // Once: then only what changes is sent.
+        before = port.sent.size();
+        run(hud, port, car, now, 5000);
+        CHECK(port.sent.size() == before);
+        tell(hud, 8, "Rue A", 200, "200", kUnitMetres);
+        run(hud, port, car, now, 500);
+        CHECK(port.sent.size() == before + 1);
+        // A text's field hidden counts too; its last call is what the second runs from.
+        before = port.sent.size();
+        hide(hud, 0x02);
+        run(hud, port, car, now, 600);
+        hide(hud, 0x04);
+        run(hud, port, car, now, 900);
+        CHECK(port.sent.size() == before);
+        run(hud, port, car, now, 1000);
+        CHECK(drawnAgain(port, before));
+        const std::string text = log.stop();
+        CHECK(occurrences(text,
+                          "another program hid the guidance: function 0x204, operation 0xd, from 0x0101, 3 bytes: "
+                          "00 01 00") == 1);
+        CHECK(occurrences(text, "drawn again: another program had hidden it") == 2);
+    }
+    {  // Nothing left to show when it is hidden: cleared as usual, not drawn.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 2000);
+        const size_t before = port.sent.size();
+        hide(hud);
+        guidanceOff(hud);
+        run(hud, port, car, now, 3000);
+        CHECK(!hud.showing() && !place.marked() && countFkt(port, kHudSwap, before) == 0);
+        // The next maneuver is drawn at once: the hiding was before it.
+        tell(hud, 8, "Rue B", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 900);
+        CHECK(hud.showing());
+    }
+    {  // The BMW navigation guides: the fields are left to it.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 2000);
+        hide(hud);
+        hud.setBmwGuiding(true);
+        const size_t before = port.sent.size();
+        run(hud, port, car, now, 5000);
+        CHECK(port.sent.size() == before && !hud.showing());
+    }
+    {  // Another field than ours, or one shown: nothing to do.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 2000);
+        const size_t before = port.sent.size();
+        hide(hud, 0x0b);
+        hud.onMessage(answer(kHudFblock, kHudShow, kMostOpResultAck, Bytes({0x00, 0x01, 0x01})));
+        hud.onMessage(answer(kHudFblock, kHudShow, kMostOpResultAck, Bytes({0x00, 0x01})));
+        run(hud, port, car, now, 5000);
+        CHECK(port.sent.size() == before && hud.showing());
+    }
+    {  // Our own calls' answers, which repeat them: cleared and drawn without a second drawing.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        car.answerDelayMs = 200;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 5000);
+        CHECK(hud.showing());
+        guidanceOff(hud);
+        run(hud, port, car, now, 100);  // the frame's hiding sent, its answer still to come
+        tell(hud, 8, "Rue B", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 5000);
+        CHECK(hud.showing() && countFkt(port, kHudSwap) == 2);
+        const size_t before = port.sent.size();
+        run(hud, port, car, now, 5000);
+        CHECK(port.sent.size() == before);
+    }
+    {  // The answer to our own hiding, after it was given up on: ours still.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 2000);
+        const size_t shown = port.sent.size();
+        car.drawSilent = true;
+        guidanceOff(hud);
+        while (!countCall(port, hudShow(1, false), shown)) {
+            run(hud, port, car, now, 5);
+        }
+        car.drawSilent = false;
+        run(hud, port, car, now, 12000);
+        tell(hud, 8, "Rue B", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 2000);
+        CHECK(hud.showing());
+        const size_t before = port.sent.size();
+        hud.onMessage(answer(kHudFblock, kHudShow, kMostOpResultAck, Bytes({0x00, 0x01, 0x00})));
+        run(hud, port, car, now, 5000);
+        CHECK(port.sent.size() == before);
+    }
+    {  // Hidden while the first picture is being drawn: drawn again all the same.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        while (!countFkt(port, kHudSwap)) {
+            run(hud, port, car, now, 5);
+        }
+        CHECK(!hud.showing());
+        hide(hud);
+        run(hud, port, car, now, 3000);
+        CHECK(hud.showing() && countFkt(port, kHudSwap) == 2 && port.sent.back().data == hudShow(1, true).data);
+    }
+    {  // A program that hides it again at once each time: twice as long between two drawings, 30 s at most.
+        Place place;
+        MostHud hud(place.config());
+        FakePort port;
+        Car car;
+        uint32_t now = 0;
+        tell(hud, 8, "Rue A", 300, "300", kUnitMetres);
+        run(hud, port, car, now, 2000);
+        std::vector<uint32_t> waits;
+        for (int k = 0; k < 8; ++k) {
+            const size_t before = port.sent.size();
+            const uint32_t from = now;
+            hide(hud);
+            while (port.sent.size() == before && now - from < 60000) {
+                run(hud, port, car, now, 5);
+            }
+            waits.push_back((now - from + 100) / 1000);
+            run(hud, port, car, now, 1500);
+            CHECK(hud.showing() && drawnAgain(port, before));
+        }
+        const uint32_t expected[] = {1, 2, 4, 8, 16, 30, 30, 30};
+        CHECK(waits == std::vector<uint32_t>(expected, expected + 8));
+        // Left alone for a while, then hidden: a second again.
+        run(hud, port, car, now, 6000);
+        const size_t before = port.sent.size();
+        hide(hud);
+        run(hud, port, car, now, 2000);
+        CHECK(drawnAgain(port, before));
+    }
+}
+
 }  // namespace
 
 size_t countSent(const FakePort& port, uint8_t fblock, uint16_t fkt, size_t from = 0) {
@@ -2766,6 +2965,7 @@ int main() {
     packetsAfterRefusal();
     packetsOnlyWhereTheyMayHelp();
     sizesWithTheHandleAlone();
+    hiddenByTheNavigation();
     printf(
         "PASS kombi most: registry, sizes, calls, pictures, a roundabout's exit where it is, views, presenter, "
         "neighbours, drawing and clearing, "
@@ -2773,6 +2973,7 @@ int main() {
         "refusals, other client, stale marker, exit, text kinds, fields deduced, kept file, fields deduced from "
         "another client, kept without their sizes, 6WA unchanged, unusable fields with and without BMW navigation, "
         "fields created without BMW navigation, undone on failure or stop; packets after a refusal as a single "
-        "message, and only then; the BMW navigation's own calls after a refusal for their length\n");
+        "message, and only then; the BMW navigation's own calls after a refusal for their length; a picture another "
+        "program hides drawn again\n");
     return 0;
 }

@@ -39,6 +39,8 @@ const uint8_t kWrongLength = 0x05;   // the error for a call with a byte too man
 const uint16_t kHudPacket = 0x300;   // HUD_Terminal's TerminalInterface: a packet of calls
 const unsigned kRemeasuresLogged = 20;
 const uint32_t kForeignMs = 30000;  // another client drew on the fields: they are left to it this long
+const uint32_t kHiddenMs = 1000;    // another client hid the picture: drawn again this long after its last call
+const uint32_t kInsistsMs = 5000;   // hidden again this soon after that: twice as long, up to kForeignMs
 const uint32_t kEchoMs = 3000;      // our call's copy: while it waits, and this long after it went out or was answered
 const int kMissedLimit = 5;         // calls in a row without an answer: the cluster is not there
 const int kLookupTries = 3;         // registry requests without an answer before giving up for this run
@@ -851,6 +853,9 @@ MostHud::MostHud(const MostHudConfig& config)
       marked_(false),
       staleMarker_(false),
       firstAcked_(false),
+      hiddenAt_(0),
+      hiddenWaitMs_(kHiddenMs),
+      restoredAt_(0),
       visible_(config.layout.pictureB),  // the stock navigation leaves the second buffer visible
       drawn_(0),
       registryGuidance_(false),
@@ -1108,14 +1113,46 @@ void MostHud::oddAnswer(const VmostMsgView& m, const char* what) {
                                             : "");
 }
 
+// The cluster hid the frame or a text we show, and no call of ours about that field waits for its answer: another
+// client's, in a car the BMW navigation. The answer repeats the call's parameters: the field, 0.
+bool MostHud::hidesOurs(const VmostMsgView& m) const {
+    if (m.fkt != kHudShow || m.op != kMostOpResultAck || m.len < 3 || m.data[2] != 0) {
+        return false;
+    }
+    const uint16_t field = get16(m.data);
+    if (!field ||
+        (field != layout_.frame && field != layout_.street && field != layout_.distance && field != layout_.unit)) {
+        return false;
+    }
+    const std::deque<Waiting>* const lists[] = {&waiting_, &givenUp_};
+    for (int k = 0; k < 2; ++k) {
+        for (size_t i = 0; i < lists[k]->size(); ++i) {
+            const HudCall& c = (*lists[k])[i].call;
+            if (c.fkt == kHudShow && c.data.size() >= 2 && get16(c.data.data()) == field) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // An answer to one of our drawing calls, waiting or given up on; any other (another client's, an unexpected one) is
-// only logged.
+// only logged, unless it hid the picture.
 void MostHud::onAnswer(const VmostMsgView& m, uint32_t now) {
     Waiting w;
     bool late = false;
     const bool error = m.op == kMostOpErrorAck || m.op == kMostOpError;
     if (error && navigationCalls_ && m.fkt == kHudColour && colourAt_ && now - colourAt_ < kAnswerMs) {
         onRefused(m);  // ours, though nothing waits for it
+        return;
+    }
+    if (hidesOurs(m)) {
+        if (!hiddenAt_) {
+            const bool insists = restoredAt_ && now - restoredAt_ < kInsistsMs;
+            hiddenWaitMs_ = insists ? std::min(2 * hiddenWaitMs_, kForeignMs) : kHiddenMs;
+        }
+        hiddenAt_ = now ? now : 1;
+        oddAnswer(m, "another program hid the guidance");
         return;
     }
     if (!takeAnswer(waiting_, m, w)) {
@@ -2007,8 +2044,12 @@ void MostHud::decide(uint32_t now) {
         }
         return;
     }
+    const bool hidden = shown_ && hiddenAt_;
+    if (hidden && now - hiddenAt_ < hiddenWaitMs_) {
+        return;  // the other client may not be done
+    }
     const bool resized = shown_ && (picture.w != drawnPicture_.w || picture.h != drawnPicture_.h);
-    if (shown_ && view == shownView_ && !resized) {
+    if (shown_ && !hidden && view == shownView_ && !resized) {
         return;
     }
     HudView shown = shownView_;
@@ -2018,22 +2059,27 @@ void MostHud::decide(uint32_t now) {
         shown.direction = -1;  // a new picture, the texts as they are
     }
     uint16_t visible = visible_;
-    viewCalls(view, shown_ ? &shown : nullptr, layout_, picture, visible, calls);
+    viewCalls(view, shown_ && !hidden ? &shown : nullptr, layout_, picture, visible, calls);
     if (calls.empty()) {
         shownView_ = view;
         return;
     }
-    if ((!shown_ || !view.samePicture(shownView_)) && drawn_ < kManeuversLogged) {
+    if ((!shown_ || hidden || !view.samePicture(shownView_)) && drawn_ < kManeuversLogged) {
         char exitAt[24] = "";
         if (view.exitDegrees == kLeaveRing) {
             snprintf(exitAt, sizeof(exitAt), " (leave it)");
         } else if (view.exitDegrees) {
             snprintf(exitAt, sizeof(exitAt), " (exit at %d)", view.exitDegrees);
         }
-        ELOG(kTag, "maneuver: direction %d%s, %s %s, street of %u byte(s)", view.direction, exitAt,
+        ELOG(kTag, "maneuver: direction %d%s, %s %s, street of %u byte(s)%s", view.direction, exitAt,
              view.distance.c_str(), view.unit.c_str(),
-             static_cast<unsigned>(view.street.size()));  // no street name in the log
+             static_cast<unsigned>(view.street.size()),  // no street name in the log
+             hidden ? ", drawn again: another program had hidden it" : "");
     }
+    if (hidden) {
+        restoredAt_ = now ? now : 1;
+    }
+    hiddenAt_ = 0;
     mark(true);
     visible_ = visible;
     pending_ = view;

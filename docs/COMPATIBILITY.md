@@ -327,8 +327,13 @@ guidance with 0.13.0-rc.10 ([#101](https://github.com/Jiraiya43/EntryNav2-Androi
   the field's handle alone, and draws with that navigation's exact calls from then on. Seen in the F45: all six sizes
   read (frame 250x94, street 250x27, distance 68x25, unit 33x24, pictures 126x77), no call refused, arrows and street
   names on the head-up display.
+- An arrow shows only within 1 mile (1.6 km) of its turn, as on the G series: on a long stretch without a turn, none
+  is shown, and that is not a fault.
 - The BMW navigation keeps priority: when it guides, or another program draws on these fields, Android Auto
   leaves them to it without clearing them.
+- When something else hides them while Android Auto guides, everything is drawn again a second later, since
+  1.2.0-rc.15. On the F45, the arrows went away as the car switched to night mode, very likely the BMW navigation
+  tidying up, and used to come back several minutes later only. Tested on a PC with that car's log.
 - For a few minutes after a cold start of iDrive, the cluster answers every call, but 1 to 7.5 s
   later. Each call therefore waits 10 s for its answer, and up to eight calls go out without waiting for the previous ones:
   the first arrow takes a few seconds to come instead of several minutes. A field size is taken when
