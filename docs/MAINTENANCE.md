@@ -207,10 +207,17 @@ phone's 48000 Hz converted, written at real-time priority)` line, and at the out
 conversion clipped so far, if any (a loud recording's peaks between its samples, beyond 16 bits). The music's acks count
 in bytes of 44.1 kHz.
 
-The music's writing thread runs at a real-time priority (`SCHED_RR` 50, below the car's own sound threads) from the
-output's first opening. The car's outputs hold only 46 ms of sound (`/etc/asound.conf`: a buffer of 2048 frames at
-44.1 kHz), and at a normal priority that thread came 30 ms late or more 47 times in two evenings in a car, which cuts
-the music; never at that priority. The opening and closing lines say `written at real-time priority`, `real-time
+The music's writing thread runs at a real-time priority from the output's first opening: `SCHED_RR` 71 in the processor
+group `cgUserTwo`, which the car's `/etc/bootwart.conf` gives to the thread that does the same job in BMW's CarPlay
+(each group of `/etc/cgconfig.conf` has so much real-time running a second, after which its real-time threads are
+stopped; iDrive, which starts the service, has the display's threads in its own group). The car's outputs hold only 46
+ms of sound (`/etc/asound.conf`: a buffer of 2048 frames at 44.1 kHz), and at a normal priority that thread came 30 ms
+late or more 47 times in two evenings in a car, which cuts the music; never at a real-time one there. On an F20
+([#393](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/393)) it still let the output run dry, 39 times in
+four minutes with 100 ms of sound or more waiting, for a cause not found. So nothing should hold it up: it waits for
+room 15 ms at most at a time (a wake-up that ALSA's timer loses costs that, no longer a cut), it takes the sound from a
+queue that never allocates, its lock lends its priority to the thread that holds it, and it asks for both again after a
+cut if the system took the priority back. The opening and closing lines say `written at real-time priority`, `real-time
 priority refused` (the system's answer: it then writes at a normal priority), or `real-time priority given up` (the
 thread turned without writing, a wait that said "room" while the write took nothing: it would starve every other
 thread, so it gives the priority up for good and sleeps at each such turn).

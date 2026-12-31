@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <deque>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -27,6 +28,7 @@
 #include "music_resume.hpp"
 #include "played_acks.hpp"
 #include "rate_converter.hpp"
+#include "ring.hpp"
 
 #define CHECK(c)                                                 \
     do {                                                         \
@@ -47,6 +49,7 @@ void (*xrunOnce)();
 void (*realtime)(const char*);
 void (*buffer)(const char*, int);
 void (*stuck)(const char*, int);
+void (*deaf)(const char*, int);
 long long (*count)(const char*, int);
 const int kWritten = 0, kOpens = 1, kOpenNow = 2, kRate = 3, kChannels = 4, kUnderruns = 5, kWaits = 6;
 
@@ -76,6 +79,50 @@ bool within(unsigned ms, F what) {
 
 std::vector<uint8_t> pcm(unsigned ms, unsigned rate, unsigned channels) {
     return std::vector<uint8_t>(static_cast<size_t>(rate) * channels * 2 * ms / 1000, 0x11);
+}
+
+// The sound's queue gives back what it was given, in order, whatever the sizes and wherever its block starts over.
+void checkRing() {
+    evo::Ring<uint8_t> ring;
+    std::deque<uint8_t> model;
+    std::vector<uint8_t> in, out;
+    unsigned seed = 1;
+    const auto next = [&seed](unsigned below) {
+        seed = seed * 1103515245u + 12345u;
+        return (seed >> 16) % below;
+    };
+    size_t most = 0;
+    for (int turn = 0; turn < 20000; ++turn) {
+        const size_t n = next(turn % 100 ? 40 : 900);
+        if (next(9) < 4) {
+            in.resize(n);
+            for (size_t i = 0; i < n; ++i) {
+                in[i] = static_cast<uint8_t>(next(256));
+            }
+            ring.append(in.data(), n);
+            model.insert(model.end(), in.begin(), in.end());
+        } else if (next(9) == 0) {
+            ring.append(n, static_cast<uint8_t>(7));
+            model.insert(model.end(), n, 7);
+        } else {
+            const size_t take = std::min(n, model.size());
+            out.assign(take + 1, 0xEE);
+            ring.copy(out.data(), take);
+            CHECK(std::equal(model.begin(), model.begin() + static_cast<long>(take), out.begin()) && out[take] == 0xEE);
+            ring.drop(take);
+            model.erase(model.begin(), model.begin() + static_cast<long>(take));
+        }
+        most = std::max(most, model.size());
+        CHECK(ring.size() == model.size() && ring.empty() == model.empty());
+        CHECK(model.empty() || (ring.front() == model.front() && ring.back() == model.back()));
+        if (turn % 5000 == 4999) {
+            ring.clear();
+            model.clear();
+            CHECK(ring.empty() && ring.size() == 0);
+        }
+    }
+    CHECK(most > 200);  // it grew, and went round its block many times
+    puts("PASS car audio, the sound's queue: first in, first out, against a model");
 }
 
 void checkOutput() {
@@ -210,13 +257,15 @@ void checkOutput() {
         "without it and after 1.5 s without sound");
 }
 
-// The music acked as the car plays it (core/played_acks.hpp, AASession): the output says how much of what it was given
-// left its queue, written or dropped, and its format's bytes a second; the queue keeps room for the lead and the
-// phone's whole window whatever its message size; and a phone held to them plays on the car's clock: nothing
-// dropped, the output never ran dry, never more than the lead and the window waiting.
-// The music's writing thread: at a real-time priority once its output opened (or refused it, on a PC without the
-// right), never for an output that did not ask; and a wait that says "room" while the write takes nothing does not
-// make it turn without sleeping, the priority given up then.
+// The number written in a group's "tasks" file, 0 when none.
+long inGroup(const char* tasks) {
+    char text[32] = "";
+    return evo::readRegularTextFile(tasks, text, sizeof(text)) > 0 ? atol(text) : 0;
+}
+
+// The music's writing thread: in the media players' group and at a real-time priority once its output opened (or
+// refused it, on a PC without the right), never for an output that did not ask; and a wait that says "room" while the
+// write takes nothing does not make it turn without sleeping, the priority given up then.
 void checkWritingThread() {
     const std::vector<uint8_t> second = pcm(1000, 48000, 2);
     {
@@ -230,15 +279,20 @@ void checkWritingThread() {
         out.stop();
     }
     evo::EvoAudioOut out("test-spin", 3000);
-    out.realTime(true);
+    char group[] = "/tmp/entry-aad-test-group-XXXXXX";
+    close(mkstemp(group));
+    out.realTime(group);
     CHECK(out.start());
     out.format(48000, 2);
-    CHECK(out.priority() == evo::EvoAudioOut::kPriorityNormal);  // not before the output opens
+    CHECK(out.priority() == evo::EvoAudioOut::kPriorityNormal && !inGroup(group));  // not before it opens
     out.push(second.data(), second.size());
     out.allow(true);
     CHECK(within(2000, [] { return count("test-spin", kWritten) == 192000; }));
     const int at = out.priority();
     CHECK(at == evo::EvoAudioOut::kPriorityRealTime || at == evo::EvoAudioOut::kPriorityRefused);
+    const long writer = inGroup(group);  // a thread of this process, not the one that asked
+    CHECK(writer > 0 && writer != getpid() && access(("/proc/self/task/" + std::to_string(writer)).c_str(), F_OK) == 0);
+    CHECK(truncate(group, 0) == 0);
     stuck("test-spin", 1);
     const long long waits = count("test-spin", kWaits);
     out.push(second.data(), second.size());
@@ -250,9 +304,36 @@ void checkWritingThread() {
     stuck("test-spin", 0);
     CHECK(within(2000, [] { return count("test-spin", kWritten) == 2 * 192000; }));
     out.stop();
+    CHECK(!inGroup(group));  // not again while nothing took the priority back
+    unlink(group);
     puts("PASS car audio, the music's writing thread: real-time once open, never spinning when the writes stall");
 }
 
+// A timer that wakes nobody when the output has room: the waits end by themselves, soon enough that the sound given
+// ahead is never cut (90 ms in the output here, the car's holds 46; a wait of 100 ms cuts it each time).
+void checkLostWakeUps() {
+    const char* const name = "test-deaf";
+    realtime(name);
+    buffer(name, 90);
+    deaf(name, 1);
+    evo::EvoAudioOut out(name, 3000);
+    out.realTime();
+    CHECK(out.start());
+    out.format(48000, 2);
+    const std::vector<uint8_t> music = pcm(1500, 48000, 2);
+    out.push(music.data(), music.size());
+    out.allow(true);
+    usleep(1200000);  // less than what it was given: no cut is the sound's own end
+    CHECK(count(name, kUnderruns) == 0 && out.takeCuts() == 0);
+    CHECK(count(name, kWritten) > 48000 * 4);
+    out.stop();
+    puts("PASS car audio, wake-ups lost: the output kept fed");
+}
+
+// The music acked as the car plays it (core/played_acks.hpp, AASession): the output says how much of what it was given
+// left its queue, written or dropped, and its format's bytes a second; the queue keeps room for the lead and the
+// phone's whole window whatever its message size; and a phone held to them plays on the car's clock: nothing
+// dropped, the output never ran dry, never more than the lead and the window waiting.
 void checkPlayedCounts() {
     const size_t kSecond = 48000 * 2 * 2;
     uint32_t given = 1, taken = 1, perSecond = 0;
@@ -577,7 +658,7 @@ bool musicOnTheClock(const char* name, bool usb) {
     out.format(StampedPhone::kRate, 2);
     CHECK(out.start());
     out.allow(true);
-    out.realTime(true);
+    out.realTime();
     StampedPhone phone(out, usb);
     const int latency = static_cast<int>(evo::MusicClock::latencyFor(usb) / 1000);
     unsigned silenceMs = 0, silences = 0, droppedMs = 0, drops = 0;
@@ -2056,9 +2137,12 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(&realtime) = dlsym(fake, "fake_play_realtime");
     *reinterpret_cast<void**>(&buffer) = dlsym(fake, "fake_play_buffer");
     *reinterpret_cast<void**>(&stuck) = dlsym(fake, "fake_play_stuck");
-    CHECK(refuseOpens && xrunOnce && count && closeDelay && openDelay && realtime && buffer && stuck);
+    *reinterpret_cast<void**>(&deaf) = dlsym(fake, "fake_play_deaf");
+    CHECK(refuseOpens && xrunOnce && count && closeDelay && openDelay && realtime && buffer && stuck && deaf);
+    checkRing();
     checkOutput();
     checkWritingThread();
+    checkLostWakeUps();
     checkPlayedCounts();
     checkMusicReserve();
     checkMusicOnTheClock();

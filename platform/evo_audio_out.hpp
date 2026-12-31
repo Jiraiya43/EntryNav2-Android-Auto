@@ -33,9 +33,19 @@
 //
 // The music's output writes at a real-time priority (realTime): ALSA holds only 46 ms on the car (asound.conf, buffer
 // 2048 frames at 44.1 kHz), and at a normal priority the writing thread came 30 ms late or more 47 times in two
-// evenings in a car, never at SCHED_RR 50 (below the car's own sound threads). A wait that says "room" while the write
-// takes nothing would make that thread turn without ever sleeping and starve the rest: past kSpinTurns such turns
-// within kSpinMs it gives the priority up for good and sleeps a millisecond at each turn.
+// evenings in a car, never at SCHED_RR 50. On an F20 (#393) it still let ALSA run dry 39 times in four minutes, with
+// 100 ms of sound or more waiting here, for a cause not found. So nothing should hold it up:
+//  - its priority and its group are those of BMW's CarPlay for the same job (the car's bootwart.conf: NmeAudioDevice,
+//    RR 71, cgUserTwo), asked again after a cut if the system took the priority back. The car shares its processors
+//    between groups of threads (/etc/cgconfig.conf), each with so much real-time running a second, and stops the
+//    real-time threads of one that spent it; iDrive, which starts the service, has the display's threads in its own;
+//  - a wait for room lasts kRoomWaitMs at most, about a period of the car's output: a wake-up that ALSA's timer loses
+//    then costs a few milliseconds, not a cut;
+//  - it takes the sound from a ring (ring.hpp), which neither allocates nor frees;
+//  - the lock lends its priority to the thread that holds it (PTHREAD_PRIO_INHERIT, where the system has it).
+// A wait that says "room" while the write takes nothing would make that thread turn without ever sleeping and starve
+// the rest: past kSpinTurns such turns within kSpinMs it gives the priority up for good and sleeps a millisecond at
+// each turn.
 // Nothing is logged: a failure shows in failing(), which the caller turns into Bluetooth for what follows; the
 // priority in priority().
 #ifndef ENTRY_AAD_PLATFORM_EVO_AUDIO_OUT_HPP
@@ -45,8 +55,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <deque>
-#include <utility>
+#include <string>
+
+#include "ring.hpp"
 
 namespace evo {
 
@@ -63,7 +74,8 @@ public:
     // Gathered before playing, unless the output is built for more.
     static const unsigned kGatherMs = 100;
     // realTime(): SCHED_RR at this priority, given up after kSpinTurns turns without a write within kSpinMs.
-    static const int kRealTimePriority = 50;
+    static const int kRealTimePriority = 71;
+    static const char* soundGroup() { return "/sys/fs/cgroup/cpu/cgUserTwo/tasks"; }
     static const unsigned kSpinTurns = 100;
     static const uint32_t kSpinMs = 100;
     // priority(): what the writing thread runs at.
@@ -134,8 +146,12 @@ public:
         roomPushes_ = pushes;
         roomMs_ = ms;
     }
-    // The writing thread at a real-time priority from the output's first opening. Before start().
-    void realTime(bool on) { realTimeWanted_ = on; }
+    // The writing thread at a real-time priority from the output's first opening, in this group of threads. Before
+    // start().
+    void realTime(const std::string& group = soundGroup()) {
+        realTimeWanted_ = true;
+        group_ = group;
+    }
     // One of Priority: normal until the output first opens with realTime(), then real-time, refused by the system, or
     // given up after the thread turned without writing. Any thread.
     int priority();
@@ -146,7 +162,8 @@ private:
     bool load();
     void* openOutput(const char* name, unsigned rate, unsigned channels);
     void closeOutput();
-    void spinGuard();  // the thread's: a turn that wrote nothing
+    void spinGuard();    // the thread's: a turn that wrote nothing
+    void askPriority();  // the thread's: real-time, unless it was refused or given up
     // Under mu_: what the format allows to wait, and what is gathered before playing.
     size_t limitBytes() const;
     size_t gatherBytes() const;
@@ -168,14 +185,14 @@ private:
     pthread_cond_t cv_;
     bool started_, quit_;
     // Under mu_.
-    std::deque<uint8_t> queue_;
+    Ring<uint8_t> queue_;
     // The queue's pieces, oldest first: what each push brought and when, and the silence pushAt() put in.
     struct Piece {
         size_t bytes;
         uint32_t atMs;
         bool silence;
     };
-    std::deque<Piece> arrivals_;
+    Ring<Piece> arrivals_;
     size_t silenceQueued_;  // bytes of the queue that are silence put in, not the phone's
     bool freshOpen_;        // opened since the last pushAt(), which puts it right exactly
     unsigned timedSilenceMs_, timedSilences_, timedDroppedMs_, timedDrops_;  // see takeTimed()
@@ -200,6 +217,7 @@ private:
     void* pcm_;
     bool gathering_;
     bool realTimeWanted_;
+    std::string group_;
     int priority_;  // one of Priority; written by the thread, under mu_
     unsigned spinTurns_;
     uint32_t spinSince_;

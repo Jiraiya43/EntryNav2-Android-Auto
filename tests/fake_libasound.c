@@ -8,8 +8,9 @@
  * snd_pcm_start), refuse to open as many times as fake_play_refuse() says, or report one underrun
  * (tests/test_car_audio.cpp); with counters each test reads back. An output made real-time (fake_play_realtime) plays
  * on the clock instead: its buffer (200 ms, or what fake_play_buffer() says, as the car's 46) drains at its rate once
- * started, a write takes only what fits, and one that comes after the buffer ran dry is an underrun. Built with the
- * soname libasound.so.2: once the test has loaded it, the dlopen("libasound.so.2") of the code under test gets this
+ * started, a write takes only what fits, and one that comes after the buffer ran dry is an underrun; its waits for room
+ * may be made to end at their timeout only (fake_play_deaf), as when the timer that wakes them loses a tick. Built with
+ * the soname libasound.so.2: once the test has loaded it, the dlopen("libasound.so.2") of the code under test gets this
  * library, never the PC's own. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
@@ -47,6 +48,7 @@ struct fake_output {
     int bufferMs; /* of a real-time output; 0: 200 */
     long long underruns;
     int stuck;       /* a wait says "room" at once while a write takes nothing */
+    int deaf;        /* a wait never says "room": it ends at its timeout */
     long long waits; /* snd_pcm_wait calls */
 };
 static struct fake_output g_outputs[kOutputs];
@@ -185,6 +187,14 @@ void fake_play_stuck(const char* name, int on) {
     const int i = outputSlot(name);
     if (i >= 0) {
         g_outputs[i].stuck = on;
+    }
+    pthread_mutex_unlock(&g_mu);
+}
+void fake_play_deaf(const char* name, int on) {
+    pthread_mutex_lock(&g_mu);
+    const int i = outputSlot(name);
+    if (i >= 0) {
+        g_outputs[i].deaf = on;
     }
     pthread_mutex_unlock(&g_mu);
 }
@@ -417,10 +427,14 @@ int snd_pcm_wait(void* pcm, int timeout) {
         const long long until = nowMs() + timeout;
         pthread_mutex_lock(&g_mu);
         ++g_outputs[p->output].waits;
-        const int stuck = g_outputs[p->output].stuck;
+        const int stuck = g_outputs[p->output].stuck, deaf = g_outputs[p->output].deaf;
         pthread_mutex_unlock(&g_mu);
         if (stuck) {
             return 1;
+        }
+        if (deaf) {
+            sleepMs(timeout);
+            return 0;
         }
         for (;;) {
             pthread_mutex_lock(&g_mu);

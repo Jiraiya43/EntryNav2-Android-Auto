@@ -108,7 +108,7 @@ CarAudio::CarAudio()
     pthread_mutex_init(&clockMu_, nullptr);
     // The lead the music's acks give the phone at its most, its whole window, and the message the last ack lets in.
     media_.roomFor(aa::PlayedAcks::kWindow + 1, kMediaLeadMostMs);
-    media_.realTime(true);  // ALSA holds 46 ms: see platform/evo_audio_out.hpp
+    media_.realTime();  // ALSA holds 46 ms: see platform/evo_audio_out.hpp
 }
 
 CarAudio::~CarAudio() {
