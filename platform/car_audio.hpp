@@ -236,6 +236,8 @@ private:
     bool screenOwned_;                    // under mu_: Android Auto had the screen at the main loop's last turn
     // The reader's thread only.
     bool mediaWasOpen_, guidanceWasOpen_;
+    unsigned trialCuts_;  // trial: the cuts' stories written so far, and when the last minute's line was
+    uint32_t trialAt_;
     const char* guidanceOpenOn_;          // the prompts' output opened on that ALSA output
     bool shadowAsked_;                    // the copy of the ConnectionMaster's messages was asked for
     bool shadowed_;                       // and vmostd took it

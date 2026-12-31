@@ -56,7 +56,9 @@
 #include <stdint.h>
 
 #include <string>
+#include <vector>
 
+#include "cut_trace.hpp"
 #include "ring.hpp"
 
 namespace evo {
@@ -152,6 +154,11 @@ public:
         realTimeWanted_ = true;
         group_ = group;
     }
+    // Trial: a finished cut's story, the oldest not taken yet; what the output is made of, in frames (0: not known);
+    // and the longest times between two writes since the last call, asked now and given once the thread wrote again.
+    bool takeCut(CutTrace::Cut& out);
+    void made(unsigned long& bufferFrames, unsigned long& periodFrames, long& writer);
+    bool takeLongest(CutTrace::Longest& out);
     // One of Priority: normal until the output first opens with realTime(), then real-time, refused by the system, or
     // given up after the thread turned without writing. Any thread.
     int priority();
@@ -213,7 +220,14 @@ private:
     uint32_t alsaAtMs_;
     size_t restBytes_;
     size_t aheadBytes(uint32_t nowMs) const;  // under mu_: all that plays before sound pushed now
+    std::vector<CutTrace::Cut> cutsSeen_;
+    unsigned long bufferFrames_, periodFrames_;
+    long writer_;  // the writing thread's number
+    bool longestAsked_, longestIn_;
+    CutTrace::Longest longest_;
     // Thread only.
+    CutTrace trace_;
+    unsigned openRate_;
     void* pcm_;
     bool gathering_;
     bool realTimeWanted_;
@@ -232,6 +246,7 @@ private:
     int (*close_)(void*);
     int (*start_)(void*);         // optional
     int (*delay_)(void*, long*);  // optional: snd_pcm_delay, what ALSA holds
+    int (*getParams_)(void*, unsigned long*, unsigned long*);
 };
 
 }  // namespace evo

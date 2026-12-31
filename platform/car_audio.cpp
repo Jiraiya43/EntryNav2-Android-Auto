@@ -93,6 +93,8 @@ CarAudio::CarAudio()
       screenOwned_(false),
       mediaWasOpen_(false),
       guidanceWasOpen_(false),
+      trialCuts_(0),
+      trialAt_(0),
       guidanceOpenOn_(kGuidancePcm),
       shadowAsked_(false),
       shadowed_(false),
@@ -587,11 +589,44 @@ void CarAudio::logDetails() {
         if (mediaOpen) {
             ELOG("CarAudio", "music output %s opened (%u Hz, %u ch, the phone's %u Hz converted, %s)", kMediaPcm,
                  mediaRate_.load(), kMediaChannels, aa::kMediaRate, written);
+            unsigned long buffer = 0, period = 0;
+            long writer = 0;
+            media_.made(buffer, period, writer);
+            ELOG("CarAudio",
+                 "trial: ALSA keeps %lu frames, in periods of %lu; processor group of the writing thread %s, of the "
+                 "service %s (nice %d)",
+                 buffer, period, CutTrace::threadGroup(writer).c_str(), CutTrace::group("/proc/self/cgroup").c_str(),
+                 getpriority(PRIO_PROCESS, 0));
+            trialAt_ = monoMs();
         } else if (clipped_.load()) {
             ELOG("CarAudio", "music output %s closed (%u samples clipped by the conversion so far, %s)", kMediaPcm,
                  clipped_.load(), written);
         } else {
             ELOG("CarAudio", "music output %s closed (%s)", kMediaPcm, written);
+        }
+    }
+    CutTrace::Cut cut;
+    while (media_.takeCut(cut)) {
+        if (++trialCuts_ <= 200) {
+            ELOG("CarAudio", "%s", CutTrace::describe(cut, trialCuts_).c_str());
+            if (cut.readyMs >= 20 || cut.beforeReadyMs >= 20) {
+                const std::string group = CutTrace::threadGroup(cut.thread), said = CutTrace::throttled();
+                ELOG("CarAudio", "trial: the writing thread's group %s, its real-time budget now: %s; the kernel: %s",
+                     group.c_str(), CutTrace::budget(group).c_str(), said.empty() ? "nothing said" : said.c_str());
+            }
+        }
+    }
+    if (mediaOpen && monoMs() - trialAt_ >= 60000) {
+        CutTrace::Longest l;
+        if (media_.takeLongest(l)) {
+            trialAt_ = monoMs();
+            if (l.betweenMs) {
+                ELOG(
+                    "CarAudio",
+                    "trial: the last minute's writes: %u ms between two at most, %u wake-up(s) lost, the lock %u ms, a "
+                    "write %u ms, ready without a processor %u ms at most",
+                    l.betweenMs, l.lost, l.lockMs, l.writeMs, l.readyMs);
+            }
         }
     }
     if (guidanceOpen != guidanceWasOpen_) {

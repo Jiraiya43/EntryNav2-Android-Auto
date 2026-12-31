@@ -26,6 +26,7 @@ const int kFormatS16LE = 2;             // SND_PCM_FORMAT_S16_LE
 const int kAccessRwInterleaved = 3;     // SND_PCM_ACCESS_RW_INTERLEAVED
 const unsigned kLatencyUs = 200000;     // what the car's ALSA keeps ahead of the DSP
 const int kWaitSliceMs = 100;           // the longest the thread sleeps with nothing to write
+const size_t kCutsSeen = 40;            // trial: stories kept until they are taken
 const int kRoomWaitMs = 15;             // the longest a write waits for room (see evo_audio_out.hpp)
 const unsigned kChunkMs = 20;           // written at a time
 const uint32_t kReopenPauseMs = 500;    // after an open that failed
@@ -96,6 +97,12 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned
       alsaBytes_(0),
       alsaAtMs_(0),
       restBytes_(0),
+      bufferFrames_(0),
+      periodFrames_(0),
+      writer_(0),
+      longestAsked_(false),
+      longestIn_(false),
+      openRate_(48000),
       pcm_(nullptr),
       gathering_(true),
       realTimeWanted_(false),
@@ -111,7 +118,9 @@ EvoAudioOut::EvoAudioOut(const char* pcm, unsigned maxMs, bool prompts, unsigned
       recover_(nullptr),
       close_(nullptr),
       start_(nullptr),
-      delay_(nullptr) {
+      delay_(nullptr),
+      getParams_(nullptr) {
+    cutsSeen_.reserve(kCutsSeen);
     pthread_mutexattr_t lending;
     pthread_mutexattr_init(&lending);
     if (pthread_mutexattr_setprotocol(&lending, PTHREAD_PRIO_INHERIT) != 0 || pthread_mutex_init(&mu_, &lending) != 0) {
@@ -148,6 +157,7 @@ bool EvoAudioOut::load() {
     } else {
         loadSymbol(lib_, "snd_pcm_start", start_);  // without it, a short tail waits for the next sound
         loadSymbol(lib_, "snd_pcm_delay", delay_);  // without it, what ALSA holds is reckoned from the writes
+        loadSymbol(lib_, "snd_pcm_get_params", getParams_);
     }
     return ok;
 }
@@ -446,6 +456,38 @@ unsigned EvoAudioOut::takeCuts() {
     return n;
 }
 
+bool EvoAudioOut::takeCut(CutTrace::Cut& out) {
+    pthread_mutex_lock(&mu_);
+    const bool any = !cutsSeen_.empty();
+    if (any) {
+        out = cutsSeen_.front();
+        cutsSeen_.erase(cutsSeen_.begin());
+    }
+    pthread_mutex_unlock(&mu_);
+    return any;
+}
+
+void EvoAudioOut::made(unsigned long& bufferFrames, unsigned long& periodFrames, long& writer) {
+    pthread_mutex_lock(&mu_);
+    bufferFrames = bufferFrames_;
+    periodFrames = periodFrames_;
+    writer = writer_;
+    pthread_mutex_unlock(&mu_);
+}
+
+bool EvoAudioOut::takeLongest(CutTrace::Longest& out) {
+    pthread_mutex_lock(&mu_);
+    const bool in = longestIn_;
+    if (in) {
+        out = longest_;
+        longestIn_ = false;
+    } else {
+        longestAsked_ = true;
+    }
+    pthread_mutex_unlock(&mu_);
+    return in;
+}
+
 int EvoAudioOut::priority() {
     pthread_mutex_lock(&mu_);
     const int p = priority_;
@@ -490,7 +532,9 @@ void EvoAudioOut::loop() {
     size_t chunkAt = 0;  // what of chunk is written
     unsigned frameBytes = 4;
     for (;;) {
+        const uint64_t lockFrom = CutTrace::us();
         pthread_mutex_lock(&mu_);
+        trace_.locked(lockFrom);
         // Something to do: quit, close an output that may no longer play or has been given nothing for a while, or
         // play what waits.
         bool idle = false;
@@ -502,7 +546,9 @@ void EvoAudioOut::loop() {
                 break;
             }
             const struct timespec until = monotonicIn(kWaitSliceMs);
+            const uint64_t from = CutTrace::us();
             pthread_cond_timedwait(&cv_, &mu_, &until);
+            trace_.empty(from);
         }
         if (quit_) {
             pthread_mutex_unlock(&mu_);
@@ -544,6 +590,13 @@ void EvoAudioOut::loop() {
                 retryAt_ = 0;
                 failingSince_ = 0;
                 opened_ = true;
+                openRate_ = rate;
+                trace_.opened();
+                writer_ = static_cast<long>(syscall(SYS_gettid));
+                bufferFrames_ = periodFrames_ = 0;
+                if (getParams_ && getParams_(pcm, &bufferFrames_, &periodFrames_) < 0) {
+                    bufferFrames_ = periodFrames_ = 0;
+                }
                 freshOpen_ = true;
                 lastWriteMs_ = monoMs();
                 alsaBytes_ = 0;
@@ -597,13 +650,27 @@ void EvoAudioOut::loop() {
             continue;
         }
         const unsigned long frames = (chunk.size() - chunkAt) / frameBytes;
+        const uint64_t writeFrom = CutTrace::us();
         long n = writei_(pcm_, &chunk[chunkAt], frames);
+        trace_.called(writeFrom);
         if (n > 0) {
             spinTurns_ = 0;
             chunkAt += static_cast<size_t>(n) * frameBytes;
             long held = 0;  // frames ALSA holds now; without snd_pcm_delay, what was written counts as held
             const bool measured = delay_ && delay_(pcm_, &held) == 0 && held >= 0;
+            CutTrace::Cut story;
+            const bool told = trace_.wrote(static_cast<unsigned>(measured ? held * 1000 / openRate_ : 0), story);
+            const uint64_t againFrom = CutTrace::us();
             pthread_mutex_lock(&mu_);
+            trace_.locked(againFrom);
+            if (told && cutsSeen_.size() < kCutsSeen) {
+                cutsSeen_.push_back(story);
+            }
+            if (longestAsked_) {
+                longestAsked_ = false;
+                longestIn_ = true;
+                longest_ = trace_.takeLongest();
+            }
             played_ += static_cast<unsigned long long>(n) * frameBytes;
             lastWriteMs_ = monoMs();
             alsaBytes_ =
@@ -619,7 +686,9 @@ void EvoAudioOut::loop() {
             continue;
         }
         if (n == 0 || n == -EAGAIN) {
+            const uint64_t waitFrom = CutTrace::us();
             const int ready = wait_(pcm_, kRoomWaitMs);
+            trace_.waited(waitFrom, ready);
             if (ready >= 0) {
                 spinGuard();
                 continue;  // room, or the slice is over: look at allow() and stop() again
@@ -629,9 +698,12 @@ void EvoAudioOut::loop() {
         if (n == -EPIPE) {
             pthread_mutex_lock(&mu_);
             ++cuts_;  // ALSA ran dry, and here is more sound: it was cut
+            const size_t perMs = static_cast<size_t>(rate_) * channels_ * 2 / 1000;
+            const size_t here = perMs ? (queue_.size() + chunk.size() - chunkAt) / perMs : 0;
             alsaBytes_ = 0;
             alsaAtMs_ = monoMs();
             pthread_mutex_unlock(&mu_);
+            trace_.dry(static_cast<unsigned>(here));
             askPriority();  // in case the system took it back
         }
         if (recover_(pcm_, static_cast<int>(n), 1) < 0) {
