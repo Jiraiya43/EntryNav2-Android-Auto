@@ -146,6 +146,11 @@ void AASession::setMicRequestCallback(MicRequestCallback cb, void* user_data) {
     microphone_.user = user_data;
 }
 
+void AASession::setVoiceSessionCallback(VoiceSessionCallback cb, void* user_data) {
+    voiceSession_.fn = cb;
+    voiceSession_.user = user_data;
+}
+
 void AASession::setNavStatusCallback(NavStatusCallback cb, void* user_data) {
     navigation_.fn = cb;
     navigation_.user = user_data;

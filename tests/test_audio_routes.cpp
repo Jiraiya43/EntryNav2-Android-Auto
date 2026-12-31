@@ -1587,6 +1587,330 @@ void checkSpeech() {
         "held route keeps the next prompt");
 }
 
+// A build asked at `now` and granted at once; which one.
+std::string grantedNow(AudioRoutes& r, uint32_t now, std::initializer_list<uint16_t> car) {
+    const std::vector<std::string> asked = routesDue(r, now, car);
+    CHECK(asked.size() == 1 && starts(asked[0], "build "));
+    answer(r, A::kBuildFkt, A::kOpResultAck, handleOf(asked[0]), now);
+    return asked[0].substr(0, 9);
+}
+
+// A removal asked at `now`, done: the car's table follows. Which one.
+std::string removedNow(AudioRoutes& r, uint32_t now, std::initializer_list<uint16_t> car) {
+    const std::vector<std::string> asked = due(r, now);
+    size_t i = 0;
+    while (i < asked.size() && asked[i] == "get") {
+        ++i;
+    }
+    CHECK(i < asked.size() && starts(asked[i], "remove "));
+    answer(r, A::kRemoveFkt, A::kOpResultAck, handleOf(asked[i]), now);
+    due(r, now);
+    sendTable(r, car, now);
+    return asked[i].substr(0, 10);
+}
+
+// The phone's Assistant from its start to its end, the radio playing: the voice's route from the moment the car's
+// capture is open, while it speaks, listens and thinks. Never for its voice session alone.
+void checkConversation() {
+    const uint16_t kSpeech = A::kSpeechConnection, kAlt = A::kGuidanceConnection;
+    AudioRoutes r;
+    usable(r, 0);
+    session(r, 50, {kFm});
+    // The order of the phones seen: the session, the microphone, then the tone. 0x319 before the tone, once.
+    r.assistant(true, 1000);
+    r.microphone(true, 1000);
+    CHECK(due(r, 1005).empty());  // not before the capture is open: 0x319 would keep it busy
+    r.capture(true, 1010);
+    CHECK(r.dueInMs(1010) == 0 && grantedNow(r, 1010, {kFm}) == "build 319" && !r.guidanceHeld());
+    r.guidanceStarted(1200);
+    CHECK(routesDue(r, 1200, {kFm, kSpeech}).empty() && r.guidanceHeld() && r.promptOnSpeech());
+    r.guidanceStopped(1800);
+    // The driver speaks for 20 s, the phone thinks for 10 s: nothing is given back. Its answer needs no request.
+    for (uint32_t t = 1800; t <= 21000; t += 100) {
+        CHECK(routesDue(r, t, {kFm, kSpeech}).empty());
+    }
+    CHECK(!r.guidanceHeld());  // nothing to play: its output may close
+    r.microphone(false, 21000);
+    for (uint32_t t = 21000; t <= 31000; t += 100) {
+        CHECK(routesDue(r, t, {kFm, kSpeech}).empty());
+    }
+    r.guidanceStarted(31000);
+    CHECK(routesDue(r, 31000, {kFm, kSpeech}).empty() && r.guidanceHeld() && r.promptOnSpeech());
+    r.guidanceStopped(35000);
+    // The session ends as its last words still play: given back once they have, without the 1.5 s of a tail.
+    r.guidanceDraining(true);
+    r.assistant(false, 35010);
+    CHECK(routesDue(r, 35010, {kFm, kSpeech}).empty() && r.guidanceHeld());
+    r.guidanceDraining(false);
+    CHECK(removedNow(r, 35200, {kFm}) == "remove 319" && r.idle());
+    // The session alone, a message read aloud: a prompt's route, and nothing kept after it.
+    r.assistant(true, 40000);
+    CHECK(due(r, 40000).empty());
+    r.guidanceStarted(42000);
+    CHECK(grantedNow(r, 42000, {kFm}) == "build 31a");
+    CHECK(routesDue(r, 42010, {kFm, kAlt}).empty());
+    r.guidanceStopped(43000);
+    // It asks for the reply: the microphone opens under 0x31A, 0x319 takes over once the message has played its end.
+    r.microphone(true, 43010);
+    r.capture(true, 43020);
+    CHECK(routesDue(r, 43020, {kFm, kAlt}).empty() && r.guidanceHeld() && !r.promptOnSpeech());
+    std::vector<std::string> both = routesDue(r, 43000 + A::kGuidanceTailMs, {kFm, kAlt});
+    CHECK(both.size() == 2 && has(both, "build 319 ") && has(both, "remove 31a ") && r.promptOnSpeech());
+    for (size_t i = 0; i < both.size(); ++i) {
+        answer(r, starts(both[i], "build") ? A::kBuildFkt : A::kRemoveFkt, A::kOpResultAck, handleOf(both[i]), 44600);
+    }
+    CHECK(routesDue(r, 44600, {kFm, kSpeech}).empty());
+    // A second question: the capture is busy under 0x319, which goes at once, and comes back once the capture is open.
+    r.microphone(false, 50000);
+    r.guidanceStarted(50100);
+    CHECK(routesDue(r, 50100, {kFm, kSpeech}).empty() && r.guidanceHeld());
+    r.microphone(true, 52000);
+    r.microphoneBlocked(52010);
+    CHECK(routesDue(r, 52010, {kFm, kSpeech}).empty() && r.guidanceHeld());  // it still speaks
+    r.guidanceStopped(52100);
+    r.microphoneBlocked(52110);
+    std::vector<std::string> back = routesDue(r, 52110, {kFm, kSpeech});
+    CHECK(back.size() == 1 && starts(back[0], "remove 319 "));
+    r.capture(true, 52500);  // the car frees the microphone a moment before its answer
+    CHECK(routesDue(r, 52500, {kFm}).empty());
+    answer(r, A::kRemoveFkt, A::kOpResultAck, handleOf(back[0]), 52540);
+    CHECK(due(r, 52540).size() == 1);
+    sendTable(r, {kFm}, 52560);
+    CHECK(grantedNow(r, 52560, {kFm}) == "build 319");
+    CHECK(routesDue(r, 52570, {kFm, kSpeech}).empty());
+    // The same with nothing spoken in between, the voice's tail long over: at once too.
+    r.microphone(false, 56000);
+    CHECK(routesDue(r, 57000, {kFm, kSpeech}).empty());
+    r.microphone(true, 58000);
+    r.microphoneBlocked(58010);
+    CHECK(removedNow(r, 58010, {kFm}) == "remove 319" && r.idle());
+    r.capture(true, 58100);
+    CHECK(grantedNow(r, 58100, {kFm}) == "build 319");
+    CHECK(routesDue(r, 58110, {kFm, kSpeech}).empty());
+    // Another source takes its place (BMW's voice control): not taken back from it.
+    CHECK(routesDue(r, 61200, {kFm, 0x036}).empty() && r.idle());
+    r.capture(true, 61300);
+    CHECK(grantedNow(r, 61300, {kFm}) == "build 319");
+    CHECK(routesDue(r, 61310, {kFm, kSpeech}).empty());
+    // A call: the route goes, and does not come back by itself.
+    r.callChanged(true);
+    CHECK(removedNow(r, 62000, {kFm}) == "remove 319" && r.idle());
+    r.callChanged(false);
+    CHECK(due(r, 62100).empty());
+    r.capture(true, 62200);
+    CHECK(grantedNow(r, 62200, {kFm}) == "build 319");
+    CHECK(routesDue(r, 62210, {kFm, kSpeech}).empty());
+    // The end of the session never comes: 30 s after the microphone closed. An answer longer than that counts too, not
+    // a navigation prompt.
+    CHECK(routesDue(r, 150000, {kFm, kSpeech}).empty());
+    r.microphone(false, 150000);
+    r.guidanceStarted(152000);
+    CHECK(routesDue(r, 152000, {kFm, kSpeech}).empty());
+    CHECK(routesDue(r, 200000, {kFm, kSpeech}).empty());
+    r.guidanceStopped(200000);
+    r.guidanceStarted(228000);
+    CHECK(routesDue(r, 228000, {kFm, kSpeech}).empty());
+    r.guidanceStopped(228500);
+    CHECK(routesDue(r, 200000 + A::kConversationIdleMs - 1, {kFm, kSpeech}).empty());
+    CHECK(removedNow(r, 200000 + A::kConversationIdleMs, {kFm}) == "remove 319" && r.idle());
+    // The same without an answer.
+    r.assistant(true, 231000);
+    r.microphone(true, 231000);
+    r.capture(true, 231010);
+    CHECK(grantedNow(r, 231010, {kFm}) == "build 319");
+    CHECK(routesDue(r, 270000, {kFm, kSpeech}).empty());
+    r.microphone(false, 270000);
+    CHECK(routesDue(r, 270000 + A::kConversationIdleMs - 1, {kFm, kSpeech}).empty());
+    CHECK(removedNow(r, 270000 + A::kConversationIdleMs, {kFm}) == "remove 319" && r.idle());
+    // Nor does the microphone ever close: two minutes after the last voice.
+    r.assistant(true, 301000);
+    r.microphone(true, 301000);
+    r.capture(true, 301010);
+    CHECK(grantedNow(r, 301010, {kFm}) == "build 319");
+    CHECK(routesDue(r, 301020, {kFm, kSpeech}).empty());
+    r.guidanceStarted(360000);
+    CHECK(routesDue(r, 360000, {kFm, kSpeech}).empty());
+    r.guidanceStopped(361000);
+    CHECK(routesDue(r, 360000 + A::kConversationListenMs - 1, {kFm, kSpeech}).empty());
+    CHECK(removedNow(r, 360000 + A::kConversationListenMs, {kFm}) == "remove 319" && r.idle());
+    r.microphone(false, 489000);
+    // The capture fails under it: given back, and not kept again in this run; the voice itself as before.
+    r.assistant(true, 490000);
+    r.microphone(true, 490000);
+    r.capture(true, 490010);
+    CHECK(grantedNow(r, 490010, {kFm}) == "build 319");
+    CHECK(routesDue(r, 490020, {kFm, kSpeech}).empty());
+    r.capture(false, 491000);
+    CHECK(removedNow(r, 491000, {kFm}) == "remove 319" && r.idle());
+    r.capture(true, 492000);
+    CHECK(due(r, 492000).empty());
+    r.guidanceStarted(492100);
+    CHECK(grantedNow(r, 492100, {kFm}) == "build 319");
+    CHECK(routesDue(r, 492110, {kFm, kSpeech}).empty());
+    r.guidanceStopped(492200);
+    CHECK(removedNow(r, 492200 + A::kGuidanceTailMs, {kFm}) == "remove 319" && r.idle());
+    puts(
+        "PASS audio routes, the Assistant's conversation: 0x319 from the capture's opening to the end of the voice "
+        "session, given back for the microphone of the next question, for a call, another source or a failed capture, "
+        "and without an end 30 s after the last voice, or two minutes with the microphone open");
+}
+
+// The microphone waits for the car's, busy: the phone's tone comes meanwhile, and does not keep 0x319 for itself.
+void checkConversationToneWhileWaiting() {
+    const uint16_t kSpeech = A::kSpeechConnection, kAlt = A::kGuidanceConnection;
+    {
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.assistant(true, 1000);
+        r.microphone(true, 1000);
+        r.capture(true, 1010);
+        CHECK(grantedNow(r, 1010, {kFm}) == "build 319");
+        r.microphone(false, 3000);
+        r.guidanceStarted(9000);  // a late answer, 6 s after the question
+        CHECK(routesDue(r, 9000, {kFm, kSpeech}).empty() && r.promptOnSpeech());
+        // It ends, the microphone is asked in the same millisecond, the tone 140 ms later: the answer's last words
+        // still play.
+        r.guidanceStopped(12000);
+        r.guidanceDraining(true);
+        r.microphone(true, 12000);
+        r.microphoneBlocked(12003);
+        CHECK(routesDue(r, 12003, {kFm, kSpeech}).empty() && r.promptOnSpeech());
+        r.guidanceStarted(12140);
+        CHECK(!r.promptOnSpeech());
+        std::vector<std::string> moved = routesDue(r, 12140, {kFm, kSpeech});
+        CHECK(has(moved, "build 31a "));
+        // 0x319 goes as soon as its output is closed, the tone playing or not; the capture opens, 0x319 comes back
+        // after the tone.
+        r.guidanceDraining(false);
+        std::vector<std::string> more = routesDue(r, 12300, {kFm, kSpeech});
+        moved.insert(moved.end(), more.begin(), more.end());
+        CHECK(moved.size() == 2 && has(moved, "remove 319 "));
+        for (size_t i = 0; i < moved.size(); ++i) {
+            answer(r, starts(moved[i], "build") ? A::kBuildFkt : A::kRemoveFkt, A::kOpResultAck, handleOf(moved[i]),
+                   12400);
+        }
+        CHECK(routesDue(r, 12400, {kFm, kAlt}).empty() && r.guidanceHeld() && !r.promptOnSpeech());
+        r.microphoneBlocked(12410);
+        r.capture(true, 12420);
+        CHECK(routesDue(r, 12420, {kFm, kAlt}).empty());
+        r.guidanceStopped(12800);
+        const std::vector<std::string> back = routesDue(r, 12800 + A::kGuidanceTailMs, {kFm, kAlt});
+        CHECK(back.size() == 2 && has(back, "build 319 ") && has(back, "remove 31a ") && r.promptOnSpeech());
+    }
+    {  // Busy from the first question, for a reason that is not ours: the tone leaves 0x319 alone.
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.assistant(true, 1000);
+        r.microphone(true, 1000);
+        r.microphoneBlocked(1003);
+        r.guidanceStarted(1200);
+        CHECK(grantedNow(r, 1200, {kFm}) == "build 31a" && !r.promptOnSpeech());
+        r.guidanceStopped(1500);
+        CHECK(removedNow(r, 1500 + A::kGuidanceTailMs, {kFm}) == "remove 31a");
+        // Closed without having opened: its answer is a voice like any other. So is the one after a capture that
+        // failed.
+        r.microphone(false, 5000);
+        r.guidanceStarted(6000);
+        CHECK(grantedNow(r, 6000, {kFm}) == "build 319" && r.promptOnSpeech());
+        CHECK(routesDue(r, 6010, {kFm, kSpeech}).empty());
+        r.guidanceStopped(7000);
+        CHECK(removedNow(r, 7000 + A::kGuidanceTailMs, {kFm}) == "remove 319" && r.idle());
+        r.microphone(true, 10000);
+        r.microphoneBlocked(10003);
+        r.capture(false, 10500);
+        r.guidanceStarted(11000);
+        CHECK(grantedNow(r, 11000, {kFm}) == "build 319" && r.promptOnSpeech());
+    }
+    puts(
+        "PASS audio routes, the Assistant's conversation: a tone that starts while the microphone waits for the car's "
+        "takes 0x31A, 0x319 given back at once, and comes back for what follows");
+}
+
+// The same where the route cannot be 0x319, or not at all.
+void checkConversationWithout() {
+    const uint16_t kSpeech = A::kSpeechConnection, kAlt = A::kGuidanceConnection;
+    {  // The car refuses 0x319: 0x31A, its prompts' route, for the whole conversation.
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.assistant(true, 1000);
+        r.microphone(true, 1000);
+        r.capture(true, 1010);
+        std::vector<std::string> asked = due(r, 1010);
+        CHECK(asked.size() == 1 && starts(asked[0], "build 319 "));
+        answer(r, A::kBuildFkt, A::kOpErrorAck, handleOf(asked[0]), 1060);
+        CHECK(grantedNow(r, 1060, {kFm}) == "build 31a");
+        for (uint32_t t = 1100; t < 9000; t += 100) {
+            CHECK(routesDue(r, t, {kFm, kAlt}).empty());
+        }
+        CHECK(r.speechRefusal() && r.check() == AudioRoutes::kUsable);
+        r.assistant(false, 9000);
+        CHECK(removedNow(r, 9000, {kFm}) == "remove 31a" && r.idle());
+    }
+    {  // Someone else holds both routes (an iPhone): nothing asked, and nothing asked again and again.
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.assistant(true, 1000);
+        r.microphone(true, 1000);
+        sendTable(r, {kFm, kSpeech, kAlt}, 1005);
+        r.capture(true, 1010);
+        CHECK(routesDue(r, 1010, {kFm, kSpeech, kAlt}).empty() && r.idle());
+        CHECK(routesDue(r, 1020, {kFm, kSpeech, kAlt}).empty() && r.dueInMs(1020) > 0);
+    }
+    {  // During a call, in a session that kept Bluetooth, with the microphone's session over: nothing.
+        AudioRoutes r;
+        usable(r, 0);
+        session(r, 50, {kFm});
+        r.callChanged(true);
+        r.assistant(true, 1000);
+        r.microphone(true, 1000);
+        r.capture(true, 1010);
+        CHECK(due(r, 1010).empty());
+        r.callChanged(false);
+        r.sessionEnded(2000);
+        r.capture(true, 2010);  // the capture of the session that ended, late
+        CHECK(due(r, 2010).empty());
+        session(r, 3000, {kFm});
+        r.assistant(true, 3100);
+        CHECK(due(r, 3100).empty());
+        r.microphone(true, 3110);
+        r.microphone(false, 3120);
+        r.capture(true, 3130);  // the phone closed it meanwhile
+        CHECK(due(r, 3130).empty() && r.idle());
+        AudioRoutes none;
+        usable(none, 0);
+        none.assistant(true, 1000);
+        none.microphone(true, 1000);
+        none.capture(true, 1010);
+        CHECK(due(none, 1010).empty() && none.idle());
+    }
+    {  // The session ends in the middle (the cable, the link), or the service stops: given back.
+        for (int stops = 0; stops < 2; ++stops) {
+            AudioRoutes r;
+            usable(r, 0);
+            session(r, 50, {kFm});
+            r.microphone(true, 1000);
+            r.capture(true, 1010);
+            CHECK(due(r, 1010).empty());
+            r.assistant(true, 1020);  // told after the microphone: the same
+            CHECK(grantedNow(r, 1020, {kFm}) == "build 319");
+            CHECK(routesDue(r, 1030, {kFm, kSpeech}).empty());
+            if (stops) {
+                r.closing(2000);
+            } else {
+                r.sessionEnded(2000);
+            }
+            CHECK(removedNow(r, 2000, {kFm}) == "remove 319" && r.idle());
+        }
+    }
+    puts(
+        "PASS audio routes, the Assistant's conversation: 0x31A when 0x319 is refused, never over someone else's "
+        "routes, during a call, without our sinks, or past the session");
+}
+
 // 0x319 never during a call, nor while someone else holds it; refused, unanswered or its output not opening: not asked
 // again, the voice of the moment and the next ones on 0x31A, sound through Android Auto not refused.
 void checkSpeechFallback() {
@@ -2222,6 +2546,9 @@ int main() {
     checkOutputFailed();
     checkSpeech();
     checkSpeechFallback();
+    checkConversation();
+    checkConversationToneWhileWaiting();
+    checkConversationWithout();
     checkNotes();
     return 0;
 }

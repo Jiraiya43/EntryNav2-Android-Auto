@@ -45,6 +45,21 @@ volatile int g_told;
 void onBusy(void*) {
     g_told = g_told + 1;
 }
+// What EvoMic said of its capture since the last taken(): '+' open, '-' failed.
+pthread_mutex_t g_captureMu = PTHREAD_MUTEX_INITIALIZER;
+std::string g_capture;
+void onCapture(bool open, void*) {
+    pthread_mutex_lock(&g_captureMu);
+    g_capture += open ? '+' : '-';
+    pthread_mutex_unlock(&g_captureMu);
+}
+std::string taken() {
+    pthread_mutex_lock(&g_captureMu);
+    std::string said;
+    said.swap(g_capture);
+    pthread_mutex_unlock(&g_captureMu);
+    return said;
+}
 void onSound(const uint8_t*, size_t n, void*) {
     g_bytes = g_bytes + n;
 }
@@ -205,12 +220,14 @@ int main(int argc, char** argv) {
         loud(3277);
         LogCapture log;
         evo::EvoMic mic;
-        CHECK(mic.start(onSound, nullptr));
+        CHECK(mic.start(onSound, nullptr, nullptr, onCapture));
         mic.request(true);
         sleepMs(300);
         CHECK(opens() == 1 && openNow() == 1 && (lastMode() & kNonBlocking));
         CHECK(g_bytes >= 2 * 320);  // at least one 20 ms read of 16-bit samples
+        CHECK(taken() == "+");
         CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
+        CHECK(taken().empty());  // closed as asked: not a failure
         const std::string text = log.stop();
         CHECK(text.find("0 error(s); loudest tenth -20 dB, quietest tenth -20 dB, peak -20 dB)") != std::string::npos);
         loud(0);
@@ -222,14 +239,14 @@ int main(int argc, char** argv) {
         behave(kSilent);
         LogCapture log;
         evo::EvoMic mic;
-        CHECK(mic.start(onSound, nullptr));
+        CHECK(mic.start(onSound, nullptr, nullptr, onCapture));
         mic.request(true);
         sleepMs(300);
-        CHECK(opens() == 1 && openNow() == 1);
+        CHECK(opens() == 1 && openNow() == 1 && taken() == "+");
         sleepMs(2100);  // 2.4 s: the silent capture is closed, the pause runs
-        CHECK(opens() == 1 && openNow() == 0);
+        CHECK(opens() == 1 && openNow() == 0 && taken() == "-");
         sleepMs(900);  // 3.3 s: opened again
-        CHECK(opens() == 2 && openNow() == 1);
+        CHECK(opens() == 2 && openNow() == 1 && taken() == "+");
         CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
         CHECK(log.stop().find("closed (0 ms captured, 0 error(s))") != std::string::npos);  // no sound: no level
     }
@@ -265,11 +282,12 @@ int main(int argc, char** argv) {
         LogCapture log;
         evo::EvoMic mic;
         g_told = 0;
-        CHECK(mic.start(onSound, nullptr, onBusy));
+        CHECK(mic.start(onSound, nullptr, onBusy, onCapture));
         mic.request(true);
         sleepMs(150);
-        CHECK(opens() == 0 && busyAnswers() >= 1 && busyAnswers() <= 2);
+        CHECK(opens() == 0 && busyAnswers() >= 1 && busyAnswers() <= 2 && taken().empty());
         sleepMs(550);  // 0.7 s: free at the fourth open, about 300 ms after the first
+        CHECK(taken() == "+");
         CHECK(busyAnswers() == 3 && opens() == 1 && openNow() == 1 && g_bytes > 0);
         CHECK(g_told == 3);  // told at each busy open, not once it is open
         CHECK(timedStop(mic) < kPromptMs && openNow() == 0);
@@ -337,6 +355,6 @@ int main(int argc, char** argv) {
         "PASS mic: opened without blocking, sound passed on, stop() at once with a silent, broken or busy microphone, "
         "2 s without sound = failure, opened again after 1 s, left after 3 failures without sound until the next "
         "request; a busy one opened again every 100 ms while the phone wants it, for a bounded time, the line saying "
-        "how long");
+        "how long; told when it is open and when it fails");
     return 0;
 }

@@ -54,6 +54,7 @@ EvoMic::EvoMic(uint32_t busyForMs)
     : busyForMs_(busyForMs),
       cb_(nullptr),
       busy_(nullptr),
+      capture_(nullptr),
       user_(nullptr),
       lib_(nullptr),
       started_(false),
@@ -111,7 +112,7 @@ bool EvoMic::load() {
     return true;
 }
 
-bool EvoMic::start(DataCallback cb, void* user, BusyCallback busy) {
+bool EvoMic::start(DataCallback cb, void* user, BusyCallback busy, CaptureCallback capture) {
     if (started_) {
         return true;
     }
@@ -120,6 +121,7 @@ bool EvoMic::start(DataCallback cb, void* user, BusyCallback busy) {
     }
     cb_ = cb;
     busy_ = busy;
+    capture_ = capture;
     user_ = user;
     quit_ = false;
     want_ = false;
@@ -281,6 +283,9 @@ void EvoMic::listen() {
             snprintf(busy, sizeof(busy), ", after %u ms busy", static_cast<unsigned>(busyMs));
         }
         ELOG("Mic", "open for the phone (%s%s)", kPcm, busy);
+        if (capture_) {
+            capture_(true, user_);
+        }
         unsigned long frames = 0;
         unsigned errors = 0;
         MicLevel level;
@@ -294,6 +299,9 @@ void EvoMic::listen() {
         ELOG("Mic", "closed (%lu ms captured, %u error(s)%s)", frames / 16, errors, loud);
         if (closed) {
             return;
+        }
+        if (capture_) {
+            capture_(false, user_);
         }
         silentFailures = frames ? 0 : silentFailures + 1;
         if (silentFailures >= kSilentFailuresBeforeRest) {

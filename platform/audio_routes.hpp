@@ -77,7 +77,17 @@
 //   answer), is taken for it and asks 0x319 instead, given back the same way: CarPlay's route for Siri, speech class.
 //   Never during a call (iDrive's call status), nor while someone else holds 0x319: that voice takes 0x31A, as before.
 //   A route held or being asked keeps the prompt that follows within its tail, whichever it is. The tail of 0x319 ends
-//   early when the microphone cannot open because of it (microphoneBlocked). 0x319 refused, never
+//   early when the microphone cannot open because of it (microphoneBlocked).
+// - The voice's route silences the radio, so it is kept while the driver speaks too: from the moment the car's capture
+//   is open to the end of the phone's voice session, as CarPlay keeps Siri's. Given back between the Assistant's tone
+//   and its answer, it let the radio play over the question (#530). Not before the capture is open: while 0x319 is in
+//   the table the car's microphone is busy (19 times in 20 on a G20), but a capture opened first goes on under it (21
+//   times in 21 there). So a question the Assistant asks back still costs the time to give 0x319 back, open the
+//   capture and ask it again; a voice that starts meanwhile (the phone's tone, 0.1 to 0.3 s after it asked for the
+//   microphone) takes 0x31A, or it would keep 0x319 and the capture closed until its end. A capture that fails under
+//   0x319 ends this for the service's life. A session whose end never comes ends kConversationIdleMs after the
+//   Assistant last spoke or listened, kConversationListenMs after it last spoke with the microphone left open.
+// - 0x319 refused, never
 //   answered, or its output (pcm.tts) never opening: 0x319 is not asked again for the service's life, the voice of the
 //   moment goes on with 0x31A; sound through Android Auto is not refused for it. A 0x319 held when a call begins is
 //   given back after its prompt, as any.
@@ -152,6 +162,8 @@ const uint32_t kRestoreMs = 30000;      // from a session's start: iDrive may br
 const uint32_t kInputMs = 5000;         // a source listed this soon after the driver used iDrive may be their pick
 const uint32_t kVoiceAnswerMs = 5000;   // after the microphone closed: a prompt starting this soon is the answer
 const uint32_t kJudgeMs = 2000;         // after a refusal: the tables read say whether the car's sound is off
+const uint32_t kConversationIdleMs = 30000;  // the Assistant neither speaks nor listens for so long: its end was missed
+const uint32_t kConversationListenMs = 120000;  // the same when it listens and does not speak
 
 // The entertainment connections of iDrive's sources (class 1, AC_ENT, in libhmiaudio's table at 0x249a0), CarPlay's
 // 0x315 left out: the only ones the music's route can take the place of, so the only ones built again. A traffic
@@ -274,6 +286,13 @@ public:
           micOpen_(false),
           answering_(false),
           answerUntil_(0),
+          micWaits_(false),
+          voiceOn_(false),
+          assistantOn_(false),
+          captureOpen_(false),
+          captureLost_(false),
+          conversation_(false),
+          talkedAt_(0),
           inCall_(false),
           speechRefusal_(nullptr),
           promptSpeech_(false),
@@ -335,8 +354,10 @@ public:
         reasks_ = 0;
         sessionAt_ = nowMs;
         restored_ = false;
-        driverInput_ = false;           // what the driver did in iDrive before the phone came picks no source later
-        micOpen_ = answering_ = false;  // the microphone of a session that ended says nothing of this one's prompts
+        driverInput_ = false;  // what the driver did in iDrive before the phone came picks no source later
+        // The microphone of a session that ended says nothing of this one's prompts.
+        micOpen_ = answering_ = micWaits_ = false;
+        assistantOn_ = captureOpen_ = conversation_ = false;
         why = nullptr;
         if (check_ != kUsable || closing_ || judging_) {
             return false;
@@ -398,13 +419,15 @@ public:
 
     // A prompt starts: its route is wanted, or kept. Its output starts afresh (the caller clears what waited). A route
     // held or being asked keeps it; otherwise the Assistant's voice is for the speech route, when it may be asked.
+    // While the phone's microphone waits for the car's, no prompt is: that route is what it waits for, or would be.
     void guidanceStarted(uint32_t nowMs) {
         releasing_ = false;
         if (inSession_ && usable()) {
             promptOn_ = true;
+            voiceOn_ = voice(nowMs);
             const Route& now = promptRoute();
-            if (now.phase != kAsking && now.phase != kHeld) {
-                promptSpeech_ = voice(nowMs) && speechAllowed();
+            if (micWaits_ || (now.phase != kAsking && now.phase != kHeld)) {
+                promptSpeech_ = !micWaits_ && voiceOn_ && speechAllowed();
             }
             promptRoute().session = session_;
         }
@@ -413,28 +436,65 @@ public:
     // The phone's microphone opened (the Assistant listens) or closed: the prompts that start while it is open, or
     // within kVoiceAnswerMs after it closed, are the Assistant's voice.
     void microphone(bool open, uint32_t nowMs) {
+        micWaits_ = false;
+        talkedAt_ = nowMs;
         if (open) {
             micOpen_ = true;
             answering_ = false;
         } else if (micOpen_) {
             micOpen_ = false;
+            captureOpen_ = false;
             answering_ = true;
             answerUntil_ = nowMs + kVoiceAnswerMs;
         }
     }
 
+    // The phone's Assistant starts, or ends: its voice session.
+    void assistant(bool on, uint32_t nowMs) {
+        assistantOn_ = on;
+        if (on) {
+            converse(nowMs);
+            return;
+        }
+        conversation_ = false;
+        if (releasing_ && !reached(releaseAt_, nowMs)) {
+            releaseAt_ = nowMs;  // no other voice follows: what the phone played may go on
+        }
+    }
+
+    // The car's capture is open for the phone's microphone, or it failed.
+    void capture(bool open, uint32_t nowMs) {
+        captureOpen_ = open && micOpen_;
+        micWaits_ = false;
+        if (open) {
+            converse(nowMs);
+        } else {
+            captureLost_ = captureLost_ || conversation_;
+            conversation_ = false;
+        }
+    }
+
     // The phone wants the microphone and the car's capture is busy, told again as long as it is: the car keeps it so
     // while 0x319 is in its table (seen on a G20, #415 and #496). The tail of the Assistant's voice ends at once, or
-    // the first words of the driver's answer are lost. A capture that opens leaves the tail alone: a conversation with
-    // the microphone open keeps its route from one sentence to the next.
+    // the first words of the driver's answer are lost, and so does a conversation, until the capture is open again. A
+    // capture that opens leaves the tail alone: a conversation with the microphone open keeps its route from one
+    // sentence to the next.
     void microphoneBlocked(uint32_t nowMs) {
-        if (micOpen_ && releasing_ && promptSpeech_ && !reached(releaseAt_, nowMs)) {
+        if (!micOpen_) {
+            return;
+        }
+        micWaits_ = true;
+        conversation_ = false;
+        if (promptSpeech_ && releasing_ && !reached(releaseAt_, nowMs)) {
             releaseAt_ = nowMs;
         }
     }
 
     // A phone call is on, or over (iDrive's call status): during one, the speech route is never asked.
-    void callChanged(bool on) { inCall_ = on; }
+    void callChanged(bool on) {
+        inCall_ = on;
+        conversation_ = conversation_ && !on;
+    }
 
     // The prompts' output never opened on the speech route (pcm.tts): that route is not asked again, the prompt of the
     // moment goes on with 0x31A.
@@ -471,6 +531,7 @@ public:
             keptPrevious_ = 0;
         }
         promptOn_ = releasing_ = false;
+        assistantOn_ = captureOpen_ = conversation_ = micWaits_ = false;
         if (media_.phase == kSnapshot) {
             media_.phase = kIdle;
         }
@@ -494,7 +555,7 @@ public:
         inSession_ = false;
         mediaWanted_ = false;
         reasking_ = false;
-        promptOn_ = releasing_ = false;
+        promptOn_ = releasing_ = conversation_ = false;
         Route* routes[3] = {&media_, &guidance_, &speech_};
         for (Route* r : routes) {
             if (r->phase == kSnapshot) {
@@ -910,9 +971,23 @@ private:
         }
     }
 
+    // The Assistant is on and its microphone open: its route is wanted until its end.
+    void converse(uint32_t nowMs) {
+        if (conversation_ || !assistantOn_ || !captureOpen_ || captureLost_ || inCall_ || !inSession_ || !usable()) {
+            return;
+        }
+        conversation_ = true;
+        talkedAt_ = nowMs;
+        const Route& now = promptRoute();
+        if (now.phase != kAsking && now.phase != kHeld) {
+            promptSpeech_ = speechAllowed();
+        }
+        promptRoute().session = session_;
+    }
+
     // A prompt is not heard: its route is no longer wanted, what waits for its output goes.
     void dropPrompt() {
-        promptOn_ = releasing_ = false;
+        promptOn_ = releasing_ = conversation_ = false;
         guidanceDropped_ = true;
     }
 
@@ -985,8 +1060,11 @@ private:
 
     // ---- what each route is to do now ----
 
-    // A prompts' route (0x31A or 0x319) is wanted: it is the route of the prompt of the moment, or of its tail.
-    bool promptWanted(const Route& r) const { return (promptOn_ || releasing_) && &r == &promptRoute(); }
+    // A prompts' route (0x31A or 0x319) is wanted: it is the route of the prompt of the moment, of its tail, or of the
+    // Assistant's conversation.
+    bool promptWanted(const Route& r) const {
+        return (promptOn_ || releasing_ || conversation_) && &r == &promptRoute();
+    }
 
     Action mediaAction(uint32_t nowMs) const {
         if (media_.phase == kIdle && mediaWanted_ && (!reaskAt_ || reached(reaskAt_, nowMs))) {
@@ -1063,6 +1141,9 @@ private:
         }
         if (promptAction(guidance_, nowMs) == kRelease) {
             releasing_ = false;
+            if (conversation_) {
+                promptSpeech_ = speechAllowed();  // it began on a prompt's 0x31A, which has played its end
+            }
         }
         reconcilePrompt(speech_, nowMs);
         reconcilePrompt(guidance_, nowMs);
@@ -1410,6 +1491,12 @@ private:
                 wantTable(nowMs);  // even when the first read got no answer
             }
         }
+        if (promptOn_ && voiceOn_) {
+            talkedAt_ = nowMs;
+        } else if (conversation_ &&
+                   reached(talkedAt_ + (micOpen_ ? kConversationListenMs : kConversationIdleMs), nowMs)) {
+            conversation_ = false;
+        }
         if (media_.phase == kSnapshot && reached(media_.since + kTableAnswerMs, nowMs) && reasking_) {
             leaveDropped("no table to compare");  // asked again only once a table shows nothing changed
         }
@@ -1545,6 +1632,13 @@ private:
     bool micOpen_;                       // the phone's microphone is open: the Assistant listens
     bool answering_;                     // it closed: a prompt starting before answerUntil_ is the Assistant's answer
     uint32_t answerUntil_;
+    bool micWaits_;              // it waits for the car's capture, which is busy
+    bool voiceOn_;               // the prompt of the moment began as the Assistant's voice
+    bool assistantOn_;           // the phone's voice session
+    bool captureOpen_;           // the car's capture, for the phone's microphone
+    bool captureLost_;           // it failed during a conversation: no other one for the service's life
+    bool conversation_;          // both: the voice's route is wanted until the voice session ends
+    uint32_t talkedAt_;          // the last moment the Assistant spoke or listened
     bool inCall_;                // a phone call is on: the speech route is not asked
     const char* speechRefusal_;  // why 0x319 is no longer asked; null while it may be
     bool promptSpeech_;          // the prompt of the moment is on 0x319 (speech_), not 0x31A (guidance_)

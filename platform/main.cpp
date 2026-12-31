@@ -425,8 +425,9 @@ int main(int argc, char** argv) {
     app.session.setCodecConfigCallback(evo::ServiceApp::codec, &app);
     app.session.setVideoFocusCallback(evo::ServiceApp::videoFocus, &app);
     app.session.setMicRequestCallback(evo::ServiceApp::micRequest, &app);
+    app.session.setVoiceSessionCallback(evo::ServiceApp::voiceSession, &app);
     // Optional: without it the Assistant just hears nothing.
-    app.mic.start(evo::ServiceApp::micData, &app, evo::ServiceApp::micBusy);
+    app.mic.start(evo::ServiceApp::micData, &app, evo::ServiceApp::micBusy, evo::ServiceApp::micCapture);
     app.session.setNavStatusCallback(evo::ServiceApp::navStatus, &app);
     app.session.setMediaMetadataCallback(evo::ServiceApp::mediaMetadata, &app);
     app.session.setCarGuidanceStop(evo::ServiceApp::bmwGuidanceStop, &app);  // the phone's guidance stops the BMW's

@@ -148,6 +148,10 @@ public:
     // AASession's PlaybackStateCallback: the phone's music plays, is paused or stopped.
     static void onPlaybackState(uint32_t state, void* self);
     void sessionEnded();
+    // The phone's Assistant starts or ends; the car's capture opened for it, or failed: from the one to the other its
+    // route is kept, the radio silent (AudioRoutes::assistant).
+    void assistant(bool on);
+    void capture(bool open);
     // The phone's microphone opened or closed (the Assistant): the voice that follows is for the speech route.
     void microphone(bool open);
 
