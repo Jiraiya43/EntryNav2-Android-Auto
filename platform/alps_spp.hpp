@@ -32,6 +32,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,11 @@ namespace evo {
 
 // Android Auto UUID the phone looks for in the car's SDP records.
 static const char* const kAaUuid = "4de17a00-52cb-11e6-bdf4-0800200c9a66";
+
+// How long a start waits for the stack to confirm a request. It answers within 0.35 s (49 starts in the logs kept), but
+// does one thing at a time: on an X2 F39 it answered nothing for 5.5 s while the unit was starting, and for 6 s around
+// a phone that walked away (#530). Given up after 2 s, Android Auto stayed off until the driver started it by hand.
+const int kStackAnswerMs = 30000;
 
 // "4de17a00-52cb-..." -> 16 big-endian bytes. false if the string is not a 128-bit UUID.
 bool parseUuid128(const char* s, uint8_t out[16]);
@@ -64,12 +70,17 @@ public:
     AlpsSppLink();
     ~AlpsSppLink();
 
+    // The waits for the stack's confirmations end as soon as *stop is not 0 (the service asked to stop). Before
+    // start().
+    void setStop(const std::atomic<int>* stop);
     // Connects to the system bus, subscribes to the SPP/DM signals, starts the dispatch thread.
     bool start(uint8_t instance);
     void stop();
 
     // Publishes the UUID on the instance (BtApplSppSetUuidReq) and waits for BtApplSppSetUuidCfm.
-    // Returns its status (0 expected), or -1 when no confirmation arrives in time.
+    // Returns its status (0 expected), kUnanswered when it was sent and not answered in time, or -1 when it was not
+    // sent. An answer does not say which request it is for: while one is due, only the same UUIDs are sent again.
+    static const int kUnanswered = -2;
     int registerUuid(const char* uuid, int timeoutMs);
     // Exact, validated UUID pair for restoration (16/32/128-bit UUIDs).
     int registerUuidPayload(const std::vector<uint8_t>& payload, int timeoutMs);

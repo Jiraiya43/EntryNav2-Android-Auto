@@ -159,6 +159,9 @@ const useconds_t kSlotWatchUs = 10000;  // between two reads, each of which alre
 const uint32_t kIdleWaitMs = 1500;      // per disconnection request
 const unsigned kRestoreRounds = 4;      // rounds (a disconnection while connected, then the write), at most
 const uint32_t kRestoreLimitMs = 8000;  // no new round after this
+// The stack's answer to each request of a restore: silent for up to 6 s when busy (kStackAnswerMs), and an update from
+// the USB stick waits 45 s in all for Android Auto to be stopped (hmiapp/update_flow.hpp).
+const int kRestoreAnswerMs = 10000;
 // After a disconnection request: true once the slot reads idle. false after waitMs, or as soon as it is connected
 // again after it was seen dropped: the phone was back before the slot settled.
 bool waitIdle(evo::SppSnapshotReader& reader, unsigned slot, evo::SppSlotSnapshot& now, uint32_t waitMs) {
@@ -209,12 +212,12 @@ bool restoreUuid(const Baseline& b, evo::SppSnapshotReader& reader, evo::AlpsSpp
             }
             // Pump fd may have seen data before DisconnectInd; close only our local bridge.
             bt.closeLink();
-            result = bt.registerUuidPayload(b.uuid, 3000);
+            result = bt.registerUuidPayload(b.uuid, kRestoreAnswerMs);
             if (result == 0) {
                 return true;
             }
-            // -1 with our link up: the phone reconnected before the request left. -1 otherwise: the stack never
-            // confirmed, and this link refuses any further UUID: stop there.
+            // Below 0 with our link up: the phone reconnected before the request left. Otherwise the stack never
+            // confirmed: stop there.
             if (result < 0 && !bt.linkUp()) {
                 ELOG("Supervisor", "restore: UUID restore not confirmed (result=%d)", result);
                 return false;
@@ -269,7 +272,8 @@ bool recover(const Baseline& b, evo::SppSnapshotReader& reader) {
     // Slot 5's 0x6203 cannot be read back (slotConfigurationReadable): it is written back every time, confirmed by
     // the write's status, with the same conditions as a change seen on a readable slot.
     const bool readable = evo::slotConfigurationReadable(b.instance);
-    if (readable && (!bt.readConfiguration(b.instance, 0x6203, cfg, 2000) || cfg.size() != 1 || cfg[0] > 1)) {
+    if (readable &&
+        (!bt.readConfiguration(b.instance, 0x6203, cfg, kRestoreAnswerMs) || cfg.size() != 1 || cfg[0] > 1)) {
         ELOG("Supervisor", "restore: 0x6203 unreadable or invalid");
         return false;
     }
@@ -278,7 +282,7 @@ bool recover(const Baseline& b, evo::SppSnapshotReader& reader) {
             ELOG("Supervisor", "restore: original SPP busy or changed: interface restore postponed, journal kept");
             return false;
         }
-        if (!bt.setDataInterface(b.interface, 2000)) {
+        if (!bt.setDataInterface(b.interface, kRestoreAnswerMs)) {
             ELOG("Supervisor", "restore: 0x6203 restore not confirmed");
             return false;
         }
@@ -287,8 +291,8 @@ bool recover(const Baseline& b, evo::SppSnapshotReader& reader) {
         ELOG("Supervisor", "restore: original UUID not read back after the restore");
         return false;
     }
-    if (readable &&
-        (!bt.readConfiguration(b.instance, 0x6203, cfg, 2000) || cfg.size() != 1 || cfg[0] != b.interface)) {
+    if (readable && (!bt.readConfiguration(b.instance, 0x6203, cfg, kRestoreAnswerMs) || cfg.size() != 1 ||
+                     cfg[0] != b.interface)) {
         ELOG("Supervisor", "restore: original 0x6203 not read back after the restore");
         return false;
     }

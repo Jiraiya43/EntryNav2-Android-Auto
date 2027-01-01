@@ -105,7 +105,8 @@ bool readAppsSlot(void* user, evo::AppsSlot& out) {
 // against the Alps state aa-supervisor saved. False when the service must stop.
 bool advertiseAndroidAuto(evo::ServiceApp& app, evo::SppSnapshotReader& alpsReader, unsigned instance,
                           const AlpsBaseline& baseline, bool configure, bool guarded) {
-    if (quit || !app.bt.start(instance) || !app.bt.ensureDataInterface(configure, 2000)) {
+    app.bt.setStop(&quit);
+    if (quit || !app.bt.start(instance) || !app.bt.ensureDataInterface(configure, evo::kStackAnswerMs)) {
         ELOG("Main", "SPP HLI not confirmed: check 0x6203 and the instance; no UUID registered");
         return false;
     }
@@ -113,7 +114,7 @@ bool advertiseAndroidAuto(evo::ServiceApp& app, evo::SppSnapshotReader& alpsRead
     if (quit || (guarded && !alpsReady(alpsReader, instance, baseline))) {
         return false;
     }
-    int status = app.bt.registerUuid(evo::kAaUuid, 3000);
+    int status = app.bt.registerUuid(evo::kAaUuid, evo::kStackAnswerMs);
     if (status != 0) {
         ELOG("Main", "UUID registration failed (%d)", status);
         app.server.stop();

@@ -22,6 +22,7 @@ std::vector<int> openedUids;
 bool failUuid = false, failConfig = false, videoGone = true, liveLink = false, failRead = false;
 bool refuseDisconnect = false;  // the disconnection request cannot be sent
 int uuidStatus = 0;             // non-zero: the stack's answer to the next UUID writes (4: not ready yet, #97)
+int silentMs = 0;               // the stack is busy that long before it answers (6 s on an X2 F39, #530)
 bool flipKnown = true;
 // The phone of a lost session, as on the car: while our Android Auto UUID is on the slot, it reconnects kPhoneBackMs
 // after a disconnection, phoneReturns more times. lateWrites: results of the next UUID writes, which reach the stack
@@ -112,16 +113,16 @@ bool AlpsSppLink::readConfiguration(uint8_t instance, uint16_t id, std::vector<u
     return true;
 }
 // Every write goes to the slot Android Auto took, never to the other one.
-bool AlpsSppLink::setDataInterface(uint8_t value, int) {
+bool AlpsSppLink::setDataInterface(uint8_t value, int timeoutMs) {
     assert(started == testSlot);
     ++configWrites;
-    if (failConfig) {
+    if (failConfig || timeoutMs <= silentMs) {
         return false;
     }
     configuration = value;
     return true;
 }
-int AlpsSppLink::registerUuidPayload(const std::vector<uint8_t>& payload, int) {
+int AlpsSppLink::registerUuidPayload(const std::vector<uint8_t>& payload, int timeoutMs) {
     assert(started == testSlot);
     if (!lateWrites.empty()) {
         const int result = lateWrites.front();
@@ -142,6 +143,9 @@ int AlpsSppLink::registerUuidPayload(const std::vector<uint8_t>& payload, int) {
     ++uuidWrites;
     if (failUuid) {
         return -1;
+    }
+    if (timeoutMs <= silentMs) {
+        return kUnanswered;
     }
     if (uuidStatus) {
         return uuidStatus;
@@ -376,6 +380,14 @@ static void slot5Cases(const std::vector<uint8_t>& bmw, const std::vector<uint8_
     assert(save(b));
     configuration = 1;
     assert(recover(b, reader) && configWrites == 2 && configuration == 0 && uuidWrites == 1);
+    // The stack busy for 6 s: waited for, and the restore confirmed.
+    assert(save(b));
+    simulated.uuidPayload = simulated.transportUuidPayload = aaPayload();
+    configuration = 1;
+    silentMs = 6000;
+    assert(recover(b, reader) && uuidWrites == 2 && configWrites == 3 && configuration == 0);
+    assert(simulated.uuidPayload == generic && access(journal, F_OK) != 0);
+    silentMs = 0;
     // An unconfirmed write keeps the journal.
     assert(save(b));
     failConfig = true;
@@ -625,6 +637,13 @@ static void advertisementCases() {
     uuidStatus = 5;  // any other refusal still stops the service, which gives Bluetooth back
     assert(!evo::refreshAdvertisement(bt, reader, slot));
     uuidStatus = 0;
+    assert(evo::refreshAdvertisement(bt, reader, slot));
+    // The stack busy for 6 s around a phone that walked away: the service goes on, the next refresh tries again.
+    silentMs = 6000;
+    before = uuidWrites;
+    assert(evo::refreshAdvertisement(bt, reader, slot) && evo::refreshAdvertisement(bt, reader, slot));
+    assert(uuidWrites == before + 2);
+    silentMs = 0;
     assert(evo::refreshAdvertisement(bt, reader, slot));
 }
 // --compat: a failed Bluetooth point stops wireless only (#106, F20 2017 over USB with an unknown Alps build).

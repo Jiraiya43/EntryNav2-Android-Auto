@@ -68,6 +68,12 @@ inline bool refreshAdvertisement(AlpsSppLink& bt, SppSnapshotReader& reader, uns
             ELOG("Advertisement", "UUID refresh refused for now (status 4): trying again at the next refresh");
             return true;
         }
+        if (result == AlpsSppLink::kUnanswered) {
+            // The stack is busy, as for 6 s around a phone that walked away on an X2 F39 (#530), where the service
+            // stopped for good. Android Auto was read on the slot just before: it is advertised as it was.
+            ELOG("Advertisement", "UUID refresh not answered yet (stack busy): trying again at the next refresh");
+            return true;
+        }
         ELOG("Advertisement", "UUID refresh not confirmed (%d): stopping so that Bluetooth is restored", result);
         return false;
     }

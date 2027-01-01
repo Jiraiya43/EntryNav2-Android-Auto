@@ -119,7 +119,10 @@ struct AlpsSppLink::Impl {
     // connection behind it. connectPending, pendingRx: a newer connection the stack reported while that pair was still
     // held (by its reader until closeLink, or by its last bytes on their way to it), and what it sent meanwhile.
     bool link, borrowed, requireConnect, remoteClosed, connectPending, txPending, txAllowed, uuidWaiting, cfgWaiting;
-    bool uuidPoisoned, cfgPoisoned, cfgWrite;
+    bool cfgPoisoned, cfgWrite;
+    std::vector<uint8_t> uuidSent;  // the last UUIDs asked for
+    unsigned uuidDue;               // and their answers still to come: two when they were asked for again meanwhile
+    const std::atomic<int>* stop;   // not 0: the service was asked to stop, no wait goes on
     int uuidStatus, cfgStatus;
     uint8_t cfgInst;
     uint16_t cfgId;
@@ -152,9 +155,10 @@ struct AlpsSppLink::Impl {
           txAllowed(true),
           uuidWaiting(false),
           cfgWaiting(false),
-          uuidPoisoned(false),
           cfgPoisoned(false),
           cfgWrite(false),
+          uuidDue(0),
+          stop(nullptr),
           uuidStatus(-1),
           cfgStatus(-1),
           cfgInst(0),
@@ -506,6 +510,9 @@ struct AlpsSppLink::Impl {
             dbus_message_iter_next(&it);
             uint8_t status;
             dbus_message_iter_get_basic(&it, &status);
+            if (uuidDue) {
+                --uuidDue;
+            }
             if (uuidWaiting) {
                 uuidStatus = status;
                 uuidWaiting = false;
@@ -643,6 +650,16 @@ struct AlpsSppLink::Impl {
         }
         return nullptr;
     }
+    // mu held. Until the answer came (waiting is false), ms went by, the bus was lost or the service was asked to stop.
+    void awaitAnswer(const bool& waiting, int ms) {
+        const uint32_t sentAt = monoMs();
+        const uint32_t limit = static_cast<uint32_t>(ms);
+        for (uint32_t spent = 0; active && waiting && spent < limit && !(stop && *stop); spent = monoMs() - sentAt) {
+            const uint32_t slice = limit - spent < 100 ? limit - spent : 100;  // between two looks at stop
+            timespec t = deadline(static_cast<int>(slice));
+            pthread_cond_timedwait(&cv, &mu, &t);
+        }
+    }
     // requestMu held by caller; only one Alps config transaction at a time.
     bool configuration(uint8_t instance, uint16_t id, bool writing, std::vector<uint8_t>& out, int ms,
                        uint8_t value = 1) {
@@ -670,12 +687,7 @@ struct AlpsSppLink::Impl {
             cfgWaiting = false;
             return false;
         }
-        timespec t = deadline(ms);
-        while (active && cfgWaiting) {
-            if (pthread_cond_timedwait(&cv, &mu, &t) == ETIMEDOUT) {
-                break;
-            }
-        }
+        awaitAnswer(cfgWaiting, ms);
         // Cfm carries no transaction serial: never reuse a timed-out request slot.
         if (cfgWaiting) {
             cfgPoisoned = true;
@@ -748,6 +760,11 @@ bool AlpsSppLink::linkUp() {
     return p_->link;
 }
 
+void AlpsSppLink::setStop(const std::atomic<int>* stop) {
+    Lock lock(p_->mu);
+    p_->stop = stop;
+}
+
 bool AlpsSppLink::start(uint8_t instance) {
     // Lifecycle start/stop is serialized by the owning thread.
     if (p_->conn) {
@@ -818,7 +835,8 @@ bool AlpsSppLink::start(uint8_t instance) {
         Lock lock(p_->mu);
         p_->inst = instance;
         p_->active = true;
-        p_->uuidPoisoned = p_->cfgPoisoned = p_->requireConnect = p_->remoteClosed = p_->connectPending = false;
+        p_->cfgPoisoned = p_->requireConnect = p_->remoteClosed = p_->connectPending = false;
+        p_->uuidDue = 0;
         p_->pendingRx.clear();
         p_->connectSerial = 0;
     }
@@ -885,7 +903,7 @@ int AlpsSppLink::registerUuidPayload(const std::vector<uint8_t>& data, int ms) {
     }
     Lock request(p_->requestMu);
     Lock lock(p_->mu);
-    if (!p_->active || p_->monitor || p_->uuidPoisoned || p_->link) {
+    if (!p_->active || p_->monitor || p_->link || (p_->uuidDue && data != p_->uuidSent)) {
         return -1;
     }
     p_->uuidWaiting = true;
@@ -894,16 +912,12 @@ int AlpsSppLink::registerUuidPayload(const std::vector<uint8_t>& data, int ms) {
         p_->uuidWaiting = false;
         return -1;
     }
-    timespec t = deadline(ms);
-    while (p_->active && p_->uuidWaiting) {
-        if (pthread_cond_timedwait(&p_->cv, &p_->mu, &t) == ETIMEDOUT) {
-            break;
-        }
-    }
+    p_->uuidSent = data;
+    ++p_->uuidDue;
+    p_->awaitAnswer(p_->uuidWaiting, ms);
     if (p_->uuidWaiting) {
-        p_->uuidPoisoned = true;
         p_->uuidWaiting = false;
-        return -1;
+        return p_->active ? kUnanswered : -1;
     }
     return p_->active ? p_->uuidStatus : -1;
 }

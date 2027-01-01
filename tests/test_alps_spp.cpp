@@ -38,6 +38,7 @@ public:
     DBusConnection* conn;
     std::atomic<bool> active, suppressUuid, suppressConfig;
     std::atomic<int> uuidRequests, dataRequests, writes, reads, connectRequests;
+    std::atomic<int> busyMs;  // what the stack is busy with before each of its confirmations
     uint8_t config;
     std::mutex mu;
     std::vector<uint8_t> sent, lastUuid;
@@ -54,6 +55,7 @@ public:
           writes(0),
           reads(0),
           connectRequests(0),
+          busyMs(0),
           config(0) {
         DBusError e;
         dbus_error_init(&e);
@@ -170,6 +172,10 @@ public:
             CHECK(id == 0x6203 && n == 1 && len == 1 && bytes[0] <= 1);
             ++writes;
             config = bytes[0];
+            sleepMs(busyMs);
+            if (suppressConfig) {
+                return;
+            }
             uint8_t statusCode = 0;
             DBusMessage* r = dbus_message_new_signal(path, dm, "BtApplSetConfigurationCfm");
             CHECK(dbus_message_append_args(r, DBUS_TYPE_BYTE, &statusCode, DBUS_TYPE_BYTE, &instance, DBUS_TYPE_UINT16,
@@ -212,6 +218,7 @@ public:
                     lastUuid.assign(bytes, bytes + n);
                 }
                 ++uuidRequests;
+                sleepMs(busyMs);
                 if (!suppressUuid) {
                     status("BtApplSppSetUuidCfm", instance + 1, 9);
                     status("BtApplSppSetUuidCfm", instance, 0);
@@ -412,15 +419,33 @@ int main() {
         CHECK(link.setDataInterface(0, 1000) && fake.config == 0 && fake.reads == reads + 4);
     }
     {
+        // Late answers: the stack does one thing at a time, and answered nothing for 6 s on an X2 F39 (#530).
+        CHECK(evo::kStackAnswerMs >= 3 * 6000);
+        const int kUnanswered = evo::AlpsSppLink::kUnanswered;
+        const uint8_t generic[] = {1, 0x11, 1, 1, 0x11, 1};
+        const std::vector<uint8_t> other(generic, generic + 6);
         evo::AlpsSppLink link;
         CHECK(link.start(2));
+        fake.busyMs = 300;
+        CHECK(link.ensureDataInterface(true, 5000));
+        const int first = fake.uuidRequests;
+        CHECK(link.registerUuid(evo::kAaUuid, 80) == kUnanswered);
+        // Nothing says which request an answer is for: other UUIDs are not sent before it came, the same ones are.
+        CHECK(link.registerUuidPayload(other, 5000) == -1);
+        CHECK(link.registerUuid(evo::kAaUuid, 5000) == 0);
+        CHECK(link.registerUuidPayload(other, 5000) == -1);  // the second request's answer is still to come
+        sleepMs(600);
+        CHECK(fake.uuidRequests == first + 2);
+        CHECK(link.registerUuidPayload(other, 5000) == 0 && fake.uuidRequests == first + 3);
+        fake.busyMs = 0;
+        // No answer at all, then a late one.
         fake.suppressUuid = true;
-        CHECK(link.registerUuid(evo::kAaUuid, 80) == -1);
+        CHECK(link.registerUuid(evo::kAaUuid, 80) == kUnanswered);
         int before = fake.uuidRequests;
+        CHECK(link.registerUuidPayload(other, 80) == -1 && fake.uuidRequests == before);
         fake.status("BtApplSppSetUuidCfm", 2, 0);
         sleepMs(30);
-        CHECK(link.registerUuid(evo::kAaUuid, 80) == -1);
-        CHECK(fake.uuidRequests == before);
+        CHECK(link.registerUuidPayload(other, 80) == kUnanswered && fake.uuidRequests == before + 1);
         fake.suppressConfig = true;
         std::vector<uint8_t> cfg;
         CHECK(!link.readConfiguration(2, 0x6203, cfg, 80));
@@ -429,6 +454,23 @@ int main() {
         sleepMs(30);
         CHECK(!link.readConfiguration(2, 0x6203, cfg, 80));
         CHECK(fake.reads == readBefore);
+    }
+    for (int uuid = 0; uuid < 2; ++uuid) {
+        // Asked to stop while the stack answers nothing: the wait ends there.
+        std::atomic<int> stop(0);
+        evo::AlpsSppLink link;
+        link.setStop(&stop);
+        CHECK(link.start(2));
+        std::thread driver([&] {
+            sleepMs(150);
+            stop = 1;
+        });
+        const uint32_t asked = evo::monoMs();
+        CHECK(uuid ? link.registerUuid(evo::kAaUuid, evo::kStackAnswerMs) != 0
+                   : !link.ensureDataInterface(true, evo::kStackAnswerMs));
+        const uint32_t waited = evo::monoMs() - asked;
+        driver.join();
+        CHECK(waited >= 100 && waited < 3000);
     }
     {
         evo::AlpsSppLink link;
