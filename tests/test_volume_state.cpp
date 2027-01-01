@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the volume pill shows: the knob's level on a change or after a key, another source's only as the call's volume
-// during a call, and mute.
+// during a call or as the volume of a voice the knob just changed, and mute.
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -78,7 +78,7 @@ void duringCall(uint32_t t) {
     // The same level again, no key: nothing; a change without a key shows.
     CHECK(!v.level(level(57, 25, 100), t + 3600 + evo::VolumeState::kKeyWindowMs + 1).show);
     CHECK(shows(v.level(level(53, 25, 100), t + 9000), 53, 25, 100));
-    // The call ends: the call's volume never shows again, the knob's comes back as before.
+    // The call ends: its last level, sent again, does not show; the knob's comes back as before.
     v.call(false);
     v.volumeKey(t + 10000);
     CHECK(!v.level(level(55, 25, 100), t + 10000).show);
@@ -90,6 +90,36 @@ void duringCall(uint32_t t) {
     CHECK(shows(v.level(level(57, 25, 100), t + 21000), 57, 25, 100));
 }
 
+// A voice over the music, at the times and levels of three cars' logs: the knob moves the voice's volume.
+void duringVoice(uint32_t t) {
+    {  // An F45 (#79): the guidance speaks, two steps, then the music's level again 0.29 s after the last one.
+        evo::VolumeState v;
+        v.level(level(40, 0, 100), t);
+        CHECK(!v.level(level(66, 25, 100), t + 100).show);  // the voice's level, by itself
+        v.volumeKey(t + 5000);
+        CHECK(shows(v.level(level(70, 25, 100), t + 5001), 70, 25, 100));
+        v.volumeKey(t + 5100);
+        CHECK(shows(v.level(level(74, 25, 100), t + 5101), 74, 25, 100));
+        v.volumeKey(t + 5400);
+        CHECK(shows(v.level(level(44, 0, 100), t + 5690), 44, 0, 100));
+    }
+    {  // The reference G20, after a start: a first level of the second slot comes with the first step, then the
+       // music's.
+        evo::VolumeState v;
+        v.level(level(1, 0, 100), t);
+        v.volumeKey(t + 9000);
+        CHECK(!v.level(level(48, 25, 100), t + 9000).show);
+        CHECK(shows(v.level(level(4, 0, 100), t + 9043), 4, 0, 100));
+        // Sent again after another step, unchanged: still not the knob's.
+        v.volumeKey(t + 9200);
+        CHECK(!v.level(level(48, 25, 100), t + 9200).show);
+        // Changed, but long after the last step, or after a press of the knob: not the driver's doing.
+        CHECK(!v.level(level(50, 25, 100), t + 9200 + evo::VolumeState::kKeyWindowMs + 1).show);
+        v.audioButton(t + 20000);
+        CHECK(!v.level(level(52, 25, 100), t + 20100).show);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -98,9 +128,12 @@ int main() {
     atClock(0);            // a key at time 0 still counts
     duringCall(1000);
     duringCall(0xFFFFF000u);
+    duringVoice(1000);
+    duringVoice(0xFFFFF000u);
     puts(
         "PASS volume state: another source's level ignored, the first one and repeats held back, keys, mute by the "
         "audio knob");
     puts("PASS volume state: during a call, the call's volume shows after a key or on a change (#88)");
+    puts("PASS volume state: the volume of a voice shows when the knob changes it (#79)");
     return 0;
 }

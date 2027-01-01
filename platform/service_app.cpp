@@ -333,8 +333,8 @@ void ServiceApp::volumeEvent(unsigned steps, void* user) {
 }
 
 // Volume level from the car (vMOST thread): the pill over Android Auto, which stays opaque. Only a change, or a level
-// right after a volume key, shows; another source's level only during a call, as the call's volume (volume_state.hpp).
-// The first one, the car's answer at the start, shows nothing.
+// right after a volume key, shows; the other source's level as the call's volume, or the volume of a voice the knob
+// just changed (volume_state.hpp). The first one, the car's answer at the start, shows nothing.
 void ServiceApp::volumeLevel(const VolumeLevel& level, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);

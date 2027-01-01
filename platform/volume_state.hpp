@@ -9,8 +9,12 @@
 //    (CHmiVolumeIndicatorService::copyVolumeIndicatorValuesToStruct, index 0 for this unit's role).
 //  - iDrive keeps that record in one of two slots by its minimum: 0, the volume the knob turns; above 0, another
 //    source's (seen on a MINI F57 at connection: 25 between 25 and 100, ten times in four seconds, while the knob's
-//    volume was 3 between 0 and 100). Outside a call only the first slot is the knob's: the other one never shows
-//    the pill.
+//    volume was 3 between 0 and 100). The second slot's levels come by themselves too, at the start and the end of a
+//    voice, and do not show.
+//  - While a voice interrupts the music (a guidance prompt, the Assistant), the knob moves the second slot, the
+//    voice's volume, which iDrive shows then ("INT Value", below): one changed level of it for each step, and none of
+//    the first slot, 11 steps out of 11 in the logs of an F45, an X2 F39 and an F20. So outside a call a level of the
+//    second slot shows when it changed right after a step, and only then.
 //  - During a call the knob and the steering wheel buttons move the second slot, the call's volume, which iDrive
 //    shows then (CHmiVolumeIndicatorService: "INT Value"). Seen on a MINI F56 (#88): 53 between 25 and 100 a quarter
 //    of a second after the call started, with no key, then one level per step of either control, and no level of
@@ -48,20 +52,20 @@ public:
         VolumeLevel level;
     };
 
-    VolumeState() : known_(false), muted_(false), inCall_(false), callKnown_(false), keyAt_(0) {
+    VolumeState() : known_(false), muted_(false), inCall_(false), secondKnown_(false), keyAt_(0), stepAt_(0) {
         level_.value = level_.min = level_.max = 0;
-        callLevel_ = level_;
+        second_ = level_;
     }
 
-    // A level of the front display. Outside a call, a level of another source (minimum above 0) is not the knob's.
+    // A level of the front display: the knob's, or another source's (minimum above 0).
     Shown level(const VolumeLevel& reported, uint32_t now) {
         if (reported.min != 0) {
-            return inCall_ ? callLevel(reported, now) : none();
+            return secondLevel(reported, now);
         }
         const bool changed = known_ && (reported.value != level_.value || reported.max != level_.max);
         level_ = reported;
         known_ = true;
-        if (!changed && !recentKey(now)) {
+        if (!changed && !recent(keyAt_, now)) {
             return none();
         }
         return shown();
@@ -69,7 +73,7 @@ public:
     // A volume step (knob or steering wheel): ends the mute; the level that follows shows.
     void volumeKey(uint32_t now) {
         muted_ = false;
-        keyAt_ = nz(now);
+        keyAt_ = stepAt_ = nz(now);
     }
     // The audio knob pressed: mute on or off, shown at once when the level is known.
     Shown audioButton(uint32_t now) {
@@ -78,10 +82,10 @@ public:
         return known_ ? shown() : none();
     }
 
-    // A call starts or ends (iDrive's callStatus): the call's volume shows only during one.
+    // A call starts or ends (iDrive's callStatus): during one the second slot is its volume.
     void call(bool on) {
         if (on != inCall_) {
-            callKnown_ = false;
+            secondKnown_ = false;
         }
         inCall_ = on;
     }
@@ -90,23 +94,24 @@ public:
     bool muted() const { return muted_; }
 
 private:
-    // The call's volume: shown on a change or after a key, as the knob's. The audio knob's mute is not applied to it:
-    // never seen during a call.
-    Shown callLevel(const VolumeLevel& reported, uint32_t now) {
-        const bool changed = callKnown_ && (reported.value != callLevel_.value || reported.min != callLevel_.min ||
-                                            reported.max != callLevel_.max);
-        callLevel_ = reported;
-        callKnown_ = true;
-        if (!changed && !recentKey(now)) {
+    // The second slot: the call's volume, shown on a change or after a key, as the knob's; outside a call the voice's,
+    // shown when a step just changed it. The audio knob's mute is not applied to it: a voice is heard over the mute,
+    // and it was never seen during a call.
+    Shown secondLevel(const VolumeLevel& reported, uint32_t now) {
+        const bool changed = secondKnown_ && (reported.value != second_.value || reported.min != second_.min ||
+                                              reported.max != second_.max);
+        second_ = reported;
+        secondKnown_ = true;
+        if (inCall_ ? !changed && !recent(keyAt_, now) : !changed || !recent(stepAt_, now)) {
             return none();
         }
         Shown s;
         s.show = true;
-        s.level = callLevel_;
+        s.level = second_;
         return s;
     }
-    static uint32_t nz(uint32_t t) { return t ? t : 1; }                                   // 0 means "no key yet"
-    bool recentKey(uint32_t now) const { return keyAt_ && now - keyAt_ <= kKeyWindowMs; }  // wraps with the clock
+    static uint32_t nz(uint32_t t) { return t ? t : 1; }                                         // 0 means "no key yet"
+    static bool recent(uint32_t key, uint32_t now) { return key && now - key <= kKeyWindowMs; }  // wraps with the clock
     static Shown none() {
         Shown s;
         s.show = false;
@@ -123,9 +128,9 @@ private:
         return s;
     }
 
-    VolumeLevel level_, callLevel_;
-    bool known_, muted_, inCall_, callKnown_;
-    uint32_t keyAt_;
+    VolumeLevel level_, second_;
+    bool known_, muted_, inCall_, secondKnown_;
+    uint32_t keyAt_, stepAt_;  // the last key of the volume; the last that was a step
 };
 
 }  // namespace evo

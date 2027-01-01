@@ -792,6 +792,11 @@ to it, with its own address on the bus, and expects the level in answer, then at
 the same way, on the controller reader's connection, so that the first turn of the knob shows the pill; until the
 service has a level, a turn dims Android Auto's picture for a moment instead.
 
+The level carries its range. From 0, it is the volume of the music; from 25, the volume of what interrupts it: a call,
+a guidance prompt, the Assistant. The pill shows that second one during a call, and when the knob just changed it while
+a voice speaks ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)), as iDrive's bar does; it also
+comes by itself, without the knob, and then shows nothing.
+
 What it sends on the car's network, nothing else, and no BMW file is changed:
 
 | Message | When |
