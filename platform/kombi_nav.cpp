@@ -52,6 +52,7 @@ ArrowsConfig::ArrowsConfig()
       offerWaitS(10.0),
       handle(0xC8),
       offFile(evo::contract::kKombiOff),
+      menuOffFile(evo::contract::kKombiNavOff),
       markerFile(evo::contract::kKombiShown),
       navigationFile(evo::contract::kNavigationFile),
       bmwStopCheckS(kBmwStopCheckS) {}
@@ -119,7 +120,7 @@ Arrows::~Arrows() {
 }
 
 bool Arrows::settingOn() const {
-    return access(config_.offFile.c_str(), F_OK) != 0;
+    return access(config_.offFile.c_str(), F_OK) != 0 && access(config_.menuOffFile.c_str(), F_OK) != 0;
 }
 
 bool Arrows::bmwGuiding() {
@@ -400,9 +401,12 @@ void Arrows::work() {
     ELOG(kTag,
          "cluster/HUD arrows %s; KOMBI %s:%u (%s) handle 0x%X%s, approach %g mi, bar %s, BMW-guidance yield %s, lanes "
          "%s, in-place %d",
-         settingOn() ? "ON" : "off (kombi-off)", config_.clusterAddress.c_str(), static_cast<unsigned>(port_),
-         portFrom.c_str(), graph_.handle(), ownInstance_ ? " (created by an earlier run)" : "", s.approachMiles,
-         s.hideBar ? "hidden" : "factory", probe_ ? "on" : "off", s.lanes ? "on" : "off", s.inPlace);
+         settingOn()                                  ? "ON"
+         : access(config_.offFile.c_str(), F_OK) == 0 ? "off (kombi-off)"
+                                                      : "off (kombi-nav-off)",
+         config_.clusterAddress.c_str(), static_cast<unsigned>(port_), portFrom.c_str(), graph_.handle(),
+         ownInstance_ ? " (created by an earlier run)" : "", s.approachMiles, s.hideBar ? "hidden" : "factory",
+         probe_ ? "on" : "off", s.lanes ? "on" : "off", s.inPlace);
     // An arrow left up by a killed service (SIGKILL after Force Stop, or the head unit alone losing power): one cancel.
     if (access(config_.markerFile.c_str(), F_OK) == 0) {
         std::string why;

@@ -767,6 +767,7 @@ bool ethernetNeighbour(const std::string& ip) {
 MostHudConfig::MostHudConfig()
     : markerFile(evo::contract::kKombiMostShown),
       offFile(evo::contract::kKombiOff),
+      menuOffFile(evo::contract::kKombiNavOff),
       createFile(evo::contract::kKombiMostCreate),
       layoutFile(evo::contract::kKombiMostLayout),
       clusterAddress("160.48.199.96"),
@@ -1005,7 +1006,7 @@ void MostHud::readInputs(uint32_t now) {
     }
     if (now - settingAt_ >= 1000) {
         settingAt_ = now;
-        settingOn_ = access(config_.offFile.c_str(), F_OK) != 0;
+        settingOn_ = access(config_.offFile.c_str(), F_OK) != 0 && access(config_.menuOffFile.c_str(), F_OK) != 0;
         createOn_ = access(config_.createFile.c_str(), F_OK) == 0;
     }
     const bool ethernet = ethernet_;

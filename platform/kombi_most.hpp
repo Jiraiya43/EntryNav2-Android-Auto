@@ -237,6 +237,7 @@ bool ethernetNeighbour(const std::string& ip);
 struct MostHudConfig {
     std::string markerFile;      // present: a picture may be up
     std::string offFile;         // present: the arrows are off (the iDrive app's menu), for both clusters
+    std::string menuOffFile;     // present: the menu's "Guidance on the cluster" box is unticked, arrows off too
     std::string createFile;      // present: the fields may be created on a car without navigation (the menu's box)
     std::string layoutFile;      // the cluster's address, and a layout an earlier version may have kept
     std::string clusterAddress;  // the Ethernet KOMBI, looked for in the neighbour table

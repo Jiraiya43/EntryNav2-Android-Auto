@@ -40,6 +40,9 @@ const unsigned kActPhoneGps = 30;
 const unsigned kActPhoneAudio = 23;  // never 31: the start row's text model has it (unique ids, tests/test_rhmi_ids.py)
 const unsigned kActLargerText = 19;
 const unsigned kActKombiBox = 18;
+const unsigned kActClusterGuidance = 17;
+const unsigned kClusterGuidanceModel = 58;  // "Guidance on the cluster" checkbox
+const unsigned kClusterGuidanceBox = 76;    // that checkbox's row: hidden while kombi-off is there
 
 // ---- the entry button ----------------------------------------------------------------------------------------------
 const unsigned kEntryTextModel = 3;

@@ -424,12 +424,13 @@ size_t countCall(const FakePort& port, const HudCall& call, size_t from = 0) {
 
 struct Place {
     char dir[64];
-    std::string marker, off, create, layout, navigation;
+    std::string marker, off, menuOff, create, layout, navigation;
     Place() {
         snprintf(dir, sizeof(dir), "/tmp/kombi-most-XXXXXX");
         CHECK(mkdtemp(dir));
         marker = std::string(dir) + "/kombi-most.shown";
         off = std::string(dir) + "/kombi-off";
+        menuOff = std::string(dir) + "/kombi-nav-off";
         create = std::string(dir) + "/kombi-most-create";  // none: the menu's box unticked, as by default
         layout = std::string(dir) + "/kombi-most-layout";
         navigation = std::string(dir) + "/navigation";  // none: the coding not known, as before
@@ -437,6 +438,7 @@ struct Place {
     ~Place() {
         unlink(marker.c_str());
         unlink(off.c_str());
+        unlink(menuOff.c_str());
         unlink(create.c_str());
         unlink(layout.c_str());
         unlink((layout + ".new").c_str());
@@ -448,6 +450,7 @@ struct Place {
         MostHudConfig c;
         c.markerFile = marker;
         c.offFile = off;
+        c.menuOffFile = menuOff;
         c.createFile = create;
         c.layoutFile = layout;
         c.navigationFile = navigation;
@@ -525,6 +528,22 @@ void drawsAndClears() {
     run(hud, port, car, now, 1500);
     CHECK(!hud.showing() && !place.marked());
     unlink(place.off.c_str());
+    run(hud, port, car, now, 1500);
+    CHECK(hud.showing());
+    // The menu's "Guidance on the cluster" box, unticked: kombi-nav-off clears too, apart from kombi-off.
+    place.touch(place.menuOff);
+    run(hud, port, car, now, 1500);
+    CHECK(!hud.showing() && !place.marked());
+    before = port.sent.size();
+    tell(hud, 8, "Rue A", 200, "200", kUnitMetres);
+    run(hud, port, car, now, 1500);
+    CHECK(!hud.showing() && port.sent.size() == before);
+    place.touch(place.off);
+    unlink(place.menuOff.c_str());
+    run(hud, port, car, now, 1500);
+    CHECK(!hud.showing() && port.sent.size() == before);  // kombi-off still there
+    unlink(place.off.c_str());
+    tell(hud, 8, "Rue A", 250, "250", kUnitMetres);
     run(hud, port, car, now, 1500);
     CHECK(hud.showing());
     // A session that ends clears too.

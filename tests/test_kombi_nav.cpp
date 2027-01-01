@@ -20,6 +20,7 @@
 #include "kombi_most_fake.hpp"
 #include "kombi_nav.hpp"
 #include "kombi_test_util.hpp"
+#include "service_contract.hpp"
 
 namespace {
 
@@ -86,11 +87,12 @@ std::string contents(const std::string& path) {
 // A temporary folder for the setting and marker files, and the arrows' settings for the fake KOMBI.
 struct Place {
     char dir[64];
-    std::string off, marker, navigation, mostMarker, mostLayout;
+    std::string off, menuOff, marker, navigation, mostMarker, mostLayout;
     Place() {
         snprintf(dir, sizeof(dir), "/tmp/kombi-navXXXXXX");
         CHECK(mkdtemp(dir));
         off = std::string(dir) + "/kombi-off";
+        menuOff = std::string(dir) + "/kombi-nav-off";
         marker = std::string(dir) + "/kombi-nav.shown";
         navigation = std::string(dir) + "/navigation";
         mostMarker = std::string(dir) + "/kombi-most.shown";
@@ -98,6 +100,7 @@ struct Place {
     }
     ~Place() {
         unlink(off.c_str());
+        unlink(menuOff.c_str());
         unlink(marker.c_str());
         unlink(navigation.c_str());
         unlink(mostMarker.c_str());
@@ -110,6 +113,7 @@ struct Place {
         c.clusterAddress = "127.0.0.1";
         c.clusterPort = port;
         c.offFile = off;
+        c.menuOffFile = menuOff;
         c.markerFile = marker;
         c.navigationFile = navigation;
         c.guide.approachMiles = 0;
@@ -120,6 +124,7 @@ struct Place {
         MostHudConfig c;
         c.markerFile = mostMarker;
         c.offFile = off;
+        c.menuOffFile = menuOff;
         c.layoutFile = mostLayout;
         c.ethernetFirstS = 0;
         c.guide.graceS = 0;
@@ -259,6 +264,62 @@ void endToEnd() {
     for (size_t i = 0; i < seen.size(); ++i) {
         CHECK(isAllowedMethod(seen[i].method));
     }
+}
+
+// The menu's "Guidance on the cluster" box: unticked, it writes kombi-nav-off; the arrow up is cleared within a second
+// and nothing more goes to the KOMBI while the phone keeps guiding. Ticked, it removes kombi-nav-off and the arrow
+// comes back. kombi-off, set over SSH, does the same by itself, and both together: the arrows come back only once
+// neither file is there.
+void menuGuidanceBox() {
+    FakeKombi k;
+    Place p;
+    const ArrowsConfig car;
+    CHECK(car.offFile == evo::contract::kKombiOff && car.menuOffFile == evo::contract::kKombiNavOff);
+    CHECK(p.mostConfig().menuOffFile == p.menuOff);
+    const MostHudConfig carMost;
+    CHECK(carMost.offFile == evo::contract::kKombiOff && carMost.menuOffFile == evo::contract::kKombiNavOff);
+    Arrows arrows(p.config(k.port()));
+    CHECK(arrows.settingOn());  // ticked by default
+    arrows.start();
+    tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+    CHECK(k.waitFor(97) && k.count() == 97 && exists(p.marker));
+
+    const std::string files[] = {p.menuOff, p.off};
+    for (size_t n = 0; n < 2; ++n) {
+        const size_t base = k.count();
+        touch(files[n]);  // the box unticked, or kombi-off set over SSH
+        CHECK(k.waitFor(base + 6, 3.0) && !arrows.settingOn());
+        for (int i = 0; i < 4; ++i) {  // the phone keeps guiding: nothing sent
+            tell(arrows, Step(7, "TEST ST"), 700 - 100 * i, "0.4", kUnitMilesTenths);
+            usleep(300000);
+        }
+        CHECK(k.count() == base + 6 && !exists(p.marker));
+        unlink(files[n].c_str());
+        CHECK(k.waitFor(base + 6 + 97, 3.0) && arrows.settingOn());
+        usleep(400000);
+        CHECK(k.count() == base + 6 + 97 && exists(p.marker));
+    }
+
+    // Both files: removing one keeps the arrows off.
+    size_t base = k.count();
+    touch(p.menuOff);
+    touch(p.off);
+    CHECK(k.waitFor(base + 6, 3.0) && !arrows.settingOn());
+    unlink(p.menuOff.c_str());
+    usleep(1500000);
+    CHECK(k.count() == base + 6 && !arrows.settingOn() && !exists(p.marker));
+    touch(p.menuOff);
+    unlink(p.off.c_str());
+    usleep(1500000);
+    CHECK(k.count() == base + 6 && !arrows.settingOn() && !exists(p.marker));
+    unlink(p.menuOff.c_str());
+    tell(arrows, Step(7, "TEST ST"), 800, "0.5", kUnitMilesTenths);
+    CHECK(k.waitFor(base + 6 + 97, 3.0) && arrows.settingOn());
+    usleep(400000);
+    base = k.count();
+    CHECK(exists(p.marker));
+    arrows.stop();
+    CHECK(k.count() == base + 6 && !exists(p.marker));
 }
 
 // While the BMW navigation guides nothing is written and nothing cancelled; when it ends the arrow comes back whole.
@@ -949,6 +1010,7 @@ void configuredPort() {
 int main() {
     wholeRoute();
     endToEnd();
+    menuGuidanceBox();
     bmwNavigationWins();
     bmwStopSchedule();
     bmwGuidanceStopped();
@@ -965,7 +1027,8 @@ int main() {
     portFollowsOffers();
     configuredPort();
     puts(
-        "PASS kombi nav: whole route, menu setting, session end, exit, marker of a killed run, BMW navigation, "
+        "PASS kombi nav: whole route, menu setting, the menu box unticked then ticked, session end, exit, marker of a "
+        "killed run, BMW navigation, "
         "its guidance stopped for the phone's (once, one more at most, never without it), refusal, the next maneuver's "
         "part after a refusal past it, no lanes after a refused lane model, a guidance instance created without BMW's "
         "navigation and only then, kept for the next run, replaced after a cluster restart, MOST cluster left alone by "

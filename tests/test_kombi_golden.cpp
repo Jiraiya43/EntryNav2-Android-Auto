@@ -1624,6 +1624,7 @@ public:
         config.clusterAddress = "127.0.0.1";
         config.clusterPort = kombi_.port();
         config.offFile = off_;
+        config.menuOffFile = std::string(dir_) + "/kombi-nav-off";
         config.markerFile = marker_;
         config.guide.approachMiles = 1.0;
         nav_ = new km::Arrows(config);
