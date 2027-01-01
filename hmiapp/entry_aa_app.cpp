@@ -177,10 +177,16 @@ bool onAaVisible(void*, const bmw::Parcel& p) {
     }
     return true;
 }
+
+void showClusterGuidance(bmw::PluginApp* app, bool force);
+
 bool menuFocus(unsigned state, const bmw::Parcel& p) {
     try {
         const bool focused = parcelBool(p);
         g_hold.menuFocus(state, focused, monoSeconds(), monoMs());
+        if (focused && state == kMenuState && g_runApp) {
+            showClusterGuidance(g_runApp, true);  // the menu opened by any route
+        }
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {
@@ -239,6 +245,17 @@ void setConnectingAnimation(bmw::PluginApp* app, bool on) {
 }
 
 // ---- the entry button and the menu ----------------------------------------------------------------------------------
+// "Guidance on the cluster" is a row of the menu only while kombi-off, the switch set over SSH, is not there.
+int g_clusterGuidanceShown = -1;
+void showClusterGuidance(bmw::PluginApp* app, bool force) {
+    const int wanted = clusterGuidanceShown() ? 1 : 0;
+    if (force || wanted != g_clusterGuidanceShown) {
+        bmw::Parcel visible(wanted != 0);
+        app->setProperty(kClusterGuidanceBox, kPropVisible, visible);
+        g_clusterGuidanceShown = wanted;
+    }
+}
+
 bool g_settingsShown = false;
 void showSettings(bmw::PluginApp* app) {
     app->updateModel(kAutostartModel, autostartOn());
@@ -247,6 +264,8 @@ void showSettings(bmw::PluginApp* app) {
     app->updateModel(kPhoneAudioModel, phoneAudioOn());
     app->updateModel(kLargerTextModel, largerTextOn());
     app->updateModel(kKombiBoxModel, kombiCreateOn());
+    app->updateModel(kClusterGuidanceModel, clusterGuidanceOn());
+    showClusterGuidance(app, true);
     app->updateModel(kKeepLogsModel, keepLogsOn());
     g_settingsShown = true;
 }
@@ -341,6 +360,7 @@ bool onEntry(void* self, const bmw::Parcel&) {
         bmw::PluginApp* app = static_cast<bmw::PluginApp*>(self);
         ServiceState d = readServiceState();
         alog("entry: Android Auto selected (service %s, pid %d)", d.state, d.pid);
+        showClusterGuidance(app, true);
         app->triggerEvent(kEvOpenMenu);
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
@@ -478,6 +498,27 @@ bool onKombiCreateToggle(void*, const bmw::Parcel&) {
         throw;  // a thread being cancelled
     } catch (...) {
         alog("exception in onKombiCreateToggle");
+    }
+    return true;
+}
+
+// "Guidance on the cluster": Android Auto's next turn on the cluster and the head-up display, on by default (the
+// kombi-nav-off file only while unticked). The service reads it every second: unticked, an arrow up is cleared within a
+// second and nothing more is sent; ticked, the arrows come back at the next maneuver. Android Auto is not restarted.
+// Hidden while kombi-off is there.
+bool onClusterGuidanceToggle(void*, const bmw::Parcel&) {
+    try {
+        if (!g_runApp) {
+            return true;
+        }
+        if (!guardedByOverlay("guidance on the cluster") && clusterGuidanceShown()) {
+            toggleClusterGuidance();
+        }
+        showSettings(g_runApp);
+    } catch (abi::__forced_unwind&) {
+        throw;
+    } catch (...) {
+        alog("exception in onClusterGuidanceToggle");
     }
     return true;
 }
@@ -682,6 +723,7 @@ void statusRun(void*) {
             app->setProperty(kStopButton, kPropVisible, visible);
             g_stopShown = stopWanted;
         }
+        showClusterGuidance(app, false);  // kombi-off made or removed over SSH while the menu is open
         // A (re)started service knows neither: started in reverse, Android Auto would come up over the camera.
         g_hold.tellService(d);
         if (takeMediaRecall(contract::kMediaRecallFile, d.pid, static_cast<uint32_t>(monoMs()))) {
@@ -805,6 +847,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addAction(self, kActPhoneAudio, &onPhoneAudioToggle);
         addAction(self, kActLargerText, &onLargerTextToggle);
         addAction(self, kActKombiBox, &onKombiCreateToggle);
+        addAction(self, kActClusterGuidance, &onClusterGuidanceToggle);
         addAction(self, kActKeepLogs, &onKeepLogsToggle);
         addAction(self, kActCopyLogs, &onCopyLogs);
         addAction(self, kActUpdate, &onUpdate);
@@ -821,10 +864,10 @@ bool appOnInit(bmw::PluginApp* self) {
         armVoiceKeyHook(&onVoiceKey);
         alog(
             "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
-            "Android Auto sound %s, larger text %s, arrows without navigation %s",
+            "Android Auto sound %s, larger text %s, arrows without navigation %s, guidance on the cluster %s",
             static_cast<int>(ok), autostartOn() ? "on" : "off", usbCableOn() ? "on" : "off",
             phoneGpsOn() ? "on" : "off", phoneAudioOn() ? "on" : "off", largerTextOn() ? "on" : "off",
-            kombiCreateOn() ? "on" : "off");
+            kombiCreateOn() ? "on" : "off", clusterGuidanceOn() ? "on" : "off");
         g_runApp = self;
         makeRunnable(g_subRunnable, &subscribeRun);
         postRunnable(self, g_subRunnable, 1500);
@@ -920,6 +963,7 @@ void destroyApp(void* app) {
             g_copyText = kTextCopyLogs;
             g_updateText = kTextUpdate;
             g_stopShown = -1;
+            g_clusterGuidanceShown = -1;
             detachCarSignals();
         }
         disarmSkipHook();  // before HmiMain3D unloads the library (CAppManager::shutdown: destroy, then free)

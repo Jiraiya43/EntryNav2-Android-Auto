@@ -16,7 +16,8 @@
 //   - The port is the one the cluster announces for its guidance service (kombi_offer.hpp): waited for up to 10 s
 //     when the worker starts, then followed while it runs. Without an announcement, the configured port (30502, the
 //     G20's), as before.
-//   - On by default; the off file (written by the iDrive app's menu) turns the arrows off, checked once a second.
+//   - On by default; the off file (kombi-off, set over SSH) or the menu's file (kombi-nav-off) turns the arrows off,
+//     checked once a second.
 //   - Cleared when the guidance stops for 8 s, the Android Auto session ends, the setting goes off, the service exits,
 //     or a fatal signal arrives (async-signal-safe cancel).
 //   - Fail closed: a request the cluster refuses stops the arrows until the next Android Auto session (a wrong car or a
@@ -63,6 +64,7 @@ struct ArrowsConfig {
     double offerWaitS;           // how long the worker waits for the announced port when it starts
     uint32_t handle;             // the guidance instance of BMW's navigation, 0xC8 on every boot seen
     std::string offFile;         // present: the arrows are off
+    std::string menuOffFile;     // present: the menu's box is unticked, the arrows are off too
     std::string markerFile;      // present: an arrow may be up; it holds the handle of our instance, if there is one
     std::string navigationFile;  // the car's navigation variant
     double bmwStopCheckS;        // after a stop, how long the BMW navigation may still guide before the next one
@@ -99,7 +101,7 @@ public:
     // From the fatal-signal handler: the emergency cancel when an arrow may be up. Async-signal-safe.
     static void onFatalSignal();
 
-    // On unless the off file exists.
+    // On unless the off file or the menu's file exists.
     bool settingOn() const;
     // The BMW navigation guides, as the watch last read it (every 2 s): false when unknown, or without a probe. Any
     // thread; the service also leaves the phone's navigation focus and iDrive's map key to iDrive meanwhile.

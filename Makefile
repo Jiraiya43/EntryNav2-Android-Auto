@@ -279,6 +279,9 @@ test-host: test-parsers test-spp-host test-kombi-host test-gps-host test-capture
 	python3 tests/test_update_release.py tests/test-update-package
 	python3 tests/test_docs.py
 	python3 tests/test_rhmi_ids.py
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_app_guards.cpp hmiapp/app_guards.cpp -Wl,--wrap=stat,--wrap=open,--wrap=unlink \
+	    -o tests/test-app-guards
+	./tests/test-app-guards
 	python3 tests/test_languages.py
 	$(HOST_CXX) $(HOST_FLAGS) $(HOST_SSL_FLAGS) tests/test_update_install.cpp $(UPDATE_SRC) -lcrypto \
 	    -o tests/test-update-install

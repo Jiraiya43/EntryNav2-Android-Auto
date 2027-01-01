@@ -245,6 +245,21 @@ void toggleKombiCreate() {
     logToggle("arrows without navigation", on, kombiCreateOn());
 }
 
+bool clusterGuidanceOn() {
+    return !fileExists(contract::kKombiNavOff);
+}
+
+void toggleClusterGuidance() {
+    const bool on = clusterGuidanceOn();
+    // Unticked: the file, empty as `touch` leaves it. Ticked: removed.
+    setSwitch("guidance on the cluster", contract::kKombiNavOff, on, "");
+    logToggle("guidance on the cluster", on, clusterGuidanceOn());
+}
+
+bool clusterGuidanceShown() {
+    return !fileExists(contract::kKombiOff);
+}
+
 bool keepLogsOn() {
     return fileExists(contract::kMaintenance);
 }

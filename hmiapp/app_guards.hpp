@@ -13,6 +13,10 @@
 //   android-auto-sound  present: the car plays the phone's media and guidance itself, when it allows it (experimental,
 //                 platform/car_audio.hpp); absent: over the car's Bluetooth, as always
 //   larger-text   present: Android Auto draws its text and icons larger (density 160, not 140: core/display_plan.hpp)
+//   kombi-nav-off present: the menu's "Guidance on the cluster" box is unticked, nothing of the navigation is sent
+//                 to the cluster or the head-up display (platform/kombi_nav.hpp)
+//   kombi-off     present (set over SSH): nothing is sent to the cluster or the head-up display, and that box is
+//                 not shown in the menu
 //   kombi-most-create  present: on an F series without BMW navigation, the service may create the MOST cluster's
 //                 guidance fields itself (experimental, platform/kombi_most.hpp)
 //   bootguard     the automatic starts of the last 15 minutes not followed by 15 s of running (or of this start of the
@@ -62,6 +66,13 @@ void toggleKombiCreate();
 // service's from its next start. Unticking keeps the logs already written, for a copy to a USB stick.
 bool keepLogsOn();
 void toggleKeepLogs();
+// "Guidance on the cluster": Android Auto's next turn on the cluster and the head-up display. On by default: the
+// file kombi-nav-off is there only while the box is unticked. The service reads it every second, so a change takes
+// effect at once, without a restart: unticked, an arrow up is cleared within a second. While kombi-off (set over SSH)
+// is there, the box is not shown and the menu does not change that file.
+bool clusterGuidanceOn();
+void toggleClusterGuidance();
+bool clusterGuidanceShown();
 
 }  // namespace app
 }  // namespace evo

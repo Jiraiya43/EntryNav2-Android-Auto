@@ -35,6 +35,8 @@ constexpr char kKombiMostLayout[] = "/var/local/data/AA/kombi-most-layout";
 // Present: on an F-series car without BMW navigation, the service may create that cluster's guidance fields itself (the
 // menu's box, experimental, kombi_most.hpp).
 constexpr char kKombiMostCreate[] = "/var/local/data/AA/kombi-most-create";
+// Present: the menu's "Guidance on the cluster" box is unticked. Either this or kKombiOff turns the arrows off.
+constexpr char kKombiNavOff[] = "/var/local/data/AA/kombi-nav-off";
 // Present: Android Auto over a USB cable instead of wireless. Empty, or the one USB port to use ("1-1").
 constexpr char kUsb[] = "/var/local/data/AA/usb";
 // The id the phone files this car under, drawn by the service at its first start and kept (vehicle_id.hpp).
