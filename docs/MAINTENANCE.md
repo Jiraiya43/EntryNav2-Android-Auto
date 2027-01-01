@@ -338,8 +338,12 @@ During a session the sound never ends or delays Android Auto:
   the press (21 presses out of 21 in the logs of two G20s). The phone is sent the "pause" key
   (`KEYCODE_MEDIA_PAUSE`, 127), then the "play" key once `0x008` has left, by a second press or a volume step. Only if
   the phone said it was playing, and only what the mute did is undone: played on, stopped or changed by the driver
-  meanwhile, a call, another source picked in iDrive or the end of the session, and nothing is sent. A car already muted
-  when the music comes is left alone. While the Assistant listens or answers, the play waits. In the log: `table
+  meanwhile, another source picked in iDrive or the end of the session, and nothing is sent. A car already muted
+  when the music comes is left alone. While the Assistant listens or answers, and during a call, the play waits: a
+  phone paused by this key before a call stays paused after it
+  ([#545](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/545), an F20, where the music never came back). A
+  phone told to play that says it does and pauses again by itself within 2 s (the same F20) is told once more, 0.4 s
+  after that pause, unless the driver, a call or the Assistant had a hand in it. In the log: `table
   changed: 008 …`, then `key -> phone: key=127 down (sent)` and `key=126`. Works in an F20 and an F40.
 - The phone's music is acked as the car plays it, not as it arrives: a message is acked once what the car's output
   still has to take, up to the end of that message, is the music's base latency (below) less 100 ms or less: 700 ms over

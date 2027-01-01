@@ -50,7 +50,7 @@ struct Drive {
     }
     void phone(uint32_t s) {
         state = s;
-        rule.phoneState(s);
+        rule.phoneState(s, now);
     }
     void turn() {
         now += 50;
@@ -198,22 +198,54 @@ void onlyWhatTheMuteDid() {
 }
 
 void callsRoutesSessions() {
-    {  // A call while muted: the phone sees to its music itself. The mute's end is the call's then.
+    {  // A call while muted, as on an F20 (#545: muted at 646 s, a call from 672 to 700 s, the sound back at 803 s):
+       // the phone, paused before the call, stays paused after it, and plays on with the sound.
+        Drive d;
+        d.mute(true, 26000);
+        d.rule.callChanged(true, d.now);
+        d.run(27500);
+        d.rule.callChanged(false, d.now);
+        d.run(103500);
+        CHECK(d.sent(1, 0) && d.state == MusicResume::kPaused);
+        d.mute(false);
+        CHECK(d.sent(1, 1) && d.state == MusicResume::kPlaying);
+    }
+    {  // The sound back during the call: the music waits for its end, and for the phone's own doing right after it.
         Drive d;
         d.mute(true);
-        d.rule.callChanged(true);
-        d.mute(false);
-        d.rule.callChanged(false);
-        d.run(20000);
+        d.rule.callChanged(true, d.now);
+        d.mute(false, 5000);
+        CHECK(d.sent(1, 0));
+        d.rule.callChanged(false, d.now);
+        d.run(A::kMuteAfterCallMs - 100);
+        CHECK(d.sent(1, 0));
+        d.run(500);
+        CHECK(d.sent(1, 1) && d.state == MusicResume::kPlaying);
+    }
+    {  // The same, with a phone that plays on by itself after the call: told nothing.
+        Drive d;
+        d.mute(true);
+        d.rule.callChanged(true, d.now);
+        d.mute(false, 5000);
+        d.rule.callChanged(false, d.now);
+        d.run(500);
+        d.phone(MusicResume::kPlaying);
+        d.run(5000);
         CHECK(d.sent(1, 0));
     }
-    {  // A mute during a call pauses nothing.
+    {  // A mute during a call pauses nothing, nor one just before it that the phone was not told yet.
         Drive d;
-        d.rule.callChanged(true);
+        d.rule.callChanged(true, d.now);
         d.mute(true);
-        d.rule.callChanged(false);
+        d.rule.callChanged(false, d.now);
         d.run(1000);
         CHECK(d.sent(0, 0));
+        Drive e;
+        A::MusicSwitch s = A::MusicSwitch();
+        s.listed = s.wanted = s.muted = true;
+        e.rule.route(s, e.now);
+        e.rule.callChanged(true, e.now);
+        CHECK(e.rule.take(e.now) == MutePause::kNoKey);
     }
     {  // The Assistant: the play waits for its answer.
         Drive d;
@@ -284,6 +316,83 @@ void callsRoutesSessions() {
     }
 }
 
+// A phone told to play at the mute's end, which says it plays and pauses again by itself (an F20, #545: within 1.1 s).
+void pausedAgain() {
+    {
+        Drive d;
+        d.mute(true);
+        d.mute(false, 500);
+        CHECK(d.sent(1, 1) && d.state == MusicResume::kPlaying);
+        d.phone(MusicResume::kPaused);
+        d.run(A::kPlayAgainMs - 100);
+        CHECK(d.sent(1, 1));
+        d.run(500);
+        CHECK(d.sent(1, 2) && d.state == MusicResume::kPlaying);
+        d.phone(MusicResume::kPaused);  // once more: it does not want to
+        d.run(20000);
+        CHECK(d.sent(1, 2));
+        d.phone(MusicResume::kPlaying);  // the next mute starts over
+        d.mute(true);
+        d.mute(false, 500);
+        d.phone(MusicResume::kPaused);
+        d.run(1000);
+        CHECK(d.sent(2, 4) && d.state == MusicResume::kPlaying);
+    }
+    {  // Later, or with the driver, a call or the Assistant behind it: that pause is not the phone's own.
+        for (int why = 0; why < 4; ++why) {
+            Drive d;
+            d.mute(true);
+            d.mute(false, 500);
+            CHECK(d.sent(1, 1) && d.state == MusicResume::kPlaying);
+            if (why == 0) {
+                d.run(A::kPausedAgainMs);
+            } else if (why == 1) {
+                d.rule.driverInput();
+            } else if (why == 2) {
+                d.rule.callChanged(true, d.now);
+                d.rule.callChanged(false, d.now);
+            } else {
+                d.rule.microphone(true, d.now);
+                d.rule.microphone(false, d.now);
+            }
+            d.phone(MusicResume::kPaused);
+            d.run(20000);
+            CHECK(d.sent(1, 1));
+        }
+    }
+    {  // Muted again before it is told once more: with the sound then.
+        Drive d;
+        d.mute(true);
+        d.mute(false, 500);
+        d.phone(MusicResume::kPaused);
+        d.mute(true, 5000);
+        CHECK(d.sent(1, 1));
+        d.mute(false);
+        CHECK(d.sent(1, 2) && d.state == MusicResume::kPlaying);
+    }
+    {  // It plays on by itself before that, or stops: told nothing.
+        for (int stops = 0; stops < 2; ++stops) {
+            Drive d;
+            d.mute(true);
+            d.mute(false, 500);
+            d.phone(MusicResume::kPaused);
+            d.run(100);
+            d.phone(stops ? MusicResume::kStopped : MusicResume::kPlaying);
+            d.run(20000);
+            CHECK(d.sent(1, 1));
+        }
+    }
+    {  // The session over meanwhile: the next one's phone owes nothing.
+        Drive d;
+        d.mute(true);
+        d.mute(false, 500);
+        d.rule.sessionStarted();
+        d.phone(MusicResume::kPaused);
+        d.run(20000);
+        CHECK(d.sent(1, 1));
+    }
+}
+
 // The mute in the car's own table: record 0x008 beside the music's, as read on two G20s.
 void carsTable() {
     A::AudioRoutes routes;
@@ -305,10 +414,12 @@ int main() {
     quickPresses();
     onlyWhatTheMuteDid();
     callsRoutesSessions();
+    pausedAgain();
     carsTable();
     puts(
         "PASS mute pause: the music paused while the car is muted and played on after, once each; quick presses; not "
         "the driver's own pause, nor played on, stopped or unknown; a call, the Assistant, another source, a route "
-        "given back, the session's end; the mute read in the car's table");
+        "given back, the session's end; a phone that pauses again by itself told once more; the mute read in the "
+        "car's table");
     return 0;
 }

@@ -348,8 +348,9 @@ bool CarAudio::takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uin
 void CarAudio::onPlaybackState(uint32_t state, void* self) {
     CarAudio* a = static_cast<CarAudio*>(self);
     pthread_mutex_lock(&a->mu_);
-    a->resume_.phoneState(state, monoMs());
-    a->mute_.phoneState(state);
+    const uint32_t now = monoMs();
+    a->resume_.phoneState(state, now);
+    a->mute_.phoneState(state, now);
     pthread_mutex_unlock(&a->mu_);
 }
 
@@ -402,8 +403,9 @@ void CarAudio::microphoneBlocked() {
 void CarAudio::callChanged(bool inCall) {
     pthread_mutex_lock(&mu_);
     routes_.callChanged(inCall);
-    resume_.callChanged(inCall, monoMs());
-    mute_.callChanged(inCall);
+    const uint32_t now = monoMs();
+    resume_.callChanged(inCall, now);
+    mute_.callChanged(inCall, now);
     pthread_mutex_unlock(&mu_);
 }
 
@@ -411,12 +413,14 @@ void CarAudio::driverInput() {
     pthread_mutex_lock(&mu_);
     routes_.driverInput(monoMs());
     resume_.driverInput();
+    mute_.driverInput();
     pthread_mutex_unlock(&mu_);
 }
 
 void CarAudio::phoneInput() {
     pthread_mutex_lock(&mu_);
     resume_.driverInput();
+    mute_.driverInput();
     pthread_mutex_unlock(&mu_);
 }
 
