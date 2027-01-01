@@ -13,6 +13,100 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-01 · PC
+
+Stable version: the programs of 1.2.0-rc.16, nothing added. Since 1.1.0, for a driver: Android Auto's arrows show on the
+cluster or the head-up display of many more F-series cars and MINIs. *Android Auto sound* plays the phone's music as
+BMW's CarPlay plays an iPhone's, works in cars without BMW's CarPlay or without Wi-Fi too, and its tracks are changed
+with iDrive's own selection on the steering wheel. Android Auto keeps the screen and the controller when the phone
+arrives, and the steering wheel's voice key opens the Assistant on iDrive software of 2018 too. Tested on PC, and
+published before a drive with this version, at the maintainer's decision. More than twenty cars ran one of its release
+candidates or test builds: the reference G20 (iDrive software `202111011321`, wireless) up to 1.2.0-rc.14; an F31, an
+F45, an X2 F39 and two F20 1.2.0-rc.15. The five fixes of 1.2.0-rc.16 have not been seen in a car yet. Each line below
+says in which car a change was seen; the sections of the release candidates, from 1.2.0-rc.2 on, have the details.
+Installs from a USB stick on a car that runs 0.13.0-rc.10 or later.
+
+### Added
+
+- *Arrows without navigation (exp.)* box, off by default: Android Auto's arrow, street and distance on the cluster of an
+  F-series car coded without BMW navigation. By oguzkarcan. Tried in an F20 and a MINI F56 JCW
+  ([#381](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/381)).
+- *Android Auto sound* in cars without BMW's CarPlay, and with units without Wi-Fi: the box had no effect there. First
+  written by oguzkarcan. Tried in an F20 and an X2 F39
+  ([#488](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/488)).
+- With *Android Auto sound*, the phone's music pauses while the car is muted and plays on when the sound comes back.
+  Idea of xexu059. Tried in two F20 and an F40 ([#512](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/512)).
+- *Larger text and icons* box, for the 6.5" screens. Idea of oguzkarcan. Tested on PC only
+  ([#437](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/437)).
+- Turkish in the menu. By oguzkarcan, tried in his F20
+  ([#444](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/444)).
+
+### Changed
+
+- *Android Auto sound*: the music keeps to the phone's clock, 0.8 s late over Wi-Fi and 0.2 s over USB, so that a short
+  stall of the link is not heard, and a video on the car's screen waits for its sound while the car stands still. Tried
+  in a G20 ([#421](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/421),
+  [#456](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/456)).
+- With *Android Auto sound*, the steering wheel opens iDrive's own list of tracks and a press confirms, as with the
+  car's players. In a car without BMW's CarPlay, which has no such list, one turn is one track. Tried in a G20, an F31,
+  an X2 F39 and an F20 ([#514](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/514),
+  [#524](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/524),
+  [#526](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/526)).
+- Wireless Android Auto comes sooner when the phone's Bluetooth audio connects late. Found by xexu059. Tried in a G20
+  ([#499](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/499)).
+- Opening the menu never starts Android Auto by itself: *Start automatically* or *Start Android Auto* does. Tried in a
+  G20 ([#506](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/506)).
+- With *Keep logs*, a whole evening's drive fits in the log, which also says why a USB connection ended. Tried in a G20
+  and an X2 F39 ([#423](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/423),
+  [#479](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/479),
+  [#495](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/495)).
+
+### Fixed
+
+- Arrows on F-series clusters that refused the way the app asked for them, MINIs included; they also come back when
+  something else hides them. Tried in a MINI Cooper SE, an F45 and an F31
+  ([#476](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/476),
+  [#536](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/536),
+  [#537](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/537)).
+- Arrows on a G20 with iDrive software `202402191339`, whose cluster refuses a part of each route. Found with xexu059,
+  tried in that car ([#426](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/426),
+  [#446](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/446)).
+- A roundabout's exit is drawn where it is on the F series' cluster, and stays until the car has left the roundabout.
+  Tried in an F20 on the way in ([#511](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/511),
+  [#519](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/519)).
+- When the phone arrived after a drive that had ended on Android Auto, the controller could go on acting on iDrive's
+  screen underneath. Tried in a G20 ([#419](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/419)).
+- The steering wheel's voice key no longer freezes iDrive on software of 2018, and opens the Assistant there. Tried in
+  an F20 and an F22 ([#418](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/418)).
+- The Assistant: with *Android Auto sound*, the radio stays silent until its answer is over; a busy microphone is opened
+  again. Tried in an X2 F39 and a G20 ([#425](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/425),
+  [#539](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/539)).
+- The phone's calls and Bluetooth audio that drop during a drive are connected again. Tried in a G20
+  ([#497](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/497)).
+- *Android Auto sound*: the music goes on when the car takes it over from Bluetooth, and is handed to the car in time.
+  Tried in an F40 and an F45 ([#466](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/466),
+  [#538](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/538)). It also comes back after the ignition was off
+  and after a mute with a call in between, and a slow Wi-Fi leaves one short pause instead of a crackle. Tested on PC
+  only ([#447](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/447),
+  [#551](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/551),
+  [#554](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/554)).
+- Android Auto no longer stays off when the car's Bluetooth is slow to answer. Tested on PC only
+  ([#550](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/550)).
+- iDrive's call screen and its source list no longer take the controller from Android Auto while its picture shows. By
+  oguzkarcan, tried in his F20 in a first form ([#457](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/457)).
+- The volume display: nothing grey before the car gives its level, the voice's own volume while guidance or the
+  Assistant speaks, the crossed-out speaker as the car has it. Tested on PC only
+  ([#438](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/438),
+  [#552](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/552),
+  [#553](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/553)).
+- Round icons are round on the 6.5" screens. By oguzkarcan, tried in his F20
+  ([#409](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/409)).
+- Over USB, a phone that answers late, or that the car's own service keeps, is tried again. Tested on PC only
+  ([#351](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/351),
+  [#480](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/480)).
+- The update from a USB stick no longer refuses a unit whose system partition is nearly full. Tested on PC only
+  ([#494](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/494)).
+
 ## [1.2.0-rc.16] - 2027-01-01 · PC
 
 Release candidate, fixes only. For a driver: Android Auto no longer stays off when the car's Bluetooth is slow to
@@ -1652,7 +1746,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.16...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0
 [1.2.0-rc.16]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.16
 [1.2.0-rc.15]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.15
 [1.2.0-rc.14]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.14
