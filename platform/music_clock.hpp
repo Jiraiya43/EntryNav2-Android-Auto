@@ -28,6 +28,12 @@
 //    kLatencyBackPpm (the music a little faster, unheard). Past kLatencyMostUs, what comes too late is dropped, the
 //    excess of the message that reached it at the next message. A new stream (the phone starts its music again) starts
 //    at the base, or after what the output still holds of the last one, up to the latency of the moment.
+//  - A phone whose radio slowed may send its music a little slower than it plays, for seconds: every message then comes
+//    a little later than the one before, finds the output dry and leaves a hole of its own, a crackle (10 cuts in 10 s
+//    on an F45, #79). At the second of those the sound waits once, kGatherAgainUs more than it has to, as a jitter
+//    buffer re-buffers, and the next ones come in time. On the real arrivals of 33 such dips, 14 cuts instead of 33
+//    over the Wi-Fi's latency. After a stall the music comes in a burst, each message less late than the one before:
+//    nothing is added.
 //  - The car's output (EvoAudioOut::pushAt) makes each message heard at that time: silence before it where sound is
 //    missing (at the start, after sound the phone lost), and when it would be heard late though it came in time (the
 //    places moved earlier: the phone read a burst at a stream's start), the oldest dropped (the start's silence, as a
@@ -123,23 +129,26 @@ public:
     static const int64_t kLatencyMostUs = 2000000;   // ... up to 2 s after sound that came late (kept)
     static const int64_t kLatencyHoldUs = 30000000;  // the latency kept 30 s after the last late sound ...
     static const int kLatencyBackPpm = 1000;         // ... then back by 1 ms a second, the music that much faster
-    static const int64_t kJumpUs = 500000;           // a stamp ahead of its place by more: placed at its stamp at once
-    static const int64_t kBackUs = 3000000;          // behind by more, or a floor that far below: another clock base
-    static const int64_t kNudgeUs = 20000;           // places moved to the stamps when these stay this far off
-    static const int64_t kNudgeSpreadUs = 150000;    // ... within this (messages read in twos or threes)
-    static const unsigned kNudgeMessages = 12;       // over this many messages (about half a second)
-    static const int64_t kActiveUs = 1500000;        // music placed this recently: pictures wait for it
-    static const int64_t kCommonUs = 1500000;        // floors closer than this: the phone stamps both on one clock
-    static const int64_t kDecoderUs = 50000;      // what a picture takes to the panel once decoding starts (estimate)
-    static const int kHardMs = 80;                // an error beyond: silence, a drop or a longer latency at once
-    static const int kExactMs = 25;               // a smoothed error of this or more ...
-    static const unsigned kExactMessages = 12;    // ... for this many messages: put right exactly at the next one
-    static const int kSpeedMostPpm = 5000;        // the music's speed within 0.5 %
-    static const int kDriftMostPpm = 500;         // the clocks' drift taken up within this
-    static const unsigned kCheckMessages = 48;    // the music stamps' unit checked over this many messages (2 s)
-    static const unsigned kCheckPictures = 8;     // the pictures' unit: the last 8 comparisons ...
-    static const int64_t kCheckSpanUs = 500000;   // ... each over 500 ms or more
-    static const int kNoError = -2147483647 - 1;  // the output could not tell (EvoAudioOut::kNoTime)
+    static const int64_t kSlowWithinUs = 3000000;    // a late message this soon after another one ...
+    static const int64_t kSlowSlackUs = 10000;  // ... and no less late, within this: the link is slower than the music
+    static const int64_t kGatherAgainUs = 200000;  // ... this much more sound is waited for, once
+    static const int64_t kJumpUs = 500000;         // a stamp ahead of its place by more: placed at its stamp at once
+    static const int64_t kBackUs = 3000000;        // behind by more, or a floor that far below: another clock base
+    static const int64_t kNudgeUs = 20000;         // places moved to the stamps when these stay this far off
+    static const int64_t kNudgeSpreadUs = 150000;  // ... within this (messages read in twos or threes)
+    static const unsigned kNudgeMessages = 12;     // over this many messages (about half a second)
+    static const int64_t kActiveUs = 1500000;      // music placed this recently: pictures wait for it
+    static const int64_t kCommonUs = 1500000;      // floors closer than this: the phone stamps both on one clock
+    static const int64_t kDecoderUs = 50000;       // what a picture takes to the panel once decoding starts (estimate)
+    static const int kHardMs = 80;                 // an error beyond: silence, a drop or a longer latency at once
+    static const int kExactMs = 25;                // a smoothed error of this or more ...
+    static const unsigned kExactMessages = 12;     // ... for this many messages: put right exactly at the next one
+    static const int kSpeedMostPpm = 5000;         // the music's speed within 0.5 %
+    static const int kDriftMostPpm = 500;          // the clocks' drift taken up within this
+    static const unsigned kCheckMessages = 48;     // the music stamps' unit checked over this many messages (2 s)
+    static const unsigned kCheckPictures = 8;      // the pictures' unit: the last 8 comparisons ...
+    static const int64_t kCheckSpanUs = 500000;    // ... each over 500 ms or more
+    static const int kNoError = -2147483647 - 1;   // the output could not tell (EvoAudioOut::kNoTime)
 
     // The base latency of the phone's link: USB, or the unit's own Wi-Fi.
     static int64_t latencyFor(bool usb) {
@@ -201,6 +210,7 @@ public:
         latencyUs_ = latencyUs_ > baseUs_ ? latencyUs_ : baseUs_;
         keptAtUs_ = 0;  // above the base, it comes back at once
         backFromUs_ = 0;
+        lateAtUs_ = lateWayUs_ = 0;
     }
 
     // A music message of `frames` frames at `rate`, read at nowUs, stamped stampMs by the phone (its clock in ms,
@@ -248,6 +258,7 @@ public:
         comeBack(nowUs);
         // Came later than the latency allows (way beyond floor + latency): kept, the latency grown by it, unless it is
         // at its most already. A message that came in time is never kept late (its lateness is the places': dropped).
+        gatherAgain(nowUs, way);
         keepLate_ = latencyUs_ < kLatencyMostUs && way - floor_.value() - latencyUs_ > kHardMs * 1000;
         playAtUs = pos + floor_.value() + latencyUs_;  // before a nudge: this message's place and floor go together
         usedTolerance_ = exactNext_ ? 0 : kHardMs;     // this message's; a nudge below is for the next one
@@ -401,6 +412,25 @@ private:
         }
         backFromUs_ = nowUs;
     }
+    // A message that came late, soon after another one and no less late: the music comes slower than it plays. The
+    // latency then grows by what it is late and kGatherAgainUs more: this message waits that long (silence before it),
+    // and those after it are in time.
+    void gatherAgain(int64_t nowUs, int64_t way) {
+        if (way - floor_.value() <= latencyUs_ || latencyUs_ >= kLatencyMostUs) {
+            return;
+        }
+        if (!lateAtUs_ || nowUs - lateAtUs_ > kSlowWithinUs || way < lateWayUs_ - kSlowSlackUs) {
+            lateAtUs_ = nowUs;
+            lateWayUs_ = way;
+            return;
+        }
+        const int64_t grown = way - floor_.value() + kGatherAgainUs;
+        latencyUs_ = grown < kLatencyMostUs ? grown : kLatencyMostUs;
+        keptAtUs_ = nowUs;
+        backFromUs_ = 0;
+        lateAtUs_ = 0;
+        ++kept_;
+    }
     double backPpm() const { return latencyUs_ > baseUs_ && backFromUs_ ? kLatencyBackPpm : 0; }
 
     // The picture's floor less the music's. The music's stamps come in ms on 32 bits (they wrap after 49.7 days of
@@ -421,6 +451,7 @@ private:
     void startOver() {
         ++starts_;
         floor_.reset();
+        lateAtUs_ = 0;
         windowCount_ = 0;
         error_ = 0;
         offFor_ = 0;
@@ -450,6 +481,7 @@ private:
             exactNext_ = true;  // the sound the phone lost: silence for it, exactly, at the next message
         }
         ++nudges_;
+        lateAtUs_ = 0;  // what was late was so of the places before
         windowCount_ = 0;
     }
 
@@ -529,6 +561,8 @@ private:
     int64_t latencyUs_;   // baseUs_, more after late sound was kept
     int64_t keptAtUs_;    // the last late sound kept, 0: none since the stream started
     int64_t backFromUs_;  // the latency comes back from then, 0: it does not
+    int64_t lateAtUs_;    // when the last message that came late did, 0: none to compare with
+    int64_t lateWayUs_;   // and how long after its place
     int64_t lastHeardUs_, lastPlaceUs_;
     unsigned checked_, checkJumps_;
     int64_t checkStampUs_, checkDurUs_;

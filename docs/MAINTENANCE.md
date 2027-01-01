@@ -364,11 +364,14 @@ During a session the sound never ends or delays Android Auto:
   a wireless dongle: not less, as the phone sends its music in pieces of about 43 ms and the car's output holds only
   46 ms. A stall of the link shorter than that is not heard; a pause, a skip or a new track is heard that much later.
   Sound that comes later than that is not dropped: after the gap, it is heard late, and the latency grows by what it
-  was late (CarPlay's jitter buffer re-buffers the same way), up to 2 s, so that the same stall does not cut the music twice;
-  30 s after the last such message it comes back to its base, a millisecond each second (the music a thousandth
-  faster meanwhile, which is not heard). Past 2 s, what comes late is dropped. A new stream (after a pause) starts at
-  the base. A phone whose music is not stamped is played as it comes, after a second gathered. How many cuts, with
-  *Keep logs*, ends the `[Session]` line, with the clock's figures (below).
+  was late (CarPlay's jitter buffer re-buffers the same way), up to 2 s, so that the same stall does not cut the music
+  twice. A phone whose radio slowed may send its music slower than it plays for a few seconds: at the second message
+  that comes late within 3 s, no less late than the first, 0.2 s more of sound is waited for, once, instead of a hole
+  before every message ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79); on the arrivals of 33 such
+  dips logged in a G20, 14 cuts instead of 33). 30 s after the last such message the latency comes back to its base, a
+  millisecond each second (the music a thousandth faster meanwhile, which is not heard). Past 2 s, what comes late is
+  dropped. A new stream (after a pause) starts at the base. A phone whose music is not stamped is played as it comes,
+  after a second gathered. How many cuts, with *Keep logs*, ends the `[Session]` line, with the clock's figures (below).
 - While the phone's picture weighs what a video does (150 kB a second or more for 3 s: a map or a list weighs a few
   tens, `platform/picture_load.hpp`) and the car stands still (in park, the parking brake on, or its wheels at 0 at a
   red light in a car with BMW's GPS; what the picture weighs is counted again at each stop), each picture waits

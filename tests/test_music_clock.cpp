@@ -183,9 +183,10 @@ void startsOver() {
     CHECK(clock.stats().starts == 2);
 }
 
-// The floor: a slow start (300 ms) is forgotten as soon as a quicker message comes. A link that stays slow (400 ms
-// for 25 s) does not move the music: no silence put in, then dropped when it is quick again; the floor rises only as
-// two clocks drift, LeastOf::kRisePerSecondUs at most. Clocks that do drift (the car's 100 ppm fast) are followed.
+// The floor: a slow start (300 ms) is forgotten as soon as a quicker message comes. A link that stays slow (half the
+// latency, for 25 s) does not move the music: no silence put in, then dropped when it is quick again; the floor rises
+// only as two clocks drift, LeastOf::kRisePerSecondUs at most. Clocks that do drift (the car's 100 ppm fast) are
+// followed.
 void floors() {
     MusicClock clock(kL);
     const int64_t t0 = 1000000;
@@ -199,7 +200,7 @@ void floors() {
     const int64_t slowFor = 25000000;
     const int64_t rose = slowFor * evo::LeastOf::kRisePerSecondUs / 1000000;
     for (const int64_t from = at(t0, i); at(t0, i) - from < slowFor; ++i) {
-        const int64_t l = lag(clock, at(t0, i), at(t0, i) + kPhone, at(t0, i) + 400000);
+        const int64_t l = lag(clock, at(t0, i), at(t0, i) + kPhone, at(t0, i) + kL / 2);
         CHECK(l >= kL + 30000 - 1500 && l <= kL + 30000 + rose + 1500);
     }
     const int64_t back = i;
@@ -463,6 +464,109 @@ void keptLate() {
 // own floor; not held without the music, without the car's output, before their stamps are checked, or with stamps of
 // another unit; a still screen (a picture every 300 ms) before a video does not keep the video from being held; a
 // stream of pictures that starts over (stamps 2 s back) starts its floor over.
+// The car's output, as far as its holes go: when what it holds will have been heard.
+struct Output {
+    double endUs;
+    unsigned holes, silences;
+    int silenceMs;
+    Output() : endUs(0), holes(0), silences(0), silenceMs(0) {}
+    void push(MusicClock& clock, int64_t captureUs, int64_t nowUs) {
+        int64_t at = 0;
+        CHECK(clock.place(nowUs, stampOf(captureUs + kPhone), kFrames, kRate, at));
+        const bool open = endUs != 0;
+        if (open && nowUs > endUs) {
+            ++holes;
+        }
+        endUs = endUs > nowUs ? endUs : nowUs;
+        const int late = static_cast<int>((endUs - static_cast<double>(at)) / 1000);
+        const int tolerance = open ? clock.tolerance() : 0;
+        bool corrected = false;
+        if (late < -tolerance) {
+            endUs += -late * 1000.0;
+            corrected = true;
+            silences += open ? 1 : 0;
+            silenceMs += open ? -late : 0;
+        } else if (late > tolerance && clock.dropsLate()) {
+            endUs -= late * 1000.0;
+            corrected = true;
+        }
+        endUs += kFrames * 1e6 / kRate / clock.speed();
+        clock.heard(nowUs, late, corrected);
+    }
+};
+
+// A link slower than the music for a while (#79): from the limit of the latency on, each message comes 12 ms later than
+// the one before, for 2 s. A hole at the first, one at the second with 200 ms more sound waited for, and none for the
+// 16 messages after it: 2 holes each time, not one before each of the 47 messages. The latency is then as long as the
+// worst of them needed, kept 30 s.
+void slowerThanItPlays() {
+    MusicClock clock(kL);
+    Output out;
+    const int64_t t0 = 200000000, quick = 30000;
+    int i = 0;
+    for (; i < 200; ++i) {
+        out.push(clock, at(t0, i), at(t0, i) + quick);
+    }
+    CHECK(!out.holes && !out.silences && clock.stats().latencyMs * 1000 == kL);
+    int64_t way = quick + kL - 100000;
+    for (int k = 0; k < 8; ++k, ++i, way += 12000) {
+        out.push(clock, at(t0, i), at(t0, i) + way);  // later and later, still in time
+    }
+    CHECK(!out.holes && clock.stats().kept == 0);
+    for (int k = 0; k < 47; ++k, ++i, way += 12000) {
+        out.push(clock, at(t0, i), at(t0, i) + way);
+        if (k == 3) {
+            CHECK(out.holes == 2 && out.silences == 1 && out.silenceMs >= 199 && out.silenceMs <= 201);
+            CHECK(clock.stats().kept == 1);
+        } else if (k > 3 && k < 18) {
+            CHECK(out.holes == 2 && out.silences == 1);
+        }
+    }
+    CHECK(out.holes == 6 && out.silences == 3 && out.silenceMs <= 603);
+    const int grown = clock.stats().latencyMs;
+    CHECK(grown * 1000 > way - 12000 - quick && grown * 1000 < way - quick + 200000);
+    for (const int from = i; i < from + 200; ++i) {
+        out.push(clock, at(t0, i), at(t0, i) + quick);
+    }
+    CHECK(out.holes == 6 && clock.stats().latencyMs == grown);
+}
+
+// Not slower, but stopped: the phone silent, then all its music at once, its first message late by less than the output
+// tolerates. One hole, nothing waited for, the latency as it was; the same 5 s later. A second stall 1.3 s after the
+// first is another matter: the third of them would not be heard.
+void stoppedNotSlower() {
+    for (int apart = 0; apart < 2; ++apart) {
+        MusicClock clock(kL);
+        Output out;
+        const int64_t t0 = 2000000, quick = 30000;
+        int i = 0;
+        for (; i < 100; ++i) {
+            out.push(clock, at(t0, i), at(t0, i) + quick);
+        }
+        for (int stall = 0; stall < 2; ++stall) {
+            const int64_t until = at(t0, i) + quick + kL + 60000;
+            for (; at(t0, i) + quick < until; ++i) {
+                out.push(clock, at(t0, i), until);
+            }
+            const bool close = stall && !apart;
+            CHECK(out.holes == stall + 1u && out.silences == close && clock.stats().kept == close);
+            for (const int from = i; i < from + (apart ? 120 : 30); ++i) {
+                out.push(clock, at(t0, i), at(t0, i) + quick);
+            }
+        }
+        CHECK(near(clock.stats().latencyMs, kL / 1000 + (apart ? 0 : 260), 2) && out.holes == 2);
+    }
+    // One message a little late, then another as late 4 s on: two of a kind too far apart.
+    MusicClock clock(kL);
+    Output out;
+    int i = 0;
+    for (; i < 300; ++i) {
+        const bool late = i == 100 || i == 200;
+        out.push(clock, at(2000000, i), at(2000000, i) + (late ? 30000 + kL + 50000 : 30000));
+    }
+    CHECK(!out.silences && clock.stats().kept == 0);
+}
+
 void pictures() {
     MusicClock clock(kL);
     const int64_t t0 = 1000000, way = 30000, pictureWay = 45000;
@@ -592,6 +696,8 @@ int main() {
         exact();
         pictures();
         keptLate();
+        slowerThanItPlays();
+        stoppedNotSlower();
         if (failures != before) {
             fprintf(stderr, "test_music_clock: with the base latency of %s\n", usb ? "USB" : "the unit's Wi-Fi");
         }
@@ -607,6 +713,7 @@ int main() {
         "slow start, a link that stays slow (no silence, no skip), clocks that drift; stamps of another unit unused; "
         "the speed follows the error and settles, an error that stays put right exactly; pictures with their sound on "
         "one clock or on their own, after a still screen too; late sound kept and the latency grown by it, as "
-        "CarPlay re-buffers, then back to the link's own, never for a stream's starting burst");
+        "CarPlay re-buffers, then back to the link's own, never for a stream's starting burst; music that comes slower "
+        "than it plays waited for once, not cut at every message");
     return 0;
 }
