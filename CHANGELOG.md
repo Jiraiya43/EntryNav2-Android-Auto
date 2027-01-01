@@ -13,6 +13,48 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+## [1.2.0-rc.16] - 2027-01-01 · PC
+
+Release candidate, fixes only. For a driver: Android Auto no longer stays off when the car's Bluetooth is slow to
+answer. With *Android Auto sound*, the phone's music plays on after a mute even when a call came in between, and a slow
+Wi-Fi leaves one short pause in the music instead of a crackle. The app's volume display also follows the voice's volume
+and the car's own mute. Everything here was tested on PC only, with the logs of the cars that reported it. Installs from
+a USB stick on a car that runs 0.13.0-rc.10 or later.
+
+### Changed
+
+- The compatibility page has two more cars, an F20 of 2017 and a US-market X1 F48 LCI of 2020, and four lines brought up
+  to date. Seen in cars since 1.2.0-rc.15: arrows on the cluster of TheDoctor85's F31
+  ([#391](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/391)), arrows that stay as skha-max's F45 goes to
+  night mode ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)), and a radio that stays silent for a
+  whole question to the Assistant in findleybc's X2 F39
+  ([#530](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/530))
+  ([#555](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/555)).
+
+### Fixed
+
+- The car's Bluetooth can say nothing for five or six seconds, while the unit starts or as a phone walks away. The app
+  gave up after two: Android Auto then stayed off until it was started by hand, or stopped for good. It now waits for
+  the car. Reported by findleybc, X2 F39 ([#530](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/530))
+  ([#550](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/550)).
+- With *Android Auto sound*, the phone's music could stay paused once the sound was back: when a call had come in while
+  the car was muted, and when the phone paused again by itself just after it had played on. Reported by MD931, F20
+  ([#545](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/545))
+  ([#551](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/551)).
+- While a guidance prompt or the Assistant speaks, the knob turns the voice's own volume, and the app showed nothing. It
+  now shows that volume as the knob changes it, as iDrive does. Reported by skha-max, F45
+  ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79))
+  ([#552](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/552)).
+- The app's volume display had the crossed-out speaker the wrong way round in a car that was already muted when it
+  started, 13 starts out of 31 in the logs. With *Android Auto sound*, it now follows the car's own mute
+  ([#545](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/545))
+  ([#553](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/553)).
+- With *Android Auto sound*, a phone whose Wi-Fi slows down may send its music a little slower than it plays, and the
+  music then broke up into tiny cuts: ten of them in ten seconds in skha-max's F45
+  ([#79](https://github.com/Jiraiya43/EntryNav2-Android-Auto/issues/79)). The app now waits once, for 0.2 s. On 33 slow
+  moments recorded in a G20 and played again on a PC, 14 cuts are left out of 33
+  ([#554](https://github.com/Jiraiya43/EntryNav2-Android-Auto/pull/554)).
+
 ## [1.2.0-rc.15] - 2026-12-31 · PC
 
 Release candidate, fixes only. For a driver: Android Auto's arrows show on the cluster or the head-up display of more
@@ -1610,7 +1652,8 @@ First public release. Tried in a 2019 BMW G20, iDrive software `202111011321`.
   been followed in a car.
 - See the [known limitations](ROADMAP.md#known-limits).
 
-[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.15...HEAD
+[Unreleased]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/compare/v1.2.0-rc.16...HEAD
+[1.2.0-rc.16]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.16
 [1.2.0-rc.15]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.15
 [1.2.0-rc.14]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.14
 [1.2.0-rc.12]: https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.2.0-rc.12
