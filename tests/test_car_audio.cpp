@@ -1588,8 +1588,11 @@ void checkCarAudio() {
         musicHeld(lost, lostPort);
         CHECK(within(2000, [] { return count(evo::kMediaPcm, kOpenNow) == 1; }));
         g_losses = 0;
+        bool muted = true;
+        CHECK(lost.carMute(muted) && !muted);
         lost.connectionLost();
-        CHECK(g_losses == 1);  // the phone pauses its music
+        CHECK(!lost.carMute(muted));  // its table is no longer followed
+        CHECK(g_losses == 1);         // the phone pauses its music
         CHECK(within(500, [] { return count(evo::kMediaPcm, kOpenNow) == 0; }));
         CHECK(!evo::CarAudio::pathQuery(&lost));
         lost.stop();
@@ -2113,9 +2116,15 @@ void checkMutePause() {
     FakePort port(car);
     Keys told = {&car, std::vector<bool>()};
     car.setPlay(onKey, &told);
+    bool muted = false;
+    CHECK(!car.carMute(muted));
     CHECK(car.start(onLoss, nullptr));
     tick(car, port);
+    CHECK(!car.carMute(muted));  // no table yet
+    port.table({A::kMuteConnection, 0x001});
+    CHECK(car.carMute(muted) && muted);  // muted since the last drive, no session yet
     port.table({0x001});
+    CHECK(car.carMute(muted) && !muted);
     CHECK(evo::CarAudio::pathQuery(&car));
     tick(car, port);
     port.table({0x001});
@@ -2137,6 +2146,7 @@ void checkMutePause() {
     CHECK(told.plays.empty());
     g_losses = 0;
     port.table({A::kMuteConnection, A::kMediaConnection});
+    CHECK(car.carMute(muted) && muted);
     tick(car, port);
     CHECK(told.plays.size() == 1 && !told.plays[0]);
     evo::CarAudio::onPlaybackState(3, &car);

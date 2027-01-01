@@ -197,6 +197,8 @@ public:
     // The audio knob pressed (EvoKnob, through ServiceApp; the same thread): iDrive mutes or switches the sound off.
     // The music's route leaving the car's table soon after is the driver's doing: it is not asked for again.
     void audioButton();
+    // Whether the car is muted, as its own table has it. False when not known: none of this runs, or no table now.
+    bool carMute(bool& muted) const;
 
     // Tests: where the processes are looked for (a folder like /proc); the outputs' played bytes.
     static void setCarForTest(const char* procDir);

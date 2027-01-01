@@ -196,6 +196,7 @@ private:
     // A phone connection, from the TCP listener or the USB loop: the video is made ready and the session starts.
     void startProjection(int fd, bool overUsb);
     bool replaceDecoder(const uint8_t* data, size_t len, uint64_t pts);
+    void showVolume(const VolumeState::Shown& shown);
     // True when the access point's beacon was just rebuilt because a station is on 802.11n: this connection is refused.
     bool phoneMustRejoin();
 

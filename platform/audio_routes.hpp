@@ -732,6 +732,12 @@ public:
         s.muted = contains(table_, kMuteConnection);
         return s;
     }
+    // iDrive's mute in the last table. False when no table says: none read yet, emptied with the ignition, or no longer
+    // followed (the sound given up, the link lost).
+    bool carMute(bool& muted) const {
+        muted = contains(table_, kMuteConnection);
+        return check_ == kUsable && !table_.empty();
+    }
     // Why the speech route is no longer asked (the Assistant's voice on 0x31A); null while it may be.
     const char* speechRefusal() const { return speechRefusal_; }
     // Once: the music's route was taken by another source, or the sound given up, in this session; the phone is told.

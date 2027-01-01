@@ -29,6 +29,9 @@
 //  - Mute is iDrive's own: pressing the audio knob (CECenterStack 0x15.0C fkt 0xC04 PushButtonAudio, value 1) toggles
 //    it (CDevVolumeControl::onPushButtonAudio, then onMuteTriggered); a volume step ends it. The AudioMaster's level
 //    does not change, so the pill shows the speaker crossed out from the button alone.
+//  - The button alone is wrong in a car muted before the service started (13 starts out of 31), and after a step that
+//    did not end the mute (the voice's volume, turned while the music was muted; an F20). With the sound box the car's
+//    own mute is read in its sound table (audio_routes.hpp, 0x008): it has the last word.
 // tests/test_volume_state.cpp.
 #ifndef ENTRY_AAD_PLATFORM_VOLUME_STATE_HPP
 #define ENTRY_AAD_PLATFORM_VOLUME_STATE_HPP
@@ -52,7 +55,8 @@ public:
         VolumeLevel level;
     };
 
-    VolumeState() : known_(false), muted_(false), inCall_(false), secondKnown_(false), keyAt_(0), stepAt_(0) {
+    VolumeState()
+        : known_(false), muted_(false), inCall_(false), secondKnown_(false), carMuted_(false), keyAt_(0), stepAt_(0) {
         level_.value = level_.min = level_.max = 0;
         second_ = level_;
     }
@@ -80,6 +84,19 @@ public:
         muted_ = !muted_;
         keyAt_ = nz(now);
         return known_ ? shown() : none();
+    }
+    // The car's mute as its sound table has it now, at each turn while that table is read. A mute enters the table up
+    // to half a second after the press, and leaves it at once: right after a key only a mute that leaves counts, and
+    // shows when a press had just shown the contrary.
+    Shown carMute(bool on, uint32_t now) {
+        const bool left = carMuted_ && !on;
+        carMuted_ = on;
+        const bool keyed = recent(keyAt_, now);
+        if (on == muted_ || (keyed && !left)) {
+            return none();
+        }
+        muted_ = on;
+        return known_ && keyed ? shown() : none();
     }
 
     // A call starts or ends (iDrive's callStatus): during one the second slot is its volume.
@@ -130,6 +147,7 @@ private:
 
     VolumeLevel level_, second_;
     bool known_, muted_, inCall_, secondKnown_;
+    bool carMuted_;            // in the car's sound table, as last read
     uint32_t keyAt_, stepAt_;  // the last key of the volume; the last that was a step
 };
 

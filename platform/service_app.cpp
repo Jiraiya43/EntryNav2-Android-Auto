@@ -161,12 +161,17 @@ unsigned ServiceApp::lostSessions() {
 
 ServiceApp::Turn ServiceApp::turn(bool service) {
     Turn t;
+    bool carMuted = false;
+    const bool muteKnown = carAudio.carMute(carMuted);  // outside mu: CarAudio takes its own lock only
     pthread_mutex_lock(&mu);
     t.failed = wirelessDone;
     t.active = session.isActive();
     t.onScreen = videoEnabled && t.active && focus && !reverse && !parkAssist;  // what the iDrive app is told
     t.asks = t.active && asking && !focus;
     const uint32_t nowMs = monoMs();
+    if (muteKnown) {
+        showVolume(volume.carMute(carMuted, nowMs));
+    }
     const PeekTiming::Picture picture = peek.turn(nowMs, t.onScreen);
     t.shown = picture.shown;
     if (!t.shown) {
@@ -332,6 +337,13 @@ void ServiceApp::volumeEvent(unsigned steps, void* user) {
     }
 }
 
+// mu held. The pill, over a picture that is on screen.
+void ServiceApp::showVolume(const VolumeState::Shown& shown) {
+    if (shown.show && peek.volumeLevel(pill.ready())) {
+        pill.show(shown.level.value, shown.level.min, shown.level.max);  // only takes the pill's own short lock
+    }
+}
+
 // Volume level from the car (vMOST thread): the pill over Android Auto, which stays opaque. Only a change, or a level
 // right after a volume key, shows; the other source's level as the call's volume, or the volume of a voice the knob
 // just changed (volume_state.hpp). The first one, the car's answer at the start, shows nothing.
@@ -344,9 +356,7 @@ void ServiceApp::volumeLevel(const VolumeLevel& level, void* user) {
     if (a->volume.known()) {
         a->peek.levelKnown();
     }
-    if (shown.show && a->peek.volumeLevel(ready)) {
-        a->pill.show(shown.level.value, shown.level.min, shown.level.max);  // only takes the pill's own short lock
-    }
+    a->showVolume(shown);
     const bool seen = a->peek.levelSeen();
     pthread_mutex_unlock(&a->mu);
     if (first && seen) {
@@ -358,10 +368,7 @@ void ServiceApp::volumeLevel(const VolumeLevel& level, void* user) {
 void ServiceApp::audioButton(void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);
-    const VolumeState::Shown shown = a->volume.audioButton(monoMs());
-    if (shown.show && a->peek.volumeLevel(a->pill.ready())) {
-        a->pill.show(shown.level.value, shown.level.min, shown.level.max);
-    }
+    a->showVolume(a->volume.audioButton(monoMs()));
     const bool muted = a->volume.muted();
     pthread_mutex_unlock(&a->mu);
     a->carAudio.audioButton();  // outside mu: CarAudio takes its own lock only

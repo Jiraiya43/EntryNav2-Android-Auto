@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Jiraiya43
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the volume pill shows: the knob's level on a change or after a key, another source's only as the call's volume
-// during a call or as the volume of a voice the knob just changed, and mute.
+// during a call or as the volume of a voice the knob just changed, and mute, which the car's sound table puts right.
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -120,6 +120,96 @@ void duringVoice(uint32_t t) {
     }
 }
 
+// The car's own mute, read in its sound table every 0.1 s (Android Auto's sound through the car).
+struct Table {
+    evo::VolumeState v;
+    uint32_t now;
+    bool on;
+    unsigned corrections;
+    evo::VolumeState::Shown last;
+    Table(uint32_t t, bool muted) : now(t), on(muted), corrections(0), last() {
+        CHECK(!v.level(level(40, 0, 100), now).show);
+    }
+    void run(uint32_t ms) {
+        for (uint32_t end = now + ms; now != end; now += 100) {
+            const evo::VolumeState::Shown s = v.carMute(on, now);
+            if (s.show) {
+                ++corrections;
+                last = s;
+            }
+        }
+    }
+};
+
+void carsMute(uint32_t t) {
+    {  // Muted since the last drive (13 starts out of 31): the first press brings the sound back.
+        Table c(t, true);
+        c.run(300);
+        CHECK(c.v.muted() && !c.corrections);
+        CHECK(shows(c.v.audioButton(c.now), 40, 0, 100) && !c.v.muted());
+        c.run(100);
+        c.on = false;
+        c.run(5000);
+        CHECK(!c.v.muted() && !c.corrections);
+    }
+    {  // A press that mutes: the table follows up to half a second later, and is not believed before.
+        Table c(t, false);
+        c.run(3000);
+        CHECK(shows(c.v.audioButton(c.now), 0, 0, 100));
+        c.run(400);
+        CHECK(c.v.muted());
+        c.on = true;
+        c.run(5000);
+        CHECK(c.v.muted() && !c.corrections);
+        // Two quick presses: the mute passes through the table, the speaker does not flicker.
+        c.on = false;
+        c.v.audioButton(c.now);
+        c.run(5000);
+        CHECK(!c.v.muted() && c.v.audioButton(c.now).show && c.v.muted());
+        c.run(200);
+        CHECK(shows(c.v.audioButton(c.now), 40, 0, 100));
+        c.run(100);
+        c.on = true;
+        c.run(100);
+        c.on = false;
+        c.run(5000);
+        CHECK(!c.v.muted() && !c.corrections);
+    }
+    {  // An F20 (#545): muted, the guidance's volume turned, the music still muted: the next press brings it back.
+        Table c(t, false);
+        c.v.level(level(46, 25, 100), c.now);
+        c.v.audioButton(c.now);
+        c.run(400);
+        c.on = true;
+        c.run(5000);
+        c.v.volumeKey(c.now);
+        CHECK(shows(c.v.level(level(44, 25, 100), c.now), 44, 25, 100));  // heard over the mute: not crossed out
+        c.run(evo::VolumeState::kKeyWindowMs + 200);
+        CHECK(c.v.muted() && !c.corrections);
+        CHECK(shows(c.v.audioButton(c.now), 40, 0, 100));
+    }
+    {  // The same car: a step right after the press that muted, which the car did not take; pressed again within a
+       // second, the speaker shows crossed out and is put right as soon as the mute leaves the table.
+        Table c(t, false);
+        c.v.audioButton(c.now);
+        c.run(200);
+        c.on = true;
+        c.v.volumeKey(c.now);
+        c.run(900);
+        CHECK(shows(c.v.audioButton(c.now), 0, 0, 100));
+        c.on = false;
+        c.run(100);
+        CHECK(c.corrections == 1 && shows(c.last, 40, 0, 100) && !c.v.muted());
+        c.run(5000);
+        CHECK(c.corrections == 1);
+    }
+    {  // No level known: nothing to show, the state right all the same.
+        evo::VolumeState v;
+        CHECK(!v.carMute(true, t).show && v.muted() && !v.audioButton(t + 100).show && !v.muted());
+        CHECK(!v.audioButton(t + 200).show && v.muted() && !v.carMute(false, t + 300).show && !v.muted());
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -130,10 +220,14 @@ int main() {
     duringCall(0xFFFFF000u);
     duringVoice(1000);
     duringVoice(0xFFFFF000u);
+    carsMute(1000);
+    carsMute(0xFFFFF000u);
     puts(
         "PASS volume state: another source's level ignored, the first one and repeats held back, keys, mute by the "
         "audio knob");
     puts("PASS volume state: during a call, the call's volume shows after a key or on a change (#88)");
-    puts("PASS volume state: the volume of a voice shows when the knob changes it (#79)");
+    puts(
+        "PASS volume state: the volume of a voice shows when the knob changes it (#79); the car's own mute, read in "
+        "its table, puts the speaker right (#545)");
     return 0;
 }

@@ -568,6 +568,13 @@ void CarAudio::report(uint32_t nowMs) {
     }
 }
 
+bool CarAudio::carMute(bool& muted) const {
+    pthread_mutex_lock(&mu_);
+    const bool known = started_ && routes_.carMute(muted);
+    pthread_mutex_unlock(&mu_);
+    return known;
+}
+
 void CarAudio::logDetails() {
     if (!details_) {
         return;
